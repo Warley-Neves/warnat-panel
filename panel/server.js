@@ -171,29 +171,74 @@ const server = http.createServer(async (req, res) => {
     return res.end();
   }
 
-  // Parse JSON Body com Limite de Tamanho (Proteção DoS - Max 15MB)
+  // Parse JSON ou Multipart Body com Limite de Tamanho (Proteção DoS - Max 22MB para comportar PDF 15MB em base64/multipart)
   let body = {};
   if (method === 'POST' || method === 'PUT') {
     try {
       const buffers = [];
       let totalSize = 0;
-      const MAX_BODY_SIZE = 15 * 1024 * 1024; // 15MB
+      const MAX_BODY_SIZE = 22 * 1024 * 1024; // 22MB
       for await (const chunk of req) {
         totalSize += chunk.length;
         if (totalSize > MAX_BODY_SIZE) {
           res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
-          return res.end(JSON.stringify({ error: 'Payload muito grande. Limite de 15MB excedido.' }));
+          return res.end(JSON.stringify({ error: 'Payload muito grande. Limite excedido.' }));
         }
         buffers.push(chunk);
       }
-      const dataStr = Buffer.concat(buffers).toString();
-      req.rawBody = dataStr;
-      if (dataStr) {
-        body = JSON.parse(dataStr);
+      const rawBuffer = Buffer.concat(buffers);
+      const contentType = String(req.headers['content-type'] || '');
+
+      if (contentType.toLowerCase().includes('multipart/form-data')) {
+        const boundaryMatch = contentType.match(/boundary=(?:"([^"]+)"|([^;\s]+))/i);
+        if (!boundaryMatch) {
+          res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ error: 'Multipart boundary ausente' }));
+        }
+        const boundary = boundaryMatch[1] || boundaryMatch[2];
+        const boundaryBuf = Buffer.from(`--${boundary}`);
+        let offset = 0;
+        while (offset < rawBuffer.length) {
+          const idx = rawBuffer.indexOf(boundaryBuf, offset);
+          if (idx === -1) break;
+          const nextIdx = rawBuffer.indexOf(boundaryBuf, idx + boundaryBuf.length);
+          if (nextIdx === -1) break;
+          let part = rawBuffer.slice(idx + boundaryBuf.length, nextIdx);
+          if (part.slice(0, 2).toString() === '\r\n') part = part.slice(2);
+          if (part.slice(-2).toString() === '\r\n') part = part.slice(0, -2);
+          const headerEnd = part.indexOf(Buffer.from('\r\n\r\n'));
+          if (headerEnd !== -1) {
+            const headersStr = part.slice(0, headerEnd).toString('utf8');
+            const partData = part.slice(headerEnd + 4);
+            const nameMatch = headersStr.match(/name="([^"]+)"/i);
+            const fileMatch = headersStr.match(/filename="([^"]*)"/i);
+            const mimeMatch = headersStr.match(/Content-Type:\s*([^\r\n;]+)/i);
+            if (nameMatch) {
+              const fieldName = nameMatch[1];
+              if (fileMatch && fileMatch[1]) {
+                body._file = {
+                  fieldName,
+                  fileName: path.basename(fileMatch[1]),
+                  mimeType: mimeMatch ? mimeMatch[1].trim() : 'application/octet-stream',
+                  buffer: partData
+                };
+              } else {
+                body[fieldName] = partData.toString('utf8');
+              }
+            }
+          }
+          offset = nextIdx;
+        }
+      } else {
+        const dataStr = rawBuffer.toString();
+        req.rawBody = dataStr;
+        if (dataStr) {
+          body = JSON.parse(dataStr);
+        }
       }
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(JSON.stringify({ error: 'JSON inválido' }));
+      return res.end(JSON.stringify({ error: 'Corpo da requisição inválido' }));
     }
   }
 
@@ -204,6 +249,37 @@ const server = http.createServer(async (req, res) => {
   };
 
   try {
+    // --------------------------------------------------------------------------
+    // HEALTH CHECKS & READINESS PROBES
+    // --------------------------------------------------------------------------
+    if (pathname === '/api/health' && method === 'GET') {
+      return sendJson(200, {
+        status: 'ok',
+        uptime: process.uptime(),
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    if (pathname === '/api/health/ready' && method === 'GET') {
+      try {
+        const { query } = require('../database/db');
+        await query('SELECT 1');
+        return sendJson(200, {
+          status: 'ready',
+          database: 'connected',
+          uptime: process.uptime(),
+          timestamp: new Date().toISOString()
+        });
+      } catch (dbErr) {
+        return sendJson(503, {
+          status: 'unready',
+          database: 'disconnected',
+          error: dbErr.message,
+          timestamp: new Date().toISOString()
+        });
+      }
+    }
+
     // --------------------------------------------------------------------------
     // ROTAS DA API V2 (MULTI-TENANT SAAS) & WEBHOOK PAGAR.ME
     // --------------------------------------------------------------------------

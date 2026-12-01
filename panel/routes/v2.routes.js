@@ -13,6 +13,7 @@ const entitlementsService = require('../../services/entitlements.service');
 const rateLimiterService = require('../../services/rate-limiter.service');
 const passwordRecoveryService = require('../../services/password-recovery.service');
 const historySyncService = require('../../services/history-sync.service');
+const knowledgeBaseService = require('../../services/knowledge-base.service');
 const url = require('url');
 
 async function handleV2Routes(req, res, pathname, method, body) {
@@ -870,6 +871,9 @@ async function handleV2Routes(req, res, pathname, method, body) {
            s.closed_at,
            s.paused_until, 
            s.dados_lead, 
+           COALESCE(s.lead_score, 0) as lead_score,
+           s.motivo_perda,
+           s.proposta_ativa_id,
            s.last_interaction, 
            COALESCE(s.created_at, s.last_interaction, now()) as created_at,
            CASE 
@@ -1201,14 +1205,14 @@ async function handleV2Routes(req, res, pathname, method, body) {
     const stageMatch = pathname.match(/^\/api\/v2\/tenant\/leads\/([^/]+)\/stage$/);
     if (stageMatch && method === 'PUT') {
       const sessionId = stageMatch[1];
-      const { etapa_funil, atendente_id } = body;
+      const { etapa_funil, atendente_id, motivo_perda } = body;
       if (!etapa_funil) {
         return sendJson(400, { success: false, error: 'etapa_funil é obrigatória.' });
       }
 
       const isManualStage = (etapa_funil === 'manual');
       const isAutoStage = (etapa_funil === 'novo' || etapa_funil === 'qualificacao');
-      const isClosing = (etapa_funil === 'concluido');
+      const isClosing = (etapa_funil === 'concluido' || etapa_funil === 'perdido');
       const shouldCancelFollowup = isManualStage || isClosing;
       const farFuture = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
@@ -1231,16 +1235,17 @@ async function handleV2Routes(req, res, pathname, method, body) {
              closed_at = (CASE WHEN $7::boolean THEN now() ELSE NULL END),
              locked_by = (CASE WHEN $7::boolean THEN NULL ELSE locked_by END),
              locked_at = (CASE WHEN $7::boolean THEN NULL ELSE locked_at END),
+             motivo_perda = COALESCE($8, motivo_perda),
              last_interaction = now()
-         WHERE id = $8 AND tenant_id = $9`,
-        [etapa_funil, isManualStage, isAutoStage, farFuture, shouldCancelFollowup, atendente_id || null, isClosing, sessionId, tenantId]
+         WHERE id = $9 AND tenant_id = $10`,
+        [etapa_funil, isManualStage, isAutoStage, farFuture, shouldCancelFollowup, atendente_id || null, isClosing, motivo_perda || null, sessionId, tenantId]
       );
 
       // Registra trilha de auditoria
       await query(
         `INSERT INTO ticket_audit_events (session_id, tenant_id, user_id, tipo_evento, descricao, metadados)
          VALUES ($1, $2, $3, 'status_alterado', $4, $5)`,
-        [sessionId, tenantId, decodedUser.userId, `Etapa alterada para "${etapa_funil}"`, JSON.stringify({ etapa_funil, atendente_id })]
+        [sessionId, tenantId, decodedUser.userId, `Etapa alterada para "${etapa_funil}"`, JSON.stringify({ etapa_funil, atendente_id, motivo_perda })]
       );
 
       return sendJson(200, {
@@ -2417,6 +2422,193 @@ async function handleV2Routes(req, res, pathname, method, body) {
     if (pathname === '/api/v2/tenant/billing/invoices' && method === 'GET') {
       const invRes = await query(`SELECT * FROM invoices WHERE tenant_id = $1 ORDER BY created_at DESC`, [tenantId]);
       return sendJson(200, { success: true, invoices: invRes.rows });
+    }
+
+    // ==========================================================================
+    // 14B. BASE DE CONHECIMENTO RAG MULTI-TENANT (PDF / HTML)
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/knowledge/upload' && method === 'POST') {
+      try {
+        let filename = '';
+        let mimeType = '';
+        let buffer = null;
+        const titulo = body.titulo || '';
+        const versao = body.versao || 'v1';
+
+        if (body._file && body._file.buffer) {
+          filename = body._file.fileName || body.fileName || '';
+          mimeType = body._file.mimeType || body.mimeType || '';
+          buffer = body._file.buffer;
+        } else if (body.fileBase64) {
+          filename = body.fileName || body.filename || '';
+          mimeType = body.mimeType || '';
+          const cleanB64 = String(body.fileBase64).replace(/^data:[^;]+;base64,/, '');
+          buffer = Buffer.from(cleanB64, 'base64');
+        } else if (typeof body.content === 'string' && (body.fileName || body.filename)) {
+          filename = body.fileName || body.filename;
+          mimeType = body.mimeType || 'text/html';
+          buffer = Buffer.from(body.content, 'utf8');
+        }
+
+        if (!filename || !buffer) {
+          return sendJson(400, { success: false, error: 'Arquivo não enviado ou nome de arquivo ausente.' });
+        }
+
+        const result = await knowledgeBaseService.indexDocument({
+          tenantId,
+          titulo: titulo || filename,
+          filename,
+          buffer,
+          mimeType,
+          versao
+        });
+
+        return sendJson(201, {
+          success: true,
+          ...result,
+          message: `Documento "${result.titulo}" indexado com ${result.totalChunks} blocos.`
+        });
+      } catch (kbErr) {
+        return sendJson(400, { success: false, error: kbErr.message });
+      }
+    }
+
+    if (pathname === '/api/v2/tenant/knowledge/documents' && method === 'GET') {
+      const documents = await knowledgeBaseService.listDocuments(tenantId);
+      return sendJson(200, { success: true, documents });
+    }
+
+    const kbToggleMatch = pathname.match(/^\/api\/v2\/tenant\/knowledge\/documents\/([^/]+)\/toggle$/);
+    if (kbToggleMatch && method === 'PUT') {
+      const docId = kbToggleMatch[1];
+      const { ativo } = body;
+      const updated = await knowledgeBaseService.toggleDocument(tenantId, docId, ativo);
+      if (!updated) {
+        return sendJson(404, { success: false, error: 'Documento não encontrado neste tenant.' });
+      }
+      return sendJson(200, { success: true, document: updated });
+    }
+
+    const kbDeleteMatch = pathname.match(/^\/api\/v2\/tenant\/knowledge\/documents\/([^/]+)$/);
+    if (kbDeleteMatch && method === 'DELETE') {
+      const docId = kbDeleteMatch[1];
+      const deleted = await knowledgeBaseService.deleteDocument(tenantId, docId);
+      if (!deleted) {
+        return sendJson(404, { success: false, error: 'Documento não encontrado neste tenant.' });
+      }
+      return sendJson(200, { success: true, deleted });
+    }
+
+    // ==========================================================================
+    // 14C. CRM PROPOSTAS COMERCIAIS & FOLLOW-UPS AUTOMÁTICOS (MULTI-TENANT)
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/crm/proposals' && method === 'GET') {
+      const propRes = await query(
+        `SELECT p.*, s.remote_jid, COALESCE(s.client_name, c.nome) as client_name
+         FROM crm_proposals p
+         LEFT JOIN chat_sessions s ON s.id = p.session_id AND s.tenant_id = p.tenant_id
+         LEFT JOIN customer_profiles c ON c.id = p.customer_id AND c.tenant_id = p.tenant_id
+         WHERE p.tenant_id = $1
+         ORDER BY p.created_at DESC
+         LIMIT 100`,
+        [tenantId]
+      );
+      return sendJson(200, { success: true, proposals: propRes.rows });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/proposals' && method === 'POST') {
+      const { session_id, customer_id, tier, titulo, descricao, valor_total, condicoes_pagamento, status, itens } = body;
+      if (!titulo && !tier) {
+        return sendJson(400, { success: false, error: 'Informe ao menos tier ou título da proposta.' });
+      }
+
+      const insRes = await query(
+        `INSERT INTO crm_proposals (tenant_id, session_id, customer_id, tier, titulo, descricao, valor_total, condicoes_pagamento, status, itens)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         RETURNING *`,
+        [
+          tenantId,
+          session_id || null,
+          customer_id || null,
+          tier || 'Plus ⭐',
+          titulo || `Proposta Técnica - Linha ${tier || 'Plus ⭐'}`,
+          descricao || null,
+          valor_total !== undefined && valor_total !== null && valor_total !== '' ? Number(valor_total) : null,
+          condicoes_pagamento || 'Até 6x sem juros ou 7x a 12x com taxa de 1,5% a.m.',
+          status || 'enviada',
+          JSON.stringify(Array.isArray(itens) ? itens : [])
+        ]
+      );
+
+      const proposal = insRes.rows[0];
+      if (session_id) {
+        await query(
+          `UPDATE chat_sessions SET proposta_ativa_id = $1, etapa_funil = 'proposta', last_interaction = now()
+           WHERE id = $2 AND tenant_id = $3`,
+          [proposal.id, session_id, tenantId]
+        );
+      }
+
+      return sendJson(201, { success: true, proposal });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/followups' && method === 'GET') {
+      const parsedQuery = url.parse(req.url, true).query;
+      const statusFilter = parsedQuery.status || null;
+      const folRes = await query(
+        `SELECT f.*, s.remote_jid, s.client_name
+         FROM crm_followups f
+         LEFT JOIN chat_sessions s ON s.id = f.session_id AND s.tenant_id = f.tenant_id
+         WHERE f.tenant_id = $1
+           AND ($2::text IS NULL OR f.status = $2)
+         ORDER BY f.data_prevista ASC
+         LIMIT 200`,
+        [tenantId, statusFilter]
+      );
+      return sendJson(200, { success: true, followups: folRes.rows });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/followups' && method === 'POST') {
+      const { session_id, tipo, data_prevista, dias_apos, mensagem_planejada } = body;
+      if (!session_id || !mensagem_planejada) {
+        return sendJson(400, { success: false, error: 'session_id e mensagem_planejada são obrigatórios.' });
+      }
+      const sessCheck = await query(`SELECT id FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [session_id, tenantId]);
+      if (sessCheck.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Sessão não encontrada neste tenant.' });
+      }
+      const days = parseInt(dias_apos || 7, 10);
+      const targetDate = data_prevista ? new Date(data_prevista) : new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+      const folRes = await query(
+        `INSERT INTO crm_followups (tenant_id, session_id, tipo, data_prevista, mensagem_planejada, status)
+         VALUES ($1, $2, $3, $4, $5, 'pendente')
+         RETURNING *`,
+        [tenantId, session_id, tipo || 'pos_venda_d7', targetDate, mensagem_planejada]
+      );
+      return sendJson(201, { success: true, followup: folRes.rows[0] });
+    }
+
+    const folCancelMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/followups\/([^/]+)\/cancel$/);
+    if (folCancelMatch && method === 'PUT') {
+      const folId = folCancelMatch[1];
+      const updRes = await query(
+        `UPDATE crm_followups
+         SET status = 'cancelado_manual'
+         WHERE id = $1 AND tenant_id = $2
+         RETURNING *`,
+        [folId, tenantId]
+      );
+      if (updRes.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Follow-up não encontrado neste tenant.' });
+      }
+      return sendJson(200, { success: true, followup: updRes.rows[0] });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/followups/process' && method === 'POST') {
+      const { processPendingFollowups } = require('../../scripts/process_followups');
+      const result = await processPendingFollowups({ tenantId });
+      return sendJson(200, { success: true, ...result });
     }
 
     // ==========================================================================

@@ -1,0 +1,109 @@
+// ==============================================================================
+// Executor de Follow-ups Pendentes (D+2 / 48h, D+7, D+30, Reativação)
+// Multi-Tenant SaaS - AtendeAI / WarNat Tech
+// ==============================================================================
+
+const { query } = require('../database/db');
+const evolutionService = require('../services/evolution.service');
+const messageCache = require('../services/message-cache.service');
+
+/**
+ * Processa follow-ups com status 'pendente' e data_prevista <= NOW().
+ * Pode filtrar por tenantId (isolamento) ou processar todos os tenants ativos (cron).
+ */
+async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = false } = {}) {
+  const res = await query(
+    `SELECT f.id, f.tenant_id, f.session_id, f.tipo, f.data_prevista, f.mensagem_planejada,
+            s.remote_jid, s.status_atendimento,
+            i.instance_name
+     FROM crm_followups f
+     JOIN chat_sessions s ON s.id = f.session_id AND s.tenant_id = f.tenant_id
+     LEFT JOIN LATERAL (
+       SELECT instance_name
+       FROM tenant_whatsapp_instances twi
+       WHERE twi.tenant_id = f.tenant_id
+       ORDER BY (CASE WHEN twi.status = 'open' THEN 0 ELSE 1 END), twi.updated_at DESC
+       LIMIT 1
+     ) i ON true
+     WHERE f.status = 'pendente'
+       AND f.data_prevista <= NOW()
+       AND ($1::uuid IS NULL OR f.tenant_id = $1::uuid)
+     ORDER BY f.data_prevista ASC
+     LIMIT $2`,
+    [tenantId, limit]
+  );
+
+  const summary = {
+    found: res.rows.length,
+    sent: 0,
+    failed: 0,
+    skipped: 0,
+    items: []
+  };
+
+  for (const row of res.rows) {
+    if (!row.instance_name || !row.remote_jid) {
+      summary.skipped++;
+      summary.items.push({ id: row.id, status: 'skipped', reason: 'Instância ou remote_jid ausente' });
+      continue;
+    }
+
+    if (dryRun) {
+      summary.skipped++;
+      summary.items.push({ id: row.id, status: 'dry_run', remote_jid: row.remote_jid });
+      continue;
+    }
+
+    try {
+      const sendRes = await evolutionService.sendTextMessage(
+        row.instance_name,
+        row.remote_jid,
+        row.mensagem_planejada
+      );
+
+      if (sendRes && sendRes.success && !sendRes.simulated) {
+        if (sendRes.messageId) {
+          await messageCache.setBotSent(sendRes.messageId, 60);
+        }
+
+        await query(
+          `UPDATE crm_followups
+           SET status = 'enviado', enviado_em = NOW()
+           WHERE id = $1 AND tenant_id = $2`,
+          [row.id, row.tenant_id]
+        );
+
+        await query(
+          `INSERT INTO chat_messages (session_id, tenant_id, role, content, media_type, message_id)
+           VALUES ($1, $2, 'assistant', $3, 'text', $4)`,
+          [row.session_id, row.tenant_id, row.mensagem_planejada, sendRes.messageId || null]
+        );
+
+        summary.sent++;
+        summary.items.push({ id: row.id, status: 'enviado' });
+      } else {
+        summary.failed++;
+        summary.items.push({ id: row.id, status: 'blocked_or_failed', reason: 'Envio WhatsApp indisponível' });
+      }
+    } catch (err) {
+      summary.failed++;
+      summary.items.push({ id: row.id, status: 'error', reason: 'Falha ao disparar follow-up' });
+    }
+  }
+
+  return summary;
+}
+
+if (require.main === module) {
+  processPendingFollowups()
+    .then((res) => {
+      console.log('[FollowUps] Execução concluída:', JSON.stringify(res));
+      process.exit(0);
+    })
+    .catch((err) => {
+      console.error('[FollowUps] Erro na execução:', err.message);
+      process.exit(1);
+    });
+}
+
+module.exports = { processPendingFollowups };

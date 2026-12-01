@@ -562,6 +562,16 @@ class WebhookController {
       [session.id, tenantId]
     );
 
+    // Cancela automaticamente follow-ups pendentes quando o cliente responde
+    await query(
+      `UPDATE crm_followups
+       SET status = 'cancelado_resposta'
+       WHERE session_id = $1 AND tenant_id = $2 AND status = 'pendente'`,
+      [session.id, tenantId]
+    ).catch((err) => {
+      console.warn('[Webhook] Aviso ao cancelar follow-up pendente:', err.message);
+    });
+
     // ============================================================================
     // 4. VERIFICAÇÃO DE ATENDIMENTO MANUAL GLOBAL (TENANT) OU POR CONTATO INDIVIDUAL
     // ============================================================================

@@ -407,11 +407,18 @@
           <select id="crmStatusFilter" onchange="filterCrmLeads()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
             <option value="all">Todas as Etapas</option>
             <option value="nao_lidas">🟢 Mensagens Não Lidas</option>
-            <option value="novo">Novos & Sondagem</option>
-            <option value="qualificacao">Em Atendimento IA</option>
-            <option value="manual">Atendimento Manual</option>
-            <option value="agendado">Visita / Agendado</option>
-            <option value="concluido">Concluídos</option>
+            <option value="novo">1. Novos & Sondagem</option>
+            <option value="qualificacao">2. Em Atendimento IA</option>
+            <option value="manual">3. Atendimento Manual</option>
+            <option value="agendado">4. Visita / Agendado</option>
+            <option value="proposta">5. Proposta Enviada</option>
+            <option value="negociacao">6. Negociação</option>
+            <option value="ganho">7. Ganho / Fechado</option>
+            <option value="instalacao">8. Em Instalação</option>
+            <option value="validacao">9. Validação (48h/D+7)</option>
+            <option value="pos_venda">10. Pós-Venda / MRR</option>
+            <option value="concluido">11. Concluídos</option>
+            <option value="perdido">12. Perdidos</option>
           </select>
 
           <!-- BOTÕES KANBAN / LISTA -->
@@ -455,10 +462,10 @@
       <!-- ====================================================================== -->
       <!-- 1.1 VISÃO KANBAN DO FLUXO DE ATENDIMENTO -->
       <!-- ====================================================================== -->
-      <div id="crmKanbanContainer" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4 items-start fade-in">
+      <div id="crmKanbanContainer" class="flex gap-4 overflow-x-auto pb-4 items-start fade-in custom-scrollbar">
         
         <!-- COLUNA 1: NOVOS -->
-        <div class="bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
           <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>
@@ -472,11 +479,11 @@
         </div>
 
         <!-- COLUNA 2: EM IA -->
-        <div class="bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
           <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
-              <h4 class="text-xs font-bold text-white uppercase tracking-wider">2. Em IA (Auto)</h4>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">2. Qualificação IA</h4>
             </div>
             <span id="colCount-qualificacao" class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-mono">0</span>
           </div>
@@ -486,7 +493,7 @@
         </div>
 
         <!-- COLUNA 3: ATENDIMENTO MANUAL -->
-        <div class="bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
           <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
@@ -500,7 +507,7 @@
         </div>
 
         <!-- COLUNA 4: VISITA / AGENDADO -->
-        <div class="bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
           <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full bg-blue-400"></span>
@@ -513,17 +520,115 @@
           </div>
         </div>
 
-        <!-- COLUNA 5: CONCLUÍDOS -->
-        <div class="bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+        <!-- COLUNA 5: PROPOSTA -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">5. Proposta</h4>
+            </div>
+            <span id="colCount-proposta" class="text-xs px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-proposta" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 6: NEGOCIAÇÃO -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-orange-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">6. Negociação</h4>
+            </div>
+            <span id="colCount-negociacao" class="text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-negociacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 7: GANHO / FECHADO -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-lime-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">7. Ganho</h4>
+            </div>
+            <span id="colCount-ganho" class="text-xs px-2 py-0.5 rounded-full bg-lime-500/10 text-lime-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-ganho" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 8: INSTALAÇÃO -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">8. Instalação</h4>
+            </div>
+            <span id="colCount-instalacao" class="text-xs px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-instalacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 9: VALIDAÇÃO -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-teal-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">9. Validação</h4>
+            </div>
+            <span id="colCount-validacao" class="text-xs px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-validacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 10: PÓS-VENDA / MRR -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-pink-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">10. Pós-Venda</h4>
+            </div>
+            <span id="colCount-pos_venda" class="text-xs px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-pos_venda" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 11: CONCLUÍDOS -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
           <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
             <div class="flex items-center space-x-2">
               <span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span>
-              <h4 class="text-xs font-bold text-white uppercase tracking-wider">5. Concluídos</h4>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">11. Concluídos</h4>
             </div>
             <span id="colCount-concluido" class="text-xs px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 font-mono">0</span>
           </div>
           <div id="kanbanCol-concluido" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum atendimento</div>
+          </div>
+        </div>
+
+        <!-- COLUNA 12: PERDIDOS -->
+        <div class="min-w-[270px] w-[270px] shrink-0 bg-dark-850/80 border border-slate-800/90 rounded-2xl flex flex-col max-h-[750px]">
+          <div class="p-3.5 border-b border-slate-800 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+              <h4 class="text-xs font-bold text-white uppercase tracking-wider">12. Perdidos</h4>
+            </div>
+            <span id="colCount-perdido" class="text-xs px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 font-mono">0</span>
+          </div>
+          <div id="kanbanCol-perdido" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+            <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
 
@@ -1535,6 +1640,44 @@
           </div>
 
         </form>
+
+        <!-- BLOCO: BASE DE CONHECIMENTO RAG (PDF / HTML) -->
+        <div class="mt-8 p-6 bg-dark-800/60 rounded-2xl border border-slate-700/80 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700/60 pb-4">
+            <div>
+              <div class="flex items-center space-x-2 text-white font-bold text-base">
+                <i data-lucide="book-open" class="w-5 h-5 text-brand-400"></i>
+                <span>Base de Conhecimento da IA (RAG Oficial)</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Envie documentos PDF ou HTML com planos, metodologia e regras comerciais para a IA consultar em tempo real durante o atendimento.</p>
+            </div>
+            <button type="button" onclick="loadKnowledgeDocuments()" class="px-3 py-2 rounded-xl bg-dark-850 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium flex items-center space-x-1.5 self-start sm:self-auto transition">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              <span>Atualizar Lista</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">Título do Documento</label>
+              <input type="text" id="kbUploadTitulo" placeholder="Ex: Funil de Vendas e Tabela CFTV" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">Arquivo (.pdf, .html, .htm - Máx 15MB)</label>
+              <input type="file" id="kbUploadFile" accept=".pdf,.html,.htm" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-xs text-slate-300 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-brand-600 file:text-white hover:file:bg-brand-500">
+            </div>
+            <div>
+              <button type="button" onclick="uploadKnowledgeDocument()" id="btnKbUpload" class="w-full bg-brand-600 hover:bg-brand-500 text-white font-semibold px-4 py-2.5 rounded-xl text-sm flex items-center justify-center space-x-2 shadow-lg shadow-brand-600/20 transition">
+                <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+                <span>Enviar & Indexar Documento</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="knowledgeDocsList" class="space-y-2.5 pt-2">
+            <div class="text-center text-slate-500 text-xs py-4">Carregando documentos da base de conhecimento...</div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -5090,7 +5233,14 @@
         qualificacao: [],
         manual: [],
         agendado: [],
-        concluido: []
+        proposta: [],
+        negociacao: [],
+        ganho: [],
+        instalacao: [],
+        validacao: [],
+        pos_venda: [],
+        concluido: [],
+        perdido: []
       };
 
       leads.forEach(lead => {
@@ -5153,6 +5303,7 @@
                 ${dados.tipo_imovel ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Imóvel:</span> ${escapeHtml(dados.tipo_imovel)}</p>` : ''}
                 ${dados.principal_preocupacao ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Foco:</span> ${escapeHtml(dados.principal_preocupacao)}</p>` : ''}
                 ${dados.faixa_investimento ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Investimento:</span> ${escapeHtml(dados.faixa_investimento)}</p>` : ''}
+                ${lead.lead_score > 0 ? `<p class="text-[10px] text-emerald-400 font-semibold mt-1">Score de Qualificação: ${lead.lead_score}%</p>` : ''}
               </div>
 
               <!-- STATUS IA / MANUAL -->
@@ -5167,7 +5318,14 @@
                   <option value="qualificacao" ${lead.etapa_funil === 'qualificacao' ? 'selected' : ''}>2. Em IA</option>
                   <option value="manual" ${lead.etapa_funil === 'manual' ? 'selected' : ''}>3. Manual</option>
                   <option value="agendado" ${lead.etapa_funil === 'agendado' ? 'selected' : ''}>4. Agendado</option>
-                  <option value="concluido" ${lead.etapa_funil === 'concluido' ? 'selected' : ''}>5. Concluído</option>
+                  <option value="proposta" ${lead.etapa_funil === 'proposta' ? 'selected' : ''}>5. Proposta</option>
+                  <option value="negociacao" ${lead.etapa_funil === 'negociacao' ? 'selected' : ''}>6. Negociação</option>
+                  <option value="ganho" ${lead.etapa_funil === 'ganho' ? 'selected' : ''}>7. Ganho</option>
+                  <option value="instalacao" ${lead.etapa_funil === 'instalacao' ? 'selected' : ''}>8. Instalação</option>
+                  <option value="validacao" ${lead.etapa_funil === 'validacao' ? 'selected' : ''}>9. Validação</option>
+                  <option value="pos_venda" ${lead.etapa_funil === 'pos_venda' ? 'selected' : ''}>10. Pós-Venda</option>
+                  <option value="concluido" ${lead.etapa_funil === 'concluido' ? 'selected' : ''}>11. Concluído</option>
+                  <option value="perdido" ${lead.etapa_funil === 'perdido' ? 'selected' : ''}>12. Perdido</option>
                 </select>
               </div>
 
@@ -5231,7 +5389,14 @@
                   <option value="qualificacao" ${lead.etapa_funil === 'qualificacao' ? 'selected' : ''}>2. Em IA</option>
                   <option value="manual" ${lead.etapa_funil === 'manual' ? 'selected' : ''}>3. Manual</option>
                   <option value="agendado" ${lead.etapa_funil === 'agendado' ? 'selected' : ''}>4. Agendado</option>
-                  <option value="concluido" ${lead.etapa_funil === 'concluido' ? 'selected' : ''}>5. Concluído</option>
+                  <option value="proposta" ${lead.etapa_funil === 'proposta' ? 'selected' : ''}>5. Proposta</option>
+                  <option value="negociacao" ${lead.etapa_funil === 'negociacao' ? 'selected' : ''}>6. Negociação</option>
+                  <option value="ganho" ${lead.etapa_funil === 'ganho' ? 'selected' : ''}>7. Ganho</option>
+                  <option value="instalacao" ${lead.etapa_funil === 'instalacao' ? 'selected' : ''}>8. Instalação</option>
+                  <option value="validacao" ${lead.etapa_funil === 'validacao' ? 'selected' : ''}>9. Validação</option>
+                  <option value="pos_venda" ${lead.etapa_funil === 'pos_venda' ? 'selected' : ''}>10. Pós-Venda</option>
+                  <option value="concluido" ${lead.etapa_funil === 'concluido' ? 'selected' : ''}>11. Concluído</option>
+                  <option value="perdido" ${lead.etapa_funil === 'perdido' ? 'selected' : ''}>12. Perdido</option>
                 </select>
               </td>
               <td class="px-6 py-4 text-right space-x-2">
@@ -8005,6 +8170,129 @@
           updateOperatingStatusBadge();
         }
       } catch (e) {}
+      loadKnowledgeDocuments();
+    }
+
+    // =========================================================================
+    // BASE DE CONHECIMENTO RAG (UPLOAD PDF / HTML, ATIVAR/DESATIVAR E EXCLUIR)
+    // =========================================================================
+    async function loadKnowledgeDocuments() {
+      const container = document.getElementById('knowledgeDocsList');
+      if (!container) return;
+      try {
+        const res = await apiFetch('/api/v2/tenant/knowledge/documents');
+        if (!res.ok) {
+          container.innerHTML = '<div class="text-center text-rose-400 text-xs py-4">Não foi possível carregar documentos da base de conhecimento.</div>';
+          return;
+        }
+        const docs = res.data?.documents || [];
+        if (docs.length === 0) {
+          container.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhum documento indexado ainda. Envie um PDF ou HTML acima para alimentar a IA.</div>';
+          return;
+        }
+        container.innerHTML = docs.map(doc => {
+          const kbSize = doc.tamanho_bytes ? `${(doc.tamanho_bytes / 1024).toFixed(1)} KB` : '-';
+          const isActive = doc.ativo !== false;
+          return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-dark-850 border border-slate-700/80">
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2">
+                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${doc.tipo_documento === 'pdf' ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'}">${escapeHtml(doc.tipo_documento || 'doc')}</span>
+                  <h5 class="text-sm font-semibold text-white truncate">${escapeHtml(doc.titulo || doc.nome_arquivo)}</h5>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full ${isActive ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' : 'bg-slate-700 text-slate-400'}">${isActive ? 'Ativo na IA' : 'Pausado'}</span>
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1 truncate">Arquivo: ${escapeHtml(doc.nome_arquivo)} • ${doc.total_chunks || 0} blocos (chunks) • ${kbSize}</p>
+              </div>
+              <div class="flex items-center space-x-2 shrink-0">
+                <button type="button" onclick="toggleKnowledgeDocument('${escapeJsArg(doc.id)}', ${!isActive})" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${isActive ? 'border-amber-500/30 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20' : 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20'}">
+                  ${isActive ? 'Desativar' : 'Ativar'}
+                </button>
+                <button type="button" onclick="deleteKnowledgeDocument('${escapeJsArg(doc.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-rose-500/30 text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 transition">
+                  Excluir
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        container.innerHTML = '<div class="text-center text-rose-400 text-xs py-4">Erro ao carregar base de conhecimento.</div>';
+      }
+    }
+
+    async function uploadKnowledgeDocument() {
+      const fileInput = document.getElementById('kbUploadFile');
+      const tituloInput = document.getElementById('kbUploadTitulo');
+      const btn = document.getElementById('btnKbUpload');
+      const file = fileInput?.files?.[0];
+      if (!file) {
+        alert('Selecione um arquivo .pdf, .html ou .htm antes de enviar.');
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        alert('Arquivo muito grande. O limite máximo é 15 MB.');
+        return;
+      }
+
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span>Indexando...</span>';
+
+      try {
+        const fileBase64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(new Error('Falha ao ler arquivo local'));
+          reader.readAsDataURL(file);
+        });
+
+        const res = await apiFetch('/api/v2/tenant/knowledge/upload', {
+          method: 'POST',
+          body: JSON.stringify({
+            titulo: tituloInput?.value?.trim() || file.name,
+            fileName: file.name,
+            mimeType: file.type,
+            fileBase64
+          })
+        });
+
+        if (res.ok && res.data?.success) {
+          if (fileInput) fileInput.value = '';
+          if (tituloInput) tituloInput.value = '';
+          await loadKnowledgeDocuments();
+          alert(`Documento indexado com sucesso (${res.data.totalChunks} blocos).`);
+        } else {
+          alert(res.data?.error || 'Erro ao indexar documento.');
+        }
+      } catch (err) {
+        alert('Erro ao enviar documento: ' + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+      }
+    }
+
+    async function toggleKnowledgeDocument(docId, ativo) {
+      try {
+        const res = await apiFetch(`/api/v2/tenant/knowledge/documents/${docId}/toggle`, {
+          method: 'PUT',
+          body: JSON.stringify({ ativo })
+        });
+        if (res.ok) await loadKnowledgeDocuments();
+      } catch (e) {
+        alert('Erro ao alterar status do documento.');
+      }
+    }
+
+    async function deleteKnowledgeDocument(docId) {
+      if (!confirm('Deseja realmente excluir este documento da base de conhecimento?')) return;
+      try {
+        const res = await apiFetch(`/api/v2/tenant/knowledge/documents/${docId}`, {
+          method: 'DELETE'
+        });
+        if (res.ok) await loadKnowledgeDocuments();
+      } catch (e) {
+        alert('Erro ao excluir documento.');
+      }
     }
 
     async function saveAiConfig(e) {

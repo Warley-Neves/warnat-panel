@@ -190,3 +190,73 @@ export interface AuthResult {
   user: SafeUser;
   tenant: Tenant;
 }
+
+/**
+ * 9. Base de Conhecimento - Documentos
+ */
+export interface KnowledgeDocument {
+  id: string; // UUID
+  tenant_id: string;
+  titulo: string;
+  nome_arquivo: string;
+  tipo_documento: 'html' | 'pdf' | 'manual';
+  mime_type?: string | null;
+  tamanho_bytes: number;
+  versao: string;
+  ativo: boolean;
+  total_chunks: number;
+  metadados: Record<string, unknown>;
+  created_at: Date;
+  updated_at: Date;
+}
+
+/**
+ * 10. Base de Conhecimento - Chunks
+ */
+export interface KnowledgeChunk {
+  id: string; // UUID
+  document_id: string;
+  tenant_id: string;
+  chunk_index: number;
+  content: string;
+  token_count: number;
+  metadados: Record<string, unknown>;
+  created_at: Date;
+}
+
+/**
+ * 11. CRM - Proposta Comercial (Funil WISE)
+ */
+export interface CrmProposal {
+  id: string;
+  tenant_id: string;
+  session_id?: string | null;
+  customer_id?: string | null;
+  tier: 'Essential' | 'Plus ⭐' | 'Premium' | 'Personalizado';
+  titulo?: string | null;
+  descricao?: string | null;
+  valor_total?: number | null;
+  condicoes_pagamento?: string | null;
+  status: 'rascunho' | 'enviada' | 'aceita' | 'recusada';
+  itens: Array<{ nome: string; quantidade: number; valor_unitario: number }>;
+  metadados: Record<string, unknown>;
+  created_at: Date;
+  updated_at: Date;
+}
+
+/**
+ * 12. CRM - Follow-up Automático
+ */
+export interface CrmFollowup {
+  id: string;
+  tenant_id: string;
+  session_id: string;
+  tipo: 'validacao_48h' | 'pos_venda_d7' | 'pos_venda_d30' | 'reativacao';
+  data_prevista: Date;
+  mensagem_planejada: string;
+  status: 'pendente' | 'enviado' | 'cancelado_resposta' | 'cancelado_manual';
+  enviado_em?: Date | null;
+  cancelado_em?: Date | null;
+  motivo_cancelamento?: string | null;
+  created_at: Date;
+}

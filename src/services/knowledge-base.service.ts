@@ -1,0 +1,335 @@
+// ==============================================================================
+// BASE DE CONHECIMENTO RAG MULTI-TENANT - WARNAT TECH / ATENDEAI (TYPESCRIPT)
+// Upload, validação, extração (PDF/HTML), chunking inteligente e busca semântica
+// ==============================================================================
+
+import fs from 'fs';
+import path from 'path';
+import { query } from '../database/db';
+import { PDFParse } from 'pdf-parse';
+import { KnowledgeDocument, KnowledgeChunk } from '../types/database.types';
+
+const MAX_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
+const ALLOWED_EXTENSIONS = ['.pdf', '.html', '.htm'];
+const ALLOWED_MIME_TYPES = ['application/pdf', 'text/html', 'text/plain'];
+const CHUNK_SIZE = 1000;
+const CHUNK_OVERLAP = 150;
+
+export interface IndexDocumentParams {
+  tenantId: string;
+  titulo?: string;
+  filename: string;
+  buffer: Buffer;
+  mimeType?: string;
+  versao?: string;
+}
+
+export interface SearchResultChunk {
+  id: string;
+  document_id: string;
+  content: string;
+  chunk_index: number;
+  document_titulo: string;
+  score: number;
+}
+
+export function extractTextFromHtml(htmlContent: string): string {
+  if (!htmlContent || typeof htmlContent !== 'string') return '';
+
+  let clean = htmlContent.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, ' ');
+  clean = clean.replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, ' ');
+  clean = clean.replace(/<\/(h[1-6]|p|div|section|article|li|tr)>/gi, '\n');
+  clean = clean.replace(/<br\s*[\/]?>/gi, '\n');
+  clean = clean.replace(/<(?:.|\n)*?>/gm, ' ');
+
+  clean = clean
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&ndash;/g, '-')
+    .replace(/&mdash;/g, '--');
+
+  clean = clean.replace(/[ \t]+/g, ' ');
+  clean = clean.replace(/\n\s*\n/g, '\n\n');
+  return clean.trim();
+}
+
+export async function extractTextFromPdf(buffer: Buffer): Promise<string> {
+  try {
+    const uint8 = new Uint8Array(buffer);
+    const parser = new (PDFParse as any)(uint8);
+    const result = await parser.getText();
+    return (result.text || '').trim();
+  } catch (err: any) {
+    throw new Error(`Falha ao ler arquivo PDF: ${err.message}`);
+  }
+}
+
+export function splitTextIntoChunks(text: string, chunkSize = CHUNK_SIZE, overlap = CHUNK_OVERLAP): string[] {
+  if (!text || text.trim().length === 0) return [];
+  const clean = text.trim();
+  if (clean.length <= chunkSize) return [clean];
+
+  const chunks: string[] = [];
+  let startIndex = 0;
+
+  while (startIndex < clean.length) {
+    let endIndex = startIndex + chunkSize;
+
+    if (endIndex < clean.length) {
+      const windowStr = clean.substring(startIndex, endIndex);
+      const lastParagraph = windowStr.lastIndexOf('\n\n');
+      const lastSentence = Math.max(windowStr.lastIndexOf('. '), windowStr.lastIndexOf('! '), windowStr.lastIndexOf('? '));
+
+      if (lastParagraph > chunkSize * 0.6) {
+        endIndex = startIndex + lastParagraph + 2;
+      } else if (lastSentence > chunkSize * 0.6) {
+        endIndex = startIndex + lastSentence + 2;
+      }
+    } else {
+      endIndex = clean.length;
+    }
+
+    const chunkContent = clean.substring(startIndex, endIndex).trim();
+    if (chunkContent.length > 0) {
+      chunks.push(chunkContent);
+    }
+
+    if (endIndex >= clean.length) break;
+    startIndex = Math.max(startIndex + 1, endIndex - overlap);
+  }
+
+  return chunks;
+}
+
+export function validateFile(filename: string, sizeBytes: number, mimeType?: string) {
+  if (!filename) {
+    throw new Error('Nome do arquivo é obrigatório.');
+  }
+
+  const ext = path.extname(filename).toLowerCase();
+  if (!ALLOWED_EXTENSIONS.includes(ext)) {
+    throw new Error(`Extensão "${ext}" inválida. Permitido apenas: ${ALLOWED_EXTENSIONS.join(', ')}`);
+  }
+
+  if (sizeBytes > MAX_FILE_SIZE_BYTES) {
+    throw new Error(`Arquivo muito grande (${(sizeBytes / (1024 * 1024)).toFixed(2)} MB). Limite máximo: 15 MB.`);
+  }
+
+  return { ext, isValid: true };
+}
+
+export class KnowledgeBaseService {
+  async indexDocument({ tenantId, titulo, filename, buffer, mimeType, versao = 'v1' }: IndexDocumentParams) {
+    if (!tenantId) throw new Error('tenantId é obrigatório para indexação.');
+
+    validateFile(filename, buffer.length, mimeType);
+
+    const ext = path.extname(filename).toLowerCase();
+    let text = '';
+    let tipoDocumento: 'pdf' | 'html' | 'manual' = 'manual';
+
+    if (ext === '.pdf') {
+      tipoDocumento = 'pdf';
+      text = await extractTextFromPdf(buffer);
+    } else if (ext === '.html' || ext === '.htm') {
+      tipoDocumento = 'html';
+      const rawHtml = buffer.toString('utf8');
+      text = extractTextFromHtml(rawHtml);
+    } else {
+      text = buffer.toString('utf8').trim();
+    }
+
+    if (!text || text.trim().length === 0) {
+      throw new Error('O arquivo não contém texto legível ou está vazio.');
+    }
+
+    const chunks = splitTextIntoChunks(text);
+    if (chunks.length === 0) {
+      throw new Error('Não foi possível gerar fragmentos (chunks) a partir do conteúdo do documento.');
+    }
+
+    const docRes = await query(
+      `INSERT INTO knowledge_documents (
+         tenant_id, titulo, nome_arquivo, tipo_documento, mime_type, tamanho_bytes, versao, ativo, total_chunks, metadados
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, true, $8, $9)
+       RETURNING id, titulo, total_chunks, created_at`,
+      [
+        tenantId,
+        titulo || filename,
+        filename,
+        tipoDocumento,
+        mimeType || (ext === '.pdf' ? 'application/pdf' : 'text/html'),
+        buffer.length,
+        versao,
+        chunks.length,
+        JSON.stringify({ rawLength: text.length, indexedAt: new Date().toISOString() })
+      ]
+    );
+
+    const docId = docRes.rows[0].id;
+
+    for (let i = 0; i < chunks.length; i++) {
+      await query(
+        `INSERT INTO knowledge_chunks (document_id, tenant_id, chunk_index, content, token_count, metadados)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          docId,
+          tenantId,
+          i,
+          chunks[i],
+          Math.ceil(chunks[i].length / 4),
+          JSON.stringify({ source: filename, titulo: titulo || filename })
+        ]
+      );
+    }
+
+    return {
+      success: true,
+      documentId: docId,
+      titulo: titulo || filename,
+      totalChunks: chunks.length,
+      tamanhoBytes: buffer.length
+    };
+  }
+
+  async listDocuments(tenantId: string): Promise<KnowledgeDocument[]> {
+    if (!tenantId) return [];
+    const res = await query(
+      `SELECT id, titulo, nome_arquivo, tipo_documento, mime_type, tamanho_bytes, versao, ativo, total_chunks, metadados, created_at, updated_at
+       FROM knowledge_documents
+       WHERE tenant_id = $1
+       ORDER BY created_at DESC`,
+      [tenantId]
+    );
+    return res.rows;
+  }
+
+  async toggleDocument(tenantId: string, documentId: string, ativo: boolean) {
+    const res = await query(
+      `UPDATE knowledge_documents
+       SET ativo = $1, updated_at = now()
+       WHERE id = $2 AND tenant_id = $3
+       RETURNING id, titulo, ativo`,
+      [Boolean(ativo), documentId, tenantId]
+    );
+    return res.rows[0] || null;
+  }
+
+  async deleteDocument(tenantId: string, documentId: string) {
+    const res = await query(
+      `DELETE FROM knowledge_documents
+       WHERE id = $1 AND tenant_id = $2
+       RETURNING id, titulo`,
+      [documentId, tenantId]
+    );
+    return res.rows[0] || null;
+  }
+
+  async searchRelevantChunks(tenantId: string, userQuery: string, topK = 4): Promise<SearchResultChunk[]> {
+    if (!tenantId || !userQuery || typeof userQuery !== 'string' || userQuery.trim().length === 0) {
+      return [];
+    }
+
+    const cleanQuery = userQuery.toLowerCase().replace(/[^\w\sáéíóúâêîôûãõç]/g, ' ');
+    const terms = cleanQuery.split(/\s+/).filter(t => t.length >= 3);
+
+    if (terms.length === 0) {
+      return [];
+    }
+
+    const chunksRes = await query(
+      `SELECT c.id, c.document_id, c.content, c.chunk_index, d.titulo as document_titulo
+       FROM knowledge_chunks c
+       JOIN knowledge_documents d ON d.id = c.document_id
+       WHERE c.tenant_id = $1 AND d.ativo = true`,
+      [tenantId]
+    );
+
+    if (chunksRes.rows.length === 0) return [];
+
+    const scoredChunks = chunksRes.rows.map(row => {
+      const lower = row.content.toLowerCase();
+      let score = 0;
+
+      for (const term of terms) {
+        if (lower.includes(term)) {
+          const occurrences = lower.split(term).length - 1;
+          score += occurrences * 2;
+        }
+      }
+
+      const lowerTitle = (row.document_titulo || '').toLowerCase();
+      for (const term of terms) {
+        if (lowerTitle.includes(term)) {
+          score += 5;
+        }
+      }
+
+      return {
+        ...row,
+        score
+      };
+    });
+
+    const results = scoredChunks
+      .filter(c => c.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, topK);
+
+    return results;
+  }
+
+  async syncOfficialWarNatTechDocs(tenantId: string) {
+    if (!tenantId) return;
+
+    const officialDocs = [
+      {
+        path: 'D:\\WarNat Tech\\Documentos\\05_Comercial\\Funil_de_Vendas_WarNat_Tech_Planejamento_Tecnico_v3.html',
+        titulo: 'Funil de Vendas Consultivo WarNat Tech v3 (Planejamento Técnico e Segurança CFTV)',
+        mimeType: 'text/html',
+        versao: 'v3.0'
+      },
+      {
+        path: 'D:\\WarNat Tech\\Documentos\\01_Estrategia_e_Planos\\Plano_de_Negocios_WarNat_Tech_v6.pdf',
+        titulo: 'Plano de Negócios WarNat Tech 2026-2028 v6 (Estratégia e Operação)',
+        mimeType: 'application/pdf',
+        versao: 'v6.0'
+      }
+    ];
+
+    for (const doc of officialDocs) {
+      if (!fs.existsSync(doc.path)) {
+        console.warn(`[KnowledgeBase] Documento oficial não encontrado no disco: ${doc.path}`);
+        continue;
+      }
+
+      const filename = path.basename(doc.path);
+
+      const existing = await query(
+        `SELECT id FROM knowledge_documents WHERE tenant_id = $1 AND nome_arquivo = $2 LIMIT 1`,
+        [tenantId, filename]
+      );
+
+      if (existing.rowCount === 0) {
+        console.log(`[KnowledgeBase] Indexando documento oficial para WarNat Tech: ${filename}...`);
+        const buffer = fs.readFileSync(doc.path);
+        await this.indexDocument({
+          tenantId,
+          titulo: doc.titulo,
+          filename,
+          buffer,
+          mimeType: doc.mimeType,
+          versao: doc.versao
+        });
+        console.log(`✅ [KnowledgeBase] ${filename} indexado com sucesso para WarNat Tech.`);
+      }
+    }
+  }
+}
+
+export const knowledgeBaseService = new KnowledgeBaseService();
+export default knowledgeBaseService;

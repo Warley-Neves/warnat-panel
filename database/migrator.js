@@ -31,20 +31,39 @@ async function runMigration() {
     console.log('   - users (Usuários Admin e Operadores)');
     console.log('   - tenant_whatsapp_instances (Instâncias Evolution API)');
     console.log('   - tenant_ai_configs (Parâmetros da IA por Tenant)');
-    console.log('   - chat_sessions (Sessões e Contatos)');
+    console.log('   - customer_profiles (Perfis e Dossiê de Clientes)');
+    console.log('   - appointments (Agendamentos de Visitas e Instalações)');
+    console.log('   - chat_sessions (Sessões e Funil CRM)');
     console.log('   - chat_messages (Histórico de Mensagens)');
+    console.log('   - knowledge_documents & knowledge_chunks (Base de Conhecimento RAG)');
+    console.log('   - crm_proposals & crm_followups (Propostas Comerciais e Follow-ups)');
     console.log('✅ Índices de isolamento multi-tenant criados com sucesso.');
+
+    const expectedTables = [
+      'tenants',
+      'users',
+      'tenant_whatsapp_instances',
+      'tenant_ai_configs',
+      'customer_profiles',
+      'appointments',
+      'chat_sessions',
+      'chat_messages',
+      'knowledge_documents',
+      'knowledge_chunks',
+      'crm_proposals',
+      'crm_followups'
+    ];
 
     // Verificação de tabelas criadas no banco
     const tablesRes = await client.query(`
       SELECT table_name 
       FROM information_schema.tables 
       WHERE table_schema = 'public' 
-        AND table_name IN ('tenants', 'users', 'tenant_whatsapp_instances', 'tenant_ai_configs', 'customer_profiles', 'appointments', 'chat_sessions', 'chat_messages')
+        AND table_name = ANY($1::text[])
       ORDER BY table_name;
-    `);
+    `, [expectedTables]);
 
-    console.log('\n📊 Tabelas ativas no banco de dados (8/8):');
+    console.log(`\n📊 Tabelas essenciais ativas no banco de dados (${tablesRes.rows.length}/${expectedTables.length}):`);
     tablesRes.rows.forEach(r => console.log(`   ✔️ ${r.table_name}`));
 
     return true;

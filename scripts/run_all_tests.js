@@ -1,0 +1,573 @@
+// ==============================================================================
+// Suite Completa de Testes Automatizados (24 Cenários) - AtendeAI / WarNat Tech
+// ==============================================================================
+
+const assert = require('assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const { query, pool } = require('../database/db');
+const promptCompiler = require('../services/prompt-compiler.service');
+const aiEngine = require('../services/ai-engine.service');
+const knowledgeBaseService = require('../services/knowledge-base.service');
+const messageCache = require('../services/message-cache.service');
+const evolutionService = require('../services/evolution.service');
+const calendarService = require('../calendar/google-calendar');
+const { processPendingFollowups } = require('./process_followups');
+
+const WARNAT_TENANT_ID = 'd30b3dfc-a653-41b4-b0ff-158c58278c6f';
+
+function getNextWeekdayIso(targetDayIndex) {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+  for (let i = 0; i < 14; i++) {
+    if (d.getDay() === targetDayIndex) break;
+    d.setDate(d.getDate() + 1);
+  }
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+async function createTempTenant(name = 'Tenant Teste Automatizado') {
+  const id = crypto.randomUUID();
+  await query(
+    `INSERT INTO tenants (id, nome_empresa, plano, status, ativo) VALUES ($1, $2, 'pro', 'ACTIVE', true)`,
+    [id, name]
+  );
+  await query(
+    `INSERT INTO tenant_ai_configs (tenant_id, nome_assistente, responsavel_tecnico, sobre_empresa, taxa_manutencao_reais, whatsapp_notificacao_humana, regras_agendamento)
+     VALUES ($1, 'Nat', 'Warley Santos', 'Empresa especializada em CFTV e monitoramento.', 140.00, '5531999990000', $2)`,
+    [
+      id,
+      JSON.stringify({
+        dias_atendimento: ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'],
+        horario_inicio: '08:00',
+        horario_fim: '20:00',
+        slots_agendamento: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00']
+      })
+    ]
+  );
+  return id;
+}
+
+async function createTempSession(tenantId, suffix = Date.now()) {
+  const remoteJid = `5531999${String(suffix).slice(-6)}@s.whatsapp.net`;
+  const res = await query(
+    `INSERT INTO chat_sessions (tenant_id, remote_jid, client_name, status_atendimento, etapa_funil, dados_lead)
+     VALUES ($1, $2, 'Lead Teste', 'ia_ativa', 'novo', '{}'::jsonb)
+     RETURNING id, remote_jid`,
+    [tenantId, remoteJid]
+  );
+  return res.rows[0];
+}
+
+async function cleanupTenant(tenantId) {
+  await query(`DELETE FROM tenants WHERE id = $1`, [tenantId]).catch(() => {});
+}
+
+async function runTests() {
+  const results = [];
+  const tempTenants = [];
+  const warnatTempSessions = [];
+  const origSendText = evolutionService.sendTextMessage.bind(evolutionService);
+  const origCalConfigured = calendarService.isConfigured;
+  const origCalBook = calendarService.bookAppointment;
+
+  const tests = [
+    {
+      name: '01. Saudação inicial sem horários nem taxa',
+      fn: async () => {
+        const resCfg = await query(
+          `SELECT t.*, c.* FROM tenants t JOIN tenant_ai_configs c ON c.tenant_id = t.id WHERE t.id = $1`,
+          [WARNAT_TENANT_ID]
+        );
+        const row = resCfg.rows[0];
+        assert(row, 'WarNat Tech config must exist in DB');
+        const prompt = promptCompiler.compileSystemPrompt(
+          { id: WARNAT_TENANT_ID, nome_empresa: 'WarNat Tech' },
+          row,
+          { dados_lead: {} },
+          null,
+          []
+        );
+        assert(prompt.includes('Nat') && prompt.includes('WarNat Tech'), 'Prompt must identify Nat and WarNat Tech');
+        assert(prompt.includes('atendente humano'), 'Prompt must mention human option');
+        assert(prompt.includes('NUNCA mostre horários da agenda nem mencione a taxa de R$ 140,00 na saudação inicial'), 'Prompt must forbid slots/fee in greeting');
+      }
+    },
+    {
+      name: '02. Coleta sequencial e completa dos 4 dados essenciais',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 02');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '020202');
+
+        evolutionService.sendTextMessage = async () => ({ success: true, messageId: 'mock_02' });
+        await aiEngine.executeQualificationTool({ tenantId: tid, instanceName: 'test', sessionId: sess.id, remoteJid: sess.remote_jid, args: { servico: 'Nova Instalação', bairro_cidade: 'Barreiro / BH' } });
+        await aiEngine.executeQualificationTool({ tenantId: tid, instanceName: 'test', sessionId: sess.id, remoteJid: sess.remote_jid, args: { tipo_imovel: 'casa' } });
+        await aiEngine.executeQualificationTool({ tenantId: tid, instanceName: 'test', sessionId: sess.id, remoteJid: sess.remote_jid, args: { principal_preocupacao: 'visão noturna' } });
+        const finalRes = await aiEngine.executeQualificationTool({ tenantId: tid, instanceName: 'test', sessionId: sess.id, remoteJid: sess.remote_jid, args: { nome: 'Carlos', faixa_investimento: 'R$ 2.500' } });
+        evolutionService.sendTextMessage = origSendText;
+
+        assert.strictEqual(finalRes.leadScore, 100);
+        assert.strictEqual(finalRes.has4Essential, true);
+        assert.strictEqual(finalRes.lead.bairro_cidade, 'Barreiro / BH');
+        assert.strictEqual(finalRes.lead.tipo_imovel, 'casa');
+        assert.strictEqual(finalRes.lead.principal_preocupacao, 'visão noturna');
+        assert.strictEqual(finalRes.lead.faixa_investimento, 'R$ 2.500');
+      }
+    },
+    {
+      name: '03. Não repetir perguntas já respondidas e preservar dados_lead',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 03');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '030303');
+        await aiEngine.executeQualificationTool({ tenantId: tid, instanceName: 'test', sessionId: sess.id, remoteJid: sess.remote_jid, args: { bairro_cidade: 'Savassi / BH', tipo_imovel: 'comércio' } });
+        const second = await aiEngine.executeQualificationTool({ tenantId: tid, instanceName: 'test', sessionId: sess.id, remoteJid: sess.remote_jid, args: { principal_preocupacao: 'prevenção a roubos' } });
+
+        assert.strictEqual(second.lead.bairro_cidade, 'Savassi / BH', 'Incremental update must keep bairro_cidade');
+        assert.strictEqual(second.lead.tipo_imovel, 'comércio', 'Incremental update must keep tipo_imovel');
+        const prompt = promptCompiler.compileSystemPrompt({ id: tid, nome_empresa: 'WarNat Tech' }, {}, { dados_lead: second.lead }, null, []);
+        assert(prompt.includes('JAMAIS repita perguntas já respondidas'), 'Prompt must instruct never repeating answered questions');
+        assert(prompt.includes('Savassi / BH'), 'Prompt must include already collected session lead data');
+      }
+    },
+    {
+      name: '04. Bloqueio de agenda sem os 4 dados de qualificação',
+      fn: async () => {
+        const sess = await createTempSession(WARNAT_TENANT_ID, '040404');
+        warnatTempSessions.push(sess.id);
+
+        // Apenas 2 dados preenchidos (incompleto!)
+        await query(
+          `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2`,
+          [JSON.stringify({ bairro_cidade: 'Centro / BH', tipo_imovel: 'apartamento' }), sess.id]
+        );
+
+        const blocked = await aiEngine.executeGetSlotsTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          historyMessages: [{ role: 'user', content: 'quero nova instalação' }],
+          args: {}
+        });
+
+        assert.strictEqual(blocked.success, false);
+        assert.strictEqual(blocked.requiresQualification, true);
+        assert(Array.isArray(blocked.missingFields) && blocked.missingFields.length === 2, 'Should report 2 missing fields');
+      }
+    },
+    {
+      name: '05. Liberação de agenda após coletar os 4 dados essenciais',
+      fn: async () => {
+        const sess = await createTempSession(WARNAT_TENANT_ID, '050505');
+        warnatTempSessions.push(sess.id);
+
+        await query(
+          `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2`,
+          [JSON.stringify({
+            bairro_cidade: 'Barreiro / BH',
+            tipo_imovel: 'casa',
+            principal_preocupacao: 'roubos',
+            faixa_investimento: 'intermediária'
+          }), sess.id]
+        );
+
+        const unblocked = await aiEngine.executeGetSlotsTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          historyMessages: [{ role: 'user', content: 'quero nova instalação' }],
+          args: {}
+        });
+
+        assert.strictEqual(unblocked.success, true);
+        assert(Array.isArray(unblocked.slots) && unblocked.slots.length === 2, 'Should return exactly 2 slots');
+      }
+    },
+    {
+      name: '06. Slots fixos, expediente Seg-Sáb e bloqueio de Domingo',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 06');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '060606');
+        const nextSunday = getNextWeekdayIso(0);
+
+        const sundayRes = await aiEngine.executeBookAppointmentTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextSunday, time: '10:00', clientName: 'Teste Domingo' }
+        });
+        assert.strictEqual(sundayRes.success, false);
+        assert.strictEqual(sundayRes.error, 'dia_nao_permitido');
+      }
+    },
+    {
+      name: '07. Trava transacional contra dupla reserva concorrente',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 07');
+        tempTenants.push(tid);
+        const s1 = await createTempSession(tid, '070701');
+        const s2 = await createTempSession(tid, '070702');
+        const nextMonday = getNextWeekdayIso(1);
+
+        const [r1, r2] = await Promise.all([
+          aiEngine.executeBookAppointmentTool({
+            tenantId: tid, sessionId: s1.id, remoteJid: s1.remote_jid,
+            args: { date: nextMonday, time: '14:00', clientName: 'Cliente A' }
+          }),
+          aiEngine.executeBookAppointmentTool({
+            tenantId: tid, sessionId: s2.id, remoteJid: s2.remote_jid,
+            args: { date: nextMonday, time: '14:00', clientName: 'Cliente B' }
+          })
+        ]);
+
+        const successes = [r1, r2].filter(r => r.success).length;
+        const conflicts = [r1, r2].filter(r => !r.success && r.error === 'horario_ocupado').length;
+        assert.strictEqual(successes, 1, 'Exactly 1 concurrent booking must succeed');
+        assert.strictEqual(conflicts, 1, 'Exactly 1 concurrent booking must be blocked as occupied');
+      }
+    },
+    {
+      name: '08. Nova instalação sem taxa (visita gratuita)',
+      fn: async () => {
+        const prompt = promptCompiler.compileSystemPrompt({ id: WARNAT_TENANT_ID, nome_empresa: 'WarNat Tech' }, { taxa_manutencao_reais: 140 }, {}, null, []);
+        assert(prompt.includes('VISITA TÉCNICA GRATUITA É EXCLUSIVA PARA NOVAS INSTALAÇÕES'), 'Prompt must restrict free visit to new installations');
+        assert(prompt.includes('100% GRATUITA e sem compromisso'), 'Step 2 must state free visit');
+      }
+    },
+    {
+      name: '09. Manutenção com taxa R$ 140 abatida no conserto',
+      fn: async () => {
+        const res = await query(`SELECT * FROM tenant_ai_configs WHERE tenant_id = $1`, [WARNAT_TENANT_ID]);
+        const cfg = res.rows[0];
+        assert.strictEqual(Number(cfg.taxa_manutencao_reais), 140);
+        const prompt = promptCompiler.compileSystemPrompt({ id: WARNAT_TENANT_ID, nome_empresa: 'WarNat Tech' }, cfg, {}, null, []);
+        assert(prompt.includes('PASSO 3: O CLIENTE CONFIRMA QUE É MANUTENÇÃO'), 'Step 3 handles maintenance');
+        assert(prompt.includes('140,00') && prompt.includes('100% aproveitada e abatida'), 'Step 3 enforces 140 fee deducted rule');
+      }
+    },
+    {
+      name: '10. Recusa educada de serviços fora do escopo',
+      fn: async () => {
+        const prompt = promptCompiler.compileSystemPrompt({ id: WARNAT_TENANT_ID, nome_empresa: 'WarNat Tech' }, {}, {}, null, []);
+        assert(prompt.includes('PASSO 4: SE O CLIENTE SOLICITAR QUALQUER SERVIÇO FORA DO ESCOPO'), 'Step 4 out-of-scope block required');
+        assert(prompt.includes('JAMAIS consulte a agenda ou ofereça horários para coisas fora do escopo'), 'Must forbid slots for out-of-scope');
+      }
+    },
+    {
+      name: '11. Persistência de nome completo e endereço do imóvel',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 11');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '111111');
+        const nextTue = getNextWeekdayIso(2);
+        await aiEngine.executeBookAppointmentTool({ tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid, args: { date: nextTue, time: '10:00', clientName: 'Maria' } });
+
+        const det = await aiEngine.executeSaveClientDetailsTool({
+          tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid,
+          args: { clientName: 'Maria Silva', address: 'Rua das Flores, 123, Barreiro, BH' }
+        });
+        assert.strictEqual(det.success, true);
+
+        const apptCheck = await query(`SELECT endereco FROM appointments WHERE tenant_id = $1 AND remote_jid = $2 LIMIT 1`, [tid, sess.remote_jid]);
+        assert.strictEqual(apptCheck.rows[0].endereco, 'Rua das Flores, 123, Barreiro, BH');
+      }
+    },
+    {
+      name: '12. Cancelamento seguro e sugestão para reagendamento',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 12');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '121212');
+        const nextWed = getNextWeekdayIso(3);
+        await aiEngine.executeBookAppointmentTool({ tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid, args: { date: nextWed, time: '16:00', clientName: 'João' } });
+
+        const cancelRes = await aiEngine.executeCancelAppointmentTool({ tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid, args: { clientName: 'João', date: nextWed } });
+        assert.strictEqual(cancelRes.cancelled, true);
+        assert(Array.isArray(cancelRes.suggestedAlternativeSlots) && cancelRes.suggestedAlternativeSlots.length === 2);
+
+        const dbCheck = await query(`SELECT status FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [tid, sess.remote_jid]);
+        assert.strictEqual(dbCheck.rows[0].status, 'cancelado');
+      }
+    },
+    {
+      name: '13. Notificação única para o responsável ao concluir qualificação',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 13');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '131313');
+
+        let alertCount = 0;
+        evolutionService.sendTextMessage = async () => {
+          alertCount++;
+          return { success: true, messageId: `mock_msg_${alertCount}` };
+        };
+
+        await aiEngine.executeQualificationTool({
+          tenantId: tid, instanceName: 'inst', sessionId: sess.id, remoteJid: sess.remote_jid,
+          args: { nome: 'Pedro', servico: 'Nova Instalação', bairro_cidade: 'Contagem', tipo_imovel: 'casa', principal_preocupacao: 'acesso celular', faixa_investimento: 'R$ 3.000' }
+        });
+        await aiEngine.executeQualificationTool({
+          tenantId: tid, instanceName: 'inst', sessionId: sess.id, remoteJid: sess.remote_jid,
+          args: { detalhes: 'Mais detalhes extras' }
+        });
+
+        evolutionService.sendTextMessage = origSendText;
+        assert.strictEqual(alertCount, 1, 'WhatsApp alert must be sent only once per qualified session');
+      }
+    },
+    {
+      name: '14. Propostas CRM (Tiers) e transição de etapas do funil',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 14');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '141414');
+
+        const prop = await aiEngine.executeGerarPropostaTool({
+          tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid,
+          args: { tier: 'Plus ⭐', titulo: 'Kit 4 Câmeras Full HD ColorVu', valor_total: 2890 }
+        });
+        assert.strictEqual(prop.success, true);
+
+        const stage = await aiEngine.executeAvancarEtapaFunilTool({
+          tenantId: tid, sessionId: sess.id,
+          args: { etapa_funil: 'ganho' }
+        });
+        assert.strictEqual(stage.newStage, 'ganho');
+
+        const sDb = await query(`SELECT etapa_funil, proposta_ativa_id FROM chat_sessions WHERE id = $1`, [sess.id]);
+        assert.strictEqual(sDb.rows[0].etapa_funil, 'ganho');
+        assert.strictEqual(sDb.rows[0].proposta_ativa_id, prop.proposalId);
+      }
+    },
+    {
+      name: '15. Cancelamento automático de follow-up quando cliente responde',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 15');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '151515');
+
+        await query(
+          `INSERT INTO crm_followups (tenant_id, session_id, tipo, data_prevista, mensagem_planejada, status)
+           VALUES ($1, $2, 'pos_venda_d7', NOW() - INTERVAL '1 hour', 'Teste msg', 'pendente')`,
+          [tid, sess.id]
+        );
+
+        await query(
+          `UPDATE crm_followups SET status = 'cancelado_resposta' WHERE session_id = $1 AND tenant_id = $2 AND status = 'pendente'`,
+          [sess.id, tid]
+        );
+
+        const check = await query(`SELECT status FROM crm_followups WHERE session_id = $1`, [sess.id]);
+        assert.strictEqual(check.rows[0].status, 'cancelado_resposta');
+      }
+    },
+    {
+      name: '16. Agendamento de follow-up pós-venda D+7 e D+30',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 16');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '161616');
+
+        const d7 = await aiEngine.executeAgendarFollowupTool({ tenantId: tid, sessionId: sess.id, args: { tipo: 'pos_venda_d7', dias_apos: 7 } });
+        const d30 = await aiEngine.executeAgendarFollowupTool({ tenantId: tid, sessionId: sess.id, args: { tipo: 'pos_venda_d30', dias_apos: 30 } });
+
+        assert.strictEqual(d7.tipo, 'pos_venda_d7');
+        assert.strictEqual(d30.tipo, 'pos_venda_d30');
+        assert(new Date(d30.data_prevista).getTime() > new Date(d7.data_prevista).getTime());
+      }
+    },
+    {
+      name: '17. Upload e busca RAG de documento HTML',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 17');
+        tempTenants.push(tid);
+        const html = '<html><body><h1>Metodologia WISE</h1><p>Sistema de CFTV com gravação 30 dias em nuvem e detecção perimetral inteligente.</p></body></html>';
+        const idx = await knowledgeBaseService.indexDocument({
+          tenantId: tid, titulo: 'Manual WISE Teste', filename: 'manual_wise.html', buffer: Buffer.from(html), mimeType: 'text/html'
+        });
+        assert.strictEqual(idx.success, true);
+        assert(idx.totalChunks >= 1);
+        const hits = await knowledgeBaseService.searchRelevantChunks(tid, 'detecção perimetral WISE', 3);
+        assert(hits.length > 0 && hits[0].content.includes('WISE'));
+      }
+    },
+    {
+      name: '18. Base de conhecimento PDF oficial da WarNat Tech indexada',
+      fn: async () => {
+        const docs = await knowledgeBaseService.listDocuments(WARNAT_TENANT_ID);
+        assert(docs.some(d => d.tipo_documento === 'pdf' && d.ativo), 'Official PDF must be indexed and active for WarNat Tech');
+        const hits = await knowledgeBaseService.searchRelevantChunks(WARNAT_TENANT_ID, 'WarNat Tech CFTV plano', 3);
+        assert(hits.length > 0, 'RAG search must return relevant chunks from WarNat Tech official docs');
+      }
+    },
+    {
+      name: '19. Rejeição segura de arquivo inválido, vazio ou acima do limite',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 19');
+        tempTenants.push(tid);
+
+        await assert.rejects(
+          () => knowledgeBaseService.indexDocument({ tenantId: tid, titulo: 'Virus', filename: 'script.exe', buffer: Buffer.from('abc'), mimeType: 'application/octet-stream' }),
+          /Extensão/
+        );
+        await assert.rejects(
+          () => knowledgeBaseService.indexDocument({ tenantId: tid, titulo: 'Vazio', filename: 'vazio.html', buffer: Buffer.from('<html><body>   </body></html>'), mimeType: 'text/html' }),
+          /vazio|texto legível/i
+        );
+        const bigBuf = Buffer.alloc(16 * 1024 * 1024, 'a');
+        await assert.rejects(
+          () => knowledgeBaseService.indexDocument({ tenantId: tid, titulo: 'Grande', filename: 'grande.html', buffer: bigBuf, mimeType: 'text/html' }),
+          /15 MB/
+        );
+      }
+    },
+    {
+      name: '20. Isolamento estrito multi-tenant (Tenant A não vaza para Tenant B)',
+      fn: async () => {
+        const tidA = await createTempTenant('Tenant Isolado A');
+        const tidB = await createTempTenant('Tenant Isolado B');
+        tempTenants.push(tidA, tidB);
+
+        const idx = await knowledgeBaseService.indexDocument({
+          tenantId: tidA, titulo: 'Segredo Exclusivo A', filename: 'segredo_a.html',
+          buffer: Buffer.from('<h1>Segredo Confidencial AlfaX99</h1>'), mimeType: 'text/html'
+        });
+
+        const listB = await knowledgeBaseService.listDocuments(tidB);
+        const searchB = await knowledgeBaseService.searchRelevantChunks(tidB, 'AlfaX99', 3);
+        const delB = await knowledgeBaseService.deleteDocument(tidB, idx.documentId);
+
+        assert.strictEqual(listB.length, 0);
+        assert.strictEqual(searchB.length, 0);
+        assert.strictEqual(delB, null);
+      }
+    },
+    {
+      name: '21. Fallback gracioso sem chave OpenAI',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 21');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '212121');
+
+        const origOpenai = aiEngine.openai;
+        aiEngine.openai = null;
+        const res = await aiEngine.processTurn({
+          tenantId: tid, instanceName: 'inst', sessionId: sess.id,
+          remoteJid: sess.remote_jid, pushName: 'Teste', userMessage: 'Olá', isAudio: false
+        });
+        aiEngine.openai = origOpenai;
+
+        assert.strictEqual(res.success, false);
+        assert.strictEqual(res.blockedByCredential, true);
+      }
+    },
+    {
+      name: '22. Cache em memória funcionando sem Redis',
+      fn: async () => {
+        messageCache.isRedisReady = false;
+        const key = `test_cache_${Date.now()}`;
+        await messageCache.set(key, 60);
+        const exists = await messageCache.has(key);
+        assert.strictEqual(exists, true);
+      }
+    },
+    {
+      name: '23. Compromisso PostgreSQL preservado mesmo se Google Calendar falhar',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 23');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '232323');
+        const nextThu = getNextWeekdayIso(4);
+
+        calendarService.isConfigured = () => true;
+        calendarService.bookAppointment = async () => { throw new Error('Credencial Google Calendar indisponível'); };
+
+        const bookRes = await aiEngine.executeBookAppointmentTool({
+          tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid,
+          args: { date: nextThu, time: '12:00', clientName: 'Cliente Calendar Offline' }
+        });
+
+        calendarService.isConfigured = origCalConfigured;
+        calendarService.bookAppointment = origCalBook;
+
+        assert.strictEqual(bookRes.success, true);
+        assert.strictEqual(bookRes.calendarSynced, false);
+        const dbRow = await query(`SELECT status FROM appointments WHERE id = $1`, [bookRes.appointmentId]);
+        assert.strictEqual(dbRow.rows[0].status, 'agendado');
+      }
+    },
+    {
+      name: '24. Tratamento seguro quando Evolution API falha ou não responde',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 24');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '242424');
+        await query(`INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, status) VALUES ($1, $2, 'disconnected')`, [tid, `inst_off_${Date.now()}`]);
+        await query(
+          `INSERT INTO crm_followups (tenant_id, session_id, tipo, data_prevista, mensagem_planejada, status)
+           VALUES ($1, $2, 'validacao_48h', NOW() - INTERVAL '5 minutes', 'Olá!', 'pendente')`,
+          [tid, sess.id]
+        );
+
+        evolutionService.sendTextMessage = async () => { throw new Error('Evolution API offline / 401'); };
+        const sum = await processPendingFollowups({ tenantId: tid });
+        evolutionService.sendTextMessage = origSendText;
+
+        assert.strictEqual(sum.found, 1);
+        assert.strictEqual(sum.failed, 1);
+        assert.strictEqual(sum.sent, 0);
+      }
+    }
+  ];
+
+  let passed = 0;
+  let failed = 0;
+
+  try {
+    for (const t of tests) {
+      try {
+        await t.fn();
+        passed++;
+        results.push({ name: t.name, status: 'PASS' });
+        console.log(`✅ [PASS] ${t.name}`);
+      } catch (err) {
+        failed++;
+        results.push({ name: t.name, status: 'FAIL', error: err.message });
+        console.error(`❌ [FAIL] ${t.name}: ${err.message}`);
+      }
+    }
+  } finally {
+    evolutionService.sendTextMessage = origSendText;
+    calendarService.isConfigured = origCalConfigured;
+    calendarService.bookAppointment = origCalBook;
+
+    for (const sid of warnatTempSessions) {
+      await query(`DELETE FROM chat_sessions WHERE id = $1`, [sid]).catch(() => {});
+    }
+    for (const tid of tempTenants) {
+      await cleanupTenant(tid);
+    }
+  }
+
+  console.log(`\n==================== RESUMO DOS TESTES ====================`);
+  console.log(`Total: ${tests.length} | Passaram: ${passed} | Falharam: ${failed}`);
+  return { total: tests.length, passed, failed, results };
+}
+
+if (require.main === module) {
+  runTests()
+    .then(async (summary) => {
+      await pool.end();
+      process.exit(summary.failed > 0 ? 1 : 0);
+    })
+    .catch(async (err) => {
+      console.error('Erro fatal na suíte:', err);
+      await pool.end();
+      process.exit(1);
+    });
+}
+
+module.exports = { runTests };

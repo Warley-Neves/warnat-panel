@@ -6,7 +6,7 @@
 const OpenAI = require('openai');
 const path = require('path');
 const fs = require('fs');
-const { query } = require('../database/db');
+const { query, getClient } = require('../database/db');
 const evolutionService = require('./evolution.service');
 const messageCache = require('./message-cache.service');
 const promptCompiler = require('./prompt-compiler.service');
@@ -255,7 +255,7 @@ const TOOLS_DEFINITIONS = [
             description: 'Observações adicionais (quantidade de câmeras, defeito apresentado, preferências de data ou horários)'
           }
         },
-        required: ['nome', 'servico', 'bairro_cidade']
+        required: []
       }
     }
   },
@@ -263,7 +263,7 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'get_available_calendar_slots',
-      description: 'Consulta a agenda do Google Calendar / Sistema em tempo real e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou para MANUTENÇÃO. NUNCA chame se o cliente apenas pediu "visita técnica", "orçamento" ou "valores" de forma genérica sem ter especificado se é nova instalação ou manutenção. Se o cliente pediu "outro dia", "outra data" ou recusou uma data anterior, passe a data antiga em excludeDates!',
+      description: 'Consulta a agenda do Google Calendar / Sistema em tempo real e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados (bairro/cidade, tipo de imóvel, principal preocupação e faixa de investimento). NUNCA chame em saudações iniciais.',
       parameters: {
         type: 'object',
         properties: {
@@ -406,14 +406,112 @@ const TOOLS_DEFINITIONS = [
         properties: {}
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'gerar_proposta',
+      description: 'Registra formalmente uma proposta comercial consultiva no CRM (com Tiers Essential, Plus ⭐ ou Premium) para o cliente. Use quando o cliente solicitar valores, escopo formal de projeto de câmeras ou aprovação de proposta.',
+      parameters: {
+        type: 'object',
+        properties: {
+          tier: {
+            type: 'string',
+            enum: ['Essential', 'Plus ⭐', 'Premium', 'Personalizado'],
+            description: 'Nível da proposta comercial (Essential = Full HD básico, Plus ⭐ = IA Perimetral e Visão Colorida 24h, Premium = 4K e Nobreak dedicado)'
+          },
+          titulo: {
+            type: 'string',
+            description: 'Título resumido da proposta'
+          },
+          descricao: {
+            type: 'string',
+            description: 'Detalhes dos equipamentos inclusos, instalação limpa e suporte'
+          },
+          valor_total: {
+            type: 'number',
+            description: 'Valor total em reais da proposta'
+          },
+          condicoes_pagamento: {
+            type: 'string',
+            description: 'Condições de pagamento (ex: Até 6x sem juros no cartão ou 12x com taxa 1,5% a.m.)'
+          }
+        },
+        required: ['tier']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'avancar_etapa_funil',
+      description: 'Registra o avanço ou alteração da etapa do cliente no Funil CRM (novo, qualificacao, agendado, proposta, negociacao, ganho, instalacao, validacao, pos_venda, perdido).',
+      parameters: {
+        type: 'object',
+        properties: {
+          etapa_funil: {
+            type: 'string',
+            enum: ['novo', 'qualificacao', 'agendado', 'proposta', 'negociacao', 'ganho', 'instalacao', 'validacao', 'pos_venda', 'perdido'],
+            description: 'Nova etapa do funil comercial'
+          },
+          motivo_perda: {
+            type: 'string',
+            description: 'Se a etapa for "perdido", motivo da recusa ou desistência'
+          }
+        },
+        required: ['etapa_funil']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'agendar_followup',
+      description: 'Agenda um follow-up automático ou pós-venda para o cliente (ex: validação assistida 48h, pós-venda D+7 ou D+30 para manutenção recorrente e indicação).',
+      parameters: {
+        type: 'object',
+        properties: {
+          tipo: {
+            type: 'string',
+            enum: ['validacao_48h', 'pos_venda_d7', 'pos_venda_d30', 'reativacao'],
+            description: 'Tipo de follow-up'
+          },
+          dias_apos: {
+            type: 'number',
+            description: 'Quantidade de dias a partir de hoje para o envio do contato'
+          },
+          mensagem_planejada: {
+            type: 'string',
+            description: 'Texto planejado da mensagem de acompanhamento ou checagem de satisfação'
+          }
+        },
+        required: ['tipo']
+      }
+    }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'transfer_to_human',
+      description: 'Transfere imediatamente a conversa para a equipe técnica humana e pausa a assistente virtual por 45 minutos. Chame quando o cliente pedir expressamente para falar com uma pessoa, especialista ou atendente humano, ou em caso de negociações excepcionais fora de escopo.',
+      parameters: {
+        type: 'object',
+        properties: {
+          motivo: {
+            type: 'string',
+            description: 'Motivo da transferência para o atendente humano'
+          }
+        }
+      }
+    }
   }
 ];
 
 class AiEngineService {
   constructor() {
-    this.openai = new OpenAI({
-      apiKey: OPENAI_API_KEY
-    });
+    this.openai = OPENAI_API_KEY
+      ? new OpenAI({ apiKey: OPENAI_API_KEY })
+      : null;
   }
 
   /**
@@ -596,53 +694,92 @@ class AiEngineService {
   }
 
   /**
-   * Executa Tool: salvar_lead_qualificado
+   * Executa Tool: salvar_lead_qualificado (suporta salvamento incremental sem sobrescrever dados anteriores)
    */
   async executeQualificationTool({ tenantId, instanceName, sessionId, remoteJid, args }) {
-    const { 
-      nome, 
-      servico, 
-      bairro_cidade, 
-      tipo_imovel = '', 
-      principal_preocupacao = '', 
-      faixa_investimento = '', 
-      urgencia = 'media', 
-      detalhes = '' 
-    } = args;
+    const {
+      nome,
+      servico,
+      bairro_cidade,
+      tipo_imovel = '',
+      principal_preocupacao = '',
+      faixa_investimento = '',
+      urgencia,
+      detalhes = ''
+    } = args || {};
 
-    console.log(`[AIEngine] Executando tool salvar_lead_qualificado para ${nome} (${remoteJid})...`);
+    console.log(`[AIEngine] Executando tool salvar_lead_qualificado para ${nome || remoteJid}...`);
+
+    // Carrega dados anteriores da sessão para mesclagem incremental
+    let existingDadosLead = {};
+    let existingClientName = '';
+    let existingEtapa = 'novo';
+    if (sessionId) {
+      const prevRes = await query(
+        `SELECT dados_lead, client_name, etapa_funil FROM chat_sessions WHERE id = $1 AND tenant_id = $2`,
+        [sessionId, tenantId]
+      );
+      if (prevRes.rowCount > 0) {
+        existingDadosLead = (prevRes.rows[0].dados_lead && typeof prevRes.rows[0].dados_lead === 'object')
+          ? prevRes.rows[0].dados_lead
+          : {};
+        existingClientName = prevRes.rows[0].client_name || '';
+        existingEtapa = prevRes.rows[0].etapa_funil || 'novo';
+      }
+    }
+
+    const pickVal = (incoming, previous) => {
+      const inc = incoming !== undefined && incoming !== null ? String(incoming).trim() : '';
+      if (inc) return inc;
+      return previous !== undefined && previous !== null ? String(previous).trim() : '';
+    };
 
     const dadosLead = {
-      nome: (nome || '').trim(),
-      servico: (servico || '').trim(),
-      bairro_cidade: (bairro_cidade || '').trim(),
-      tipo_imovel: tipo_imovel ? String(tipo_imovel).trim() : '',
-      principal_preocupacao: principal_preocupacao ? String(principal_preocupacao).trim() : '',
-      faixa_investimento: faixa_investimento ? String(faixa_investimento).trim() : '',
-      urgencia,
-      detalhes: detalhes ? String(detalhes).trim() : '',
+      ...existingDadosLead,
+      nome: pickVal(nome, existingDadosLead.nome || existingClientName),
+      servico: pickVal(servico, existingDadosLead.servico),
+      bairro_cidade: pickVal(bairro_cidade, existingDadosLead.bairro_cidade),
+      tipo_imovel: pickVal(tipo_imovel, existingDadosLead.tipo_imovel),
+      principal_preocupacao: pickVal(principal_preocupacao, existingDadosLead.principal_preocupacao || existingDadosLead.preocupacao),
+      faixa_investimento: pickVal(faixa_investimento, existingDadosLead.faixa_investimento || existingDadosLead.investimento),
+      urgencia: pickVal(urgencia, existingDadosLead.urgencia) || 'media',
+      detalhes: pickVal(detalhes, existingDadosLead.detalhes),
       qualificado_em: new Date().toISOString()
     };
 
+    let leadScore = 0;
+    if (dadosLead.bairro_cidade) leadScore += 25;
+    if (dadosLead.tipo_imovel) leadScore += 25;
+    if (dadosLead.principal_preocupacao) leadScore += 25;
+    if (dadosLead.faixa_investimento) leadScore += 25;
+
+    const nextEtapa = (!existingEtapa || existingEtapa === 'novo') ? 'qualificacao' : existingEtapa;
+
     await query(
       `UPDATE chat_sessions 
-       SET dados_lead = $1, client_name = $2, etapa_funil = 'qualificacao', last_interaction = now()
-       WHERE id = $3`,
-      [JSON.stringify(dadosLead), (nome || '').trim(), sessionId]
+       SET dados_lead = $1, client_name = COALESCE(NULLIF($2, ''), client_name), etapa_funil = $3, lead_score = $4, last_interaction = now()
+       WHERE id = $5 AND tenant_id = $6`,
+      [JSON.stringify(dadosLead), dadosLead.nome, nextEtapa, leadScore, sessionId, tenantId]
     );
 
     // Atualiza ou cria customer_profile
-    let perfilResumo = `Interesse: ${dadosLead.servico} em ${dadosLead.bairro_cidade} (Urgência: ${urgencia}).`;
-    if (dadosLead.tipo_imovel) perfilResumo += ` Imóvel: ${dadosLead.tipo_imovel}.`;
-    if (dadosLead.principal_preocupacao) perfilResumo += ` Foco/Preocupação: ${dadosLead.principal_preocupacao}.`;
-    if (dadosLead.faixa_investimento) perfilResumo += ` Faixa de Investimento: ${dadosLead.faixa_investimento}.`;
+    const resumoPartes = [];
+    if (dadosLead.servico) resumoPartes.push(`Interesse: ${dadosLead.servico}`);
+    if (dadosLead.bairro_cidade) resumoPartes.push(`Local: ${dadosLead.bairro_cidade}`);
+    resumoPartes.push(`Urgência: ${dadosLead.urgencia}`);
+    if (dadosLead.tipo_imovel) resumoPartes.push(`Imóvel: ${dadosLead.tipo_imovel}`);
+    if (dadosLead.principal_preocupacao) resumoPartes.push(`Preocupação: ${dadosLead.principal_preocupacao}`);
+    if (dadosLead.faixa_investimento) resumoPartes.push(`Investimento: ${dadosLead.faixa_investimento}`);
+    const perfilResumo = resumoPartes.join(' | ') + '.';
 
     await query(
       `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, perfil_resumo)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (tenant_id, remote_jid)
-       DO UPDATE SET nome = EXCLUDED.nome, perfil_resumo = COALESCE(customer_profiles.perfil_resumo || E'\n', '') || EXCLUDED.perfil_resumo, updated_at = now()`,
-      [tenantId, remoteJid, (nome || '').trim(), perfilResumo]
+       DO UPDATE SET nome = COALESCE(NULLIF(EXCLUDED.nome, ''), customer_profiles.nome),
+                     perfil_resumo = COALESCE(customer_profiles.perfil_resumo || E'\n', '') || EXCLUDED.perfil_resumo,
+                     updated_at = now()`,
+      [tenantId, remoteJid, dadosLead.nome || 'Cliente WhatsApp', perfilResumo]
     );
 
     const configRes = await query(
@@ -654,10 +791,21 @@ class AiEngineService {
     );
 
     const tenantInfo = configRes.rows[0];
+    const isWarNatTech = String(tenantInfo?.nome_empresa || '').toLowerCase().includes('warnat tech');
+    const has4Essential = Boolean(
+      dadosLead.bairro_cidade &&
+      dadosLead.tipo_imovel &&
+      dadosLead.principal_preocupacao &&
+      dadosLead.faixa_investimento
+    );
+    const readyToNotify = isWarNatTech
+      ? has4Essential
+      : Boolean(dadosLead.servico && dadosLead.bairro_cidade);
+
     const notifPhone = tenantInfo?.whatsapp_notificacao_humana;
     let notifSent = false;
 
-    if (notifPhone && notifPhone.trim()) {
+    if (readyToNotify && !existingDadosLead.alerta_enviado && notifPhone && notifPhone.trim()) {
       const cleanPhone = notifPhone.replace(/\D/g, '');
       const clientPhone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
 
@@ -666,25 +814,31 @@ class AiEngineService {
       if (dadosLead.principal_preocupacao) camposExtras += `\n🎯 *Preocupação:* ${dadosLead.principal_preocupacao}`;
       if (dadosLead.faixa_investimento) camposExtras += `\n💰 *Investimento Pretendido:* ${dadosLead.faixa_investimento}`;
 
-      const alertMessage = 
+      const alertMessage =
 `🚨 *NOVO LEAD QUALIFICADO (IA)* 🚨
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 🏢 *Empresa:* ${tenantInfo.nome_empresa}
-👤 *Cliente:* ${nome}
+👤 *Cliente:* ${dadosLead.nome || 'Cliente WhatsApp'}
 📱 *WhatsApp:* +${clientPhone}
-🛠️ *Serviço:* ${servico}
-📍 *Local:* ${bairro_cidade}${camposExtras}
-⚡ *Urgência:* ${urgencia.toUpperCase()}
-📝 *Detalhes:* ${detalhes || 'Nenhuma observação extra informada.'}
+🛠️ *Serviço:* ${dadosLead.servico || 'A definir'}
+📍 *Local:* ${dadosLead.bairro_cidade || 'A definir'}${camposExtras}
+⚡ *Urgência:* ${String(dadosLead.urgencia || 'media').toUpperCase()}
+📝 *Detalhes:* ${dadosLead.detalhes || 'Nenhuma observação extra informada.'}
 ⏰ *Data/Hora:* ${new Date().toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━
 _Lead salvo no banco de dados e sincronizado no CRM._`;
 
       try {
         const sendAlertRes = await evolutionService.sendTextMessage(instanceName, cleanPhone, alertMessage);
-        if (sendAlertRes.messageId) {
+        if (sendAlertRes && sendAlertRes.success !== false && !sendAlertRes.simulated && sendAlertRes.messageId) {
           await messageCache.setBotSent(sendAlertRes.messageId, 60);
           notifSent = true;
+          dadosLead.alerta_enviado = true;
+          dadosLead.notificado_em = new Date().toISOString();
+          await query(
+            `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2 AND tenant_id = $3`,
+            [JSON.stringify(dadosLead), sessionId, tenantId]
+          );
           console.log(`[AIEngine] Alerta de lead enviado com sucesso para a equipe (+${cleanPhone})!`);
         }
       } catch (alertErr) {
@@ -694,7 +848,11 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
 
     return {
       success: true,
-      message: 'Lead qualificado com sucesso! Dados registrados no CRM e equipe notificada.',
+      message: has4Essential
+        ? 'Lead qualificado com sucesso! Todos os 4 dados essenciais registrados no CRM.'
+        : 'Dados parciais do lead salvos no CRM. Continue coletando os dados essenciais faltantes.',
+      leadScore,
+      has4Essential,
       notifSent,
       lead: dadosLead
     };
@@ -703,7 +861,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   /**
    * Executa Tool: get_available_calendar_slots
    */
-  async executeGetSlotsTool({ tenantId, historyMessages = [], args = {} }) {
+  async executeGetSlotsTool({ tenantId, sessionId, historyMessages = [], args = {} }) {
     let { fromDate = null, excludeSlots = [], excludeDates = [] } = args;
 
     if (!Array.isArray(excludeDates)) {
@@ -734,6 +892,39 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         requiresQualification: true,
         instruction: 'O cliente ainda NÃO esclareceu se a visita técnica é para NOVA INSTALAÇÃO ou MANUTENÇÃO. NÃO passe horários e NÃO fale de gratuidade! Pergunte primeiro exatamente: "Opa! Com certeza, realizamos sim. Só para eu te orientar certinho: a visita técnica seria para uma *nova instalação* de câmeras ou para *manutenção / conserto* de câmeras que você já tem no local?"'
       };
+    }
+
+    // Regra Crítica WarNat Tech: Bloquear consulta de agenda se os 4 dados de qualificação não foram coletados
+    try {
+      const tenantRes = await query(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
+      const isWarNatTech = String(tenantRes.rows[0]?.nome_empresa || '').toLowerCase().includes('warnat tech');
+
+      if (isWarNatTech && sessionId && !args?.skipQualificationGate) {
+        const sessRes = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+        const dl = sessRes.rows[0]?.dados_lead || {};
+        const hasBairro = Boolean(dl.bairro_cidade && String(dl.bairro_cidade).trim());
+        const hasImovel = Boolean(dl.tipo_imovel && String(dl.tipo_imovel).trim());
+        const hasPreocupacao = Boolean((dl.principal_preocupacao || dl.preocupacao) && String(dl.principal_preocupacao || dl.preocupacao).trim());
+        const hasInvestimento = Boolean((dl.faixa_investimento || dl.investimento) && String(dl.faixa_investimento || dl.investimento).trim());
+        const isQualified = hasBairro && hasImovel && hasPreocupacao && hasInvestimento;
+
+        if (!isQualified) {
+          const missingFields = [];
+          if (!hasBairro) missingFields.push('bairro/cidade em BH ou RMBH');
+          if (!hasImovel) missingFields.push('tipo de imóvel (casa, apartamento, comércio, condomínio ou escritório)');
+          if (!hasPreocupacao) missingFields.push('principal preocupação (roubos, visão noturna, acesso pelo celular, pontos cegos)');
+          if (!hasInvestimento) missingFields.push('faixa de investimento pretendida');
+          console.log(`[AIEngine] Bloqueio get_available_calendar_slots: dados pendentes na WarNat Tech (${missingFields.join(', ')}).`);
+          return {
+            success: false,
+            requiresQualification: true,
+            missingFields,
+            instruction: `ATENÇÃO CRÍTICA WARNAT TECH: Agenda BLOQUEADA porque faltam os dados essenciais de qualificação (${missingFields.join('; ')}). NÃO passe horários ainda! Pergunte UMA informação por vez (sem repetir o que já foi respondido) e salve com "salvar_lead_qualificado".`
+          };
+        }
+      }
+    } catch (qualErr) {
+      console.warn('[AIEngine] Aviso ao verificar qualificação:', qualErr.message);
     }
 
     // 1. Extrai todas as datas previamente sugeridas pelo assistente no histórico da conversa
@@ -1268,19 +1459,89 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       };
     }
 
-    // 2. Trava Anti-Choque: Verifica se outra pessoa já agendou esse horário exato
-    const occupiedCheck = await query(
-      `SELECT id, remote_jid FROM appointments 
-       WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' AND remote_jid != $3 LIMIT 1`,
-      [tenantId, apptDate, remoteJid]
-    );
+    // 2. Transação Atômica Anti-Choque: Lock consultivo no slot para evitar dupla reserva concorrente
+    const client = await getClient();
+    let apptId;
+    let isReschedule = false;
+    let isOccupiedConflict = false;
 
-    if (occupiedCheck.rowCount > 0) {
+    try {
+      await client.query('BEGIN');
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`appt:${tenantId}:${apptDate.toISOString()}`]);
+
+      const occupiedCheck = await client.query(
+        `SELECT id, remote_jid FROM appointments 
+         WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' AND remote_jid != $3 LIMIT 1`,
+        [tenantId, apptDate, remoteJid]
+      );
+
+      if (occupiedCheck.rowCount > 0) {
+        await client.query('ROLLBACK');
+        isOccupiedConflict = true;
+      } else {
+        console.log(`[AIEngine] Agendando ${appointmentType} para ${finalClientName} (${cleanDate} às ${cleanTime})...`);
+
+        // Evita duplicidade de agenda para o mesmo serviço do mesmo cliente
+        const existingApptRes = await client.query(
+          `SELECT id, data_agendada, status FROM appointments 
+           WHERE tenant_id = $1 AND remote_jid = $2 AND servico = $3 AND status = 'agendado'
+           ORDER BY data_agendada DESC LIMIT 1`,
+          [tenantId, remoteJid, finalServiceType]
+        );
+
+        if (existingApptRes.rowCount > 0) {
+          const existing = existingApptRes.rows[0];
+          const existingTime = new Date(existing.data_agendada).getTime();
+          const newTime = apptDate.getTime();
+
+          if (Math.abs(existingTime - newTime) < 60000) {
+            console.log(`[AIEngine] Agendamento já existente identificado (${existing.id}). Evitando duplicata.`);
+            apptId = existing.id;
+          } else {
+            console.log(`[AIEngine] Reagendando visita existente (${existing.id}) para ${apptDate.toISOString()} sem duplicidade.`);
+            await client.query(
+              `UPDATE appointments 
+               SET data_agendada = $1, tipo_agendamento = $2, endereco = COALESCE($3, endereco), observacoes = $4
+               WHERE id = $5 AND tenant_id = $6`,
+              [apptDate, appointmentType, address, notes, existing.id, tenantId]
+            );
+            apptId = existing.id;
+            isReschedule = true;
+          }
+        } else {
+          const apptDbRes = await client.query(
+            `INSERT INTO appointments (
+               tenant_id, remote_jid, servico, data_agendada, status, tipo_agendamento, endereco, observacoes
+             ) VALUES ($1, $2, $3, $4, 'agendado', $5, $6, $7)
+             RETURNING id`,
+            [tenantId, remoteJid, finalServiceType, apptDate, appointmentType, address, notes]
+          );
+          apptId = apptDbRes.rows[0].id;
+        }
+
+        await client.query(
+          `UPDATE chat_sessions 
+           SET etapa_funil = 'agendado', client_name = COALESCE($1, client_name), last_interaction = now()
+           WHERE id = $2 AND tenant_id = $3`,
+          [finalClientName, sessionId, tenantId]
+        );
+
+        await client.query('COMMIT');
+      }
+    } catch (txErr) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw txErr;
+    } finally {
+      client.release();
+    }
+
+    if (isOccupiedConflict) {
       console.warn(`[AIEngine] Bloqueio book_appointment: horário ${cleanDate} às ${cleanTime} já ocupado por outro cliente.`);
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,
+        sessionId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: { excludeSlots: [`${cleanDate} ${cleanTime}`, cleanTime], excludeDates: [cleanDate] }
+        args: { excludeSlots: [`${cleanDate} ${cleanTime}`, cleanTime], excludeDates: [cleanDate], skipQualificationGate: true }
       });
 
       return {
@@ -1295,59 +1556,30 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       };
     }
 
-    console.log(`[AIEngine] Agendando ${appointmentType} para ${finalClientName} (${cleanDate} às ${cleanTime})...`);
-
-    // Evita duplicidade de agenda para o mesmo serviço do mesmo cliente
-    const existingApptRes = await query(
-      `SELECT id, data_agendada, status FROM appointments 
-       WHERE tenant_id = $1 AND remote_jid = $2 AND servico = $3 AND status = 'agendado'
-       ORDER BY data_agendada DESC LIMIT 1`,
-      [tenantId, remoteJid, finalServiceType]
-    );
-
-    let apptId;
-    let isReschedule = false;
-
-    if (existingApptRes.rowCount > 0) {
-      const existing = existingApptRes.rows[0];
-      const existingTime = new Date(existing.data_agendada).getTime();
-      const newTime = apptDate.getTime();
-
-      if (Math.abs(existingTime - newTime) < 60000) {
-        console.log(`[AIEngine] Agendamento já existente identificado (${existing.id}). Evitando duplicata.`);
-        apptId = existing.id;
-      } else {
-        console.log(`[AIEngine] Reagendando visita existente (${existing.id}) para ${apptDate.toISOString()} sem duplicidade.`);
-        await query(
-          `UPDATE appointments 
-           SET data_agendada = $1, tipo_agendamento = $2, endereco = COALESCE($3, endereco), observacoes = $4
-           WHERE id = $5 AND tenant_id = $6`,
-          [apptDate, appointmentType, address, notes, existing.id, tenantId]
-        );
-        apptId = existing.id;
-        isReschedule = true;
+    let calendarSynced = false;
+    if (calendarService.isConfigured && calendarService.isConfigured()) {
+      try {
+        const phone = (remoteJid || '').replace(/@.*$/, '').replace(/\D/g, '');
+        const calRes = await calendarService.bookAppointment({
+          date: cleanDate,
+          time: cleanTime,
+          clientName: finalClientName,
+          phone,
+          address,
+          serviceType: finalServiceType,
+          appointmentType,
+          notes
+        });
+        calendarSynced = Boolean(calRes && calRes.success);
+      } catch (calErr) {
+        console.warn('[AIEngine] Falha na sincronização externa Google Calendar (compromisso local preservado):', calErr.message);
       }
-    } else {
-      const apptDbRes = await query(
-        `INSERT INTO appointments (
-           tenant_id, remote_jid, servico, data_agendada, status, tipo_agendamento, endereco, observacoes
-         ) VALUES ($1, $2, $3, $4, 'agendado', $5, $6, $7)
-         RETURNING id`,
-        [tenantId, remoteJid, finalServiceType, apptDate, appointmentType, address, notes]
-      );
-      apptId = apptDbRes.rows[0].id;
     }
-
-    await query(
-      `UPDATE chat_sessions 
-       SET etapa_funil = 'agendado', client_name = COALESCE($1, client_name), last_interaction = now()
-       WHERE id = $2 AND tenant_id = $3`,
-      [finalClientName, sessionId, tenantId]
-    );
 
     return {
       success: true,
       appointmentId: apptId,
+      calendarSynced,
       date: cleanDate,
       dayOfWeek: info.dayOfWeek,
       formattedBr: `${info.dayOfWeek} (${info.formattedBr})`,
@@ -1538,6 +1770,138 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   }
 
   /**
+   * Executa Tool: gerar_proposta (CRM Propostas / Tiers)
+   */
+  async executeGerarPropostaTool({ tenantId, sessionId, remoteJid, args }) {
+    const { tier, titulo, descricao, valor_total, condicoes_pagamento, itens } = args;
+    console.log(`[AIEngine] Registrando proposta Linha ${tier} para ${remoteJid}...`);
+
+    const custRes = await query(`SELECT id FROM customer_profiles WHERE tenant_id = $1 AND remote_jid = $2 LIMIT 1`, [tenantId, remoteJid]);
+    const customerId = custRes.rows[0]?.id || null;
+
+    const propRes = await query(
+      `INSERT INTO crm_proposals (tenant_id, session_id, customer_id, tier, titulo, descricao, valor_total, condicoes_pagamento, status, itens)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'enviada', $9)
+       RETURNING id, tier, valor_total, condicoes_pagamento, created_at`,
+      [
+        tenantId,
+        sessionId,
+        customerId,
+        tier || 'Plus ⭐',
+        titulo || `Proposta Técnica CFTV - Linha ${tier || 'Plus ⭐'}`,
+        descricao || 'Sistema profissional com instalação limpa, suporte e garantia.',
+        valor_total || null,
+        condicoes_pagamento || 'Até 6x sem juros ou 12x com taxa 1,5% a.m.',
+        JSON.stringify(itens || [])
+      ]
+    );
+
+    const prop = propRes.rows[0];
+
+    await query(
+      `UPDATE chat_sessions
+       SET proposta_ativa_id = $1, etapa_funil = 'proposta', last_interaction = now()
+       WHERE id = $2 AND tenant_id = $3`,
+      [prop.id, sessionId, tenantId]
+    );
+
+    return {
+      success: true,
+      proposalId: prop.id,
+      tier: prop.tier,
+      valor_total: prop.valor_total,
+      condicoes_pagamento: prop.condicoes_pagamento,
+      message: `Proposta comercial (Linha ${prop.tier}) gravada no CRM com sucesso.`
+    };
+  }
+
+  /**
+   * Executa Tool: avancar_etapa_funil
+   */
+  async executeAvancarEtapaFunilTool({ tenantId, sessionId, args }) {
+    const { etapa_funil, motivo_perda } = args;
+    if (!etapa_funil) return { success: false, error: 'etapa_funil é obrigatória' };
+
+    console.log(`[AIEngine] Alterando etapa do funil da sessão ${sessionId} para "${etapa_funil}"...`);
+
+    const sessRes = await query(`SELECT etapa_funil FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+    const previousStage = sessRes.rows[0]?.etapa_funil || 'novo';
+
+    await query(
+      `UPDATE chat_sessions
+       SET etapa_funil = $1,
+           motivo_perda = COALESCE($2, motivo_perda),
+           last_interaction = now()
+       WHERE id = $3 AND tenant_id = $4`,
+      [etapa_funil, motivo_perda || null, sessionId, tenantId]
+    );
+
+    return {
+      success: true,
+      previousStage,
+      newStage: etapa_funil,
+      message: `Etapa do funil atualizada de "${previousStage}" para "${etapa_funil}".`
+    };
+  }
+
+  /**
+   * Executa Tool: agendar_followup
+   */
+  async executeAgendarFollowupTool({ tenantId, sessionId, args }) {
+    const { tipo, dias_apos, mensagem_planejada } = args;
+    const days = parseInt(dias_apos || (tipo === 'validacao_48h' ? 2 : (tipo === 'pos_venda_d7' ? 7 : 30)), 10);
+    const dataPrevista = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
+
+    console.log(`[AIEngine] Agendando follow-up "${tipo}" (+${days} dias) para a sessão ${sessionId}...`);
+
+    const folRes = await query(
+      `INSERT INTO crm_followups (tenant_id, session_id, tipo, data_prevista, mensagem_planejada, status)
+       VALUES ($1, $2, $3, $4, $5, 'pendente')
+       RETURNING id, tipo, data_prevista`,
+      [
+        tenantId,
+        sessionId,
+        tipo || 'pos_venda_d7',
+        dataPrevista,
+        mensagem_planejada || 'Olá! Como está o funcionamento das suas câmeras de segurança?'
+      ]
+    );
+
+    return {
+      success: true,
+      followupId: folRes.rows[0].id,
+      tipo: folRes.rows[0].tipo,
+      data_prevista: folRes.rows[0].data_prevista,
+      message: `Follow-up (${folRes.rows[0].tipo}) agendado para ${dataPrevista.toLocaleDateString('pt-BR')}.`
+    };
+  }
+
+  /**
+   * Executa Tool: transfer_to_human
+   */
+  async executeTransferToHumanTool({ tenantId, sessionId, args }) {
+    const motivo = args?.motivo || 'Solicitação de atendente humano';
+    console.log(`[AIEngine] Transbordando sessão ${sessionId} para atendente humano (${motivo})...`);
+
+    const pauseMinutes = 45;
+    const pausedUntil = new Date(Date.now() + pauseMinutes * 60 * 1000);
+
+    await query(
+      `UPDATE chat_sessions
+       SET status_atendimento = 'transbordado',
+           paused_until = $1,
+           last_interaction = now()
+       WHERE id = $2 AND tenant_id = $3`,
+      [pausedUntil, sessionId, tenantId]
+    );
+
+    return {
+      success: true,
+      message: 'Atendimento transferido para a equipe humana. Automação pausada por 45 minutos.'
+    };
+  }
+
+  /**
    * Processa a rodada de atendimento (turn) da IA para a mensagem do cliente
    */
   async processTurn({ tenantId, instanceName, sessionId, remoteJid, pushName, userMessage, isAudio, isAfterHoursResume = false }) {
@@ -1558,8 +1922,17 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     const apptsRes = await query(`SELECT * FROM appointments WHERE tenant_id = $1 AND remote_jid = $2 ORDER BY created_at DESC LIMIT 15`, [tenantId, remoteJid]);
     const appointments = apptsRes.rows;
 
-    // 2. Compila System Prompt Dinâmico de Alto Nível
-    const systemPrompt = promptCompiler.compileSystemPrompt(tenant, aiConfig, session, customerProfile, appointments);
+    // 2. Busca trechos relevantes na Base de Conhecimento (RAG)
+    let relevantKnowledge = [];
+    try {
+      const knowledgeBaseService = require('./knowledge-base.service');
+      relevantKnowledge = await knowledgeBaseService.searchRelevantChunks(tenantId, userMessage, 3);
+    } catch (ragErr) {
+      console.warn('[AIEngine] Aviso ao buscar Base de Conhecimento:', ragErr.message);
+    }
+
+    // Compila System Prompt Dinâmico de Alto Nível com RAG
+    const systemPrompt = promptCompiler.compileSystemPrompt(tenant, aiConfig, session, customerProfile, appointments, relevantKnowledge);
 
     // 3. Carrega Histórico Recente expandido (até 50 mensagens para leitura completa do contexto)
     const historyRes = await query(
@@ -1586,7 +1959,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     if (isFirstAssistantTurn && !isAfterHoursResume) {
       const isWarNatTechFirst = String(tenant?.nome_empresa || '').toLowerCase().includes('warnat tech');
       const lembreteConteudo = isWarNatTechFirst
-        ? `LEMBRETE OBRIGATÓRIO (PRIMEIRA MENSAGEM WARNAT TECH): Esta é a sua primeira mensagem neste atendimento. Você DEVE: 1) Apresentar-se como ${aiConfig.nome_assistente || 'Nat'}, assistente virtual da ${tenant.nome_empresa}; 2) Avisar com simpatia que o cliente pode solicitar atendimento humano a qualquer momento; 3) IMEDIATAMENTE já perguntar os 4 dados essenciais de qualificação: (a) bairro e cidade em BH ou RMBH, (b) tipo de imóvel (casa, apartamento ou comércio), (c) principal preocupação com segurança (ex.: prevenção a roubos, visão noturna, acesso pelo celular) e (d) faixa de investimento pretendida. NUNCA ofereça horários de agenda, mencione taxas ou preços antes de receber as respostas dos 4 dados essenciais!`
+        ? `LEMBRETE OBRIGATÓRIO (PRIMEIRA MENSAGEM WARNAT TECH): Esta é a sua primeira mensagem neste atendimento. Você DEVE: 1) Apresentar-se como ${aiConfig.nome_assistente || 'Nat'}, assistente virtual (IA) da ${tenant.nome_empresa}; 2) Avisar com simpatia que o cliente pode solicitar atendimento por um atendente humano a qualquer momento e que disponibilidade/valores dependem da confirmação do sistema ou especialista; 3) Perguntar se ele precisa de *nova instalação de câmeras* ou *manutenção / reparo* em sistema existente. NUNCA ofereça horários de agenda e NUNCA mencione a taxa de R$ 140,00 na saudação inicial!`
         : `LEMBRETE OBRIGATÓRIO (PRIMEIRA MENSAGEM): Esta é a sua primeira mensagem neste atendimento. Você DEVE se apresentar como a ${aiConfig.nome_assistente || 'Nat'}, assistente virtual da ${tenant.nome_empresa || 'WarNat Tech'}, e avisar com simpatia que se o cliente preferir pode solicitar o atendimento por um atendente/especialista humano a qualquer momento.`;
       messagesToSend.push({
         role: 'system',
@@ -1730,9 +2103,15 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const isAppointmentReq = allUserText.includes('agendar visita') || allUserText.includes('marcar visita') || allUserText.includes('horário livre') || allUserText.includes('horario livre') || allUserText.includes('vaga na agenda') || allUserText.includes('outro dia') || allUserText.includes('outra data') || allUserText.includes('outro sábado') || allUserText.includes('outro sabado') || allUserText.includes('mais pra frente') || allUserText.includes('mais para frente');
 
     const isSchedulingTenant = aiConfig.objetivo_funil === 'agendamento' || (!aiConfig.objetivo_funil && !String(tenant.nome_empresa).toLowerCase().includes('velas') && aiConfig.tipo_negocio !== 'produtos');
-    // Para WarNat Tech: só dispara slots se a qualificação (4 dados) já tiver sido coletada
+    // Para WarNat Tech: só dispara slots se os 4 dados essenciais já tiverem sido coletados
     const isWarNatTechTenant = String(tenant?.nome_empresa || '').toLowerCase().includes('warnat tech');
-    const qualificacaoCompleta = session?.dados_lead?.tipo_imovel && session?.dados_lead?.bairro_cidade;
+    const dlSess = session?.dados_lead || {};
+    const qualificacaoCompleta = Boolean(
+      dlSess.bairro_cidade &&
+      dlSess.tipo_imovel &&
+      (dlSess.principal_preocupacao || dlSess.preocupacao) &&
+      (dlSess.faixa_investimento || dlSess.investimento)
+    );
     const needsSlots = isSchedulingTenant && (isClearlyNew || isClearlyMaintenance || isAppointmentReq) && !isCancel && !bookingReq && !isConsultar
       && (!isWarNatTechTenant || qualificacaoCompleta);
 
@@ -1740,6 +2119,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       console.log(`[AIEngine] Gatilho proativo: Cliente qualificado para horários. Consultando agenda em tempo real...`);
       const slotsResult = await this.executeGetSlotsTool({
         tenantId,
+        sessionId,
         historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
         args: {}
       });
@@ -1765,18 +2145,41 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       }
     }
 
+    if (!this.openai) {
+      console.warn('[AIEngine] OPENAI_API_KEY ausente ou não configurada. Retornando fallback gracioso (BLOQUEADA POR CREDENCIAL).');
+      return {
+        success: false,
+        blockedByCredential: true,
+        reason: 'OPENAI_API_KEY não configurada',
+        replyText: null,
+        mediaType: 'text'
+      };
+    }
+
     let toolCallCount = 0;
     let finalAssistantText = '';
 
     // Loop de chamada de ferramentas (até no máximo 4 iterações)
     while (toolCallCount < 4) {
-      const response = await this.openai.chat.completions.create({
-        model: 'gpt-4o-mini',
-        messages: messagesToSend,
-        tools: TOOLS_DEFINITIONS,
-        tool_choice: 'auto',
-        temperature: 0.3
-      });
+      let response;
+      try {
+        response = await this.openai.chat.completions.create({
+          model: 'gpt-4o-mini',
+          messages: messagesToSend,
+          tools: TOOLS_DEFINITIONS,
+          tool_choice: 'auto',
+          temperature: 0.3
+        });
+      } catch (openaiErr) {
+        console.warn('[AIEngine] Falha na chamada OpenAI (fallback gracioso):', openaiErr.message);
+        return {
+          success: false,
+          blockedByCredential: true,
+          reason: 'Falha ao consultar OpenAI',
+          replyText: null,
+          mediaType: 'text'
+        };
+      }
 
       const responseMessage = response.choices[0].message;
 
@@ -1806,6 +2209,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
           } else if (fnName === 'get_available_calendar_slots') {
             toolResult = await this.executeGetSlotsTool({
               tenantId,
+              sessionId,
               historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
               args: fnArgs
             });
@@ -1842,6 +2246,31 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
             toolResult = await this.executeConsultarHistoricoTool({
               tenantId,
               remoteJid
+            });
+          } else if (fnName === 'gerar_proposta') {
+            toolResult = await this.executeGerarPropostaTool({
+              tenantId,
+              sessionId,
+              remoteJid,
+              args: fnArgs
+            });
+          } else if (fnName === 'avancar_etapa_funil') {
+            toolResult = await this.executeAvancarEtapaFunilTool({
+              tenantId,
+              sessionId,
+              args: fnArgs
+            });
+          } else if (fnName === 'agendar_followup') {
+            toolResult = await this.executeAgendarFollowupTool({
+              tenantId,
+              sessionId,
+              args: fnArgs
+            });
+          } else if (fnName === 'transfer_to_human') {
+            toolResult = await this.executeTransferToHumanTool({
+              tenantId,
+              sessionId,
+              args: fnArgs
             });
           }
 

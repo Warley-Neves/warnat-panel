@@ -504,4 +504,83 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_reset_user ON password_reset_tokens(user_id);
     CREATE INDEX IF NOT EXISTS idx_reset_token_hash ON password_reset_tokens(token_hash);
     CREATE INDEX IF NOT EXISTS idx_reset_expires ON password_reset_tokens(expires_at);
+
+    -- --------------------------------------------------------------------------
+    -- 15. BASE DE CONHECIMENTO MULTI-TENANT (RAG, DOCUMENTOS & CHUNKS)
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS knowledge_documents (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        titulo VARCHAR(200) NOT NULL,
+        nome_arquivo VARCHAR(255) NOT NULL,
+        tipo_documento VARCHAR(50) NOT NULL, -- 'html', 'pdf', 'manual'
+        mime_type VARCHAR(100),
+        tamanho_bytes INT NOT NULL DEFAULT 0,
+        versao VARCHAR(20) DEFAULT 'v1',
+        ativo BOOLEAN DEFAULT TRUE,
+        total_chunks INT DEFAULT 0,
+        metadados JSONB DEFAULT '{}',
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_knowledge_docs_tenant ON knowledge_documents(tenant_id, ativo);
+    CREATE INDEX IF NOT EXISTS idx_knowledge_docs_titulo ON knowledge_documents(tenant_id, titulo);
+
+    CREATE TABLE IF NOT EXISTS knowledge_chunks (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        document_id UUID NOT NULL REFERENCES knowledge_documents(id) ON DELETE CASCADE,
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        chunk_index INT NOT NULL,
+        content TEXT NOT NULL,
+        token_count INT DEFAULT 0,
+        metadados JSONB DEFAULT '{}',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_tenant_doc ON knowledge_chunks(tenant_id, document_id);
+    CREATE INDEX IF NOT EXISTS idx_knowledge_chunks_tenant ON knowledge_chunks(tenant_id);
+
+    -- --------------------------------------------------------------------------
+    -- 16. CRM - PROPOSTAS COMERCIAIS & FUNIL CONSULTIVO (WISE / TIERS)
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS crm_proposals (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        session_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        customer_id UUID REFERENCES customer_profiles(id) ON DELETE SET NULL,
+        tier VARCHAR(50) NOT NULL, -- 'Essential', 'Plus ⭐', 'Premium', 'Personalizado'
+        titulo VARCHAR(150),
+        descricao TEXT,
+        valor_total NUMERIC(10,2),
+        condicoes_pagamento VARCHAR(150),
+        status VARCHAR(50) DEFAULT 'enviada', -- 'rascunho', 'enviada', 'aceita', 'recusada'
+        itens JSONB DEFAULT '[]',
+        metadados JSONB DEFAULT '{}',
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_crm_proposals_tenant_session ON crm_proposals(tenant_id, session_id);
+
+    -- --------------------------------------------------------------------------
+    -- 17. CRM - FOLLOW-UPS AUTOMÁTICOS & PÓS-VENDA (D+7, D+30, 48H)
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS crm_followups (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        session_id UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        tipo VARCHAR(50) NOT NULL, -- 'validacao_48h', 'pos_venda_d7', 'pos_venda_d30', 'reativacao'
+        data_prevista TIMESTAMPTZ NOT NULL,
+        mensagem_planejada TEXT NOT NULL,
+        status VARCHAR(30) DEFAULT 'pendente', -- 'pendente', 'enviado', 'cancelado_resposta', 'cancelado_manual'
+        enviado_em TIMESTAMPTZ,
+        cancelado_em TIMESTAMPTZ,
+        motivo_cancelamento VARCHAR(100),
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_crm_followups_tenant_status ON crm_followups(tenant_id, status, data_prevista);
+    CREATE INDEX IF NOT EXISTS idx_crm_followups_session ON crm_followups(session_id);
+
+    -- Colunas adicionais no chat_sessions para CRM Avançado
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS lead_score INT DEFAULT 0;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS motivo_perda TEXT;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS proposta_ativa_id UUID REFERENCES crm_proposals(id) ON DELETE SET NULL;
 END $$;
