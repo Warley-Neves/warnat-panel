@@ -166,17 +166,20 @@
   </div>
 
   <header class="bg-dark-850 border-b border-slate-800 sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
+    <div class="w-full px-4 sm:px-6 py-3 flex items-center justify-between gap-3">
       
-      <!-- LOGO & EMPRESA DO TENANT -->
-      <div class="flex items-center space-x-4">
-        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-brand-500/20">
+      <!-- BOTÃO MENU MOBILE + LOGO & EMPRESA DO TENANT -->
+      <div class="flex items-center space-x-3 sm:space-x-4 min-w-0">
+        <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden p-2 rounded-xl bg-dark-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition" title="Abrir menu">
+          <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-indigo-500 flex items-center justify-center shadow-lg shadow-brand-500/20 shrink-0">
           <i data-lucide="bot" class="w-5 h-5 text-white"></i>
         </div>
-        <div>
+        <div class="min-w-0">
           <div class="flex items-center space-x-2">
-            <h1 id="tenantCompanyName" class="text-base font-bold text-white tracking-tight">Carregando...</h1>
-            <span id="tenantPlanBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-400 border border-brand-500/20 uppercase tracking-wider">ENTERPRISE</span>
+            <h1 id="tenantCompanyName" class="text-base font-bold text-white tracking-tight truncate">Carregando...</h1>
+            <span id="tenantPlanBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-400 border border-brand-500/20 uppercase tracking-wider shrink-0">ENTERPRISE</span>
             <!-- DROPDOWN DE ALTERNAR EMPRESA (SUPERADMIN) -->
             <div class="relative inline-block text-left" id="tenantSwitcherContainer">
               <button onclick="toggleTenantSwitcherDropdown(event)" id="tenantSwitcherBtn" class="hidden text-xs bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 rounded-lg px-2.5 py-1 flex items-center space-x-1.5 transition ml-1.5">
@@ -193,12 +196,12 @@
               </div>
             </div>
           </div>
-          <p class="text-xs text-slate-400">Automação Inteligente de Atendimento</p>
+          <p class="text-xs text-slate-400 hidden sm:block">Automação Inteligente de Atendimento</p>
         </div>
       </div>
 
       <!-- SELETOR GLOBAL DE MODO DE ATENDIMENTO DO TENANT -->
-      <div class="hidden md:flex items-center space-x-1.5 bg-dark-800 border border-slate-700/80 rounded-xl p-1 shadow-inner">
+      <div class="hidden xl:flex items-center space-x-1.5 bg-dark-800 border border-slate-700/80 rounded-xl p-1 shadow-inner">
         <span class="text-[11px] font-semibold text-slate-400 pl-2 pr-1">Atendimento:</span>
         <button id="btnTenantModeAuto" onclick="setTenantServiceMode('automacao')" class="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all duration-200 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shadow-sm">
           <i data-lucide="bot" class="w-3.5 h-3.5"></i>
@@ -211,22 +214,22 @@
       </div>
 
       <!-- STATUS DO WHATSAPP & PERFIL -->
-      <div class="flex items-center space-x-4">
+      <div class="flex items-center space-x-2 sm:space-x-3 shrink-0">
         <div id="whatsappLiveBadge" class="flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-dark-800 border border-slate-700 text-xs">
           <span id="whatsappDot" class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
-          <span id="whatsappText" class="text-slate-300 font-medium">Verificando WhatsApp...</span>
+          <span id="whatsappText" class="text-slate-300 font-medium hidden sm:inline">Verificando WhatsApp...</span>
         </div>
 
-        <div class="h-6 w-px bg-slate-800"></div>
+        <div class="h-6 w-px bg-slate-800 hidden sm:block"></div>
 
         <button onclick="openPrivacyPolicyViewModal()" title="Política de Privacidade & LGPD" class="p-2 rounded-xl text-slate-400 hover:text-brand-400 hover:bg-brand-500/10 border border-slate-800 transition flex items-center space-x-1.5 text-xs">
           <i data-lucide="shield" class="w-4 h-4 text-brand-400"></i>
-          <span class="hidden md:inline">Privacidade & LGPD</span>
+          <span class="hidden 2xl:inline">Privacidade & LGPD</span>
         </button>
 
         <button onclick="openChangePasswordModal()" title="Alterar Senha de Acesso" class="p-2 rounded-xl text-slate-400 hover:text-amber-400 hover:bg-amber-500/10 border border-slate-800 transition flex items-center space-x-1.5 text-xs">
           <i data-lucide="key" class="w-4 h-4 text-amber-400"></i>
-          <span class="hidden md:inline">Alterar Senha</span>
+          <span class="hidden 2xl:inline">Alterar Senha</span>
         </button>
 
         <div class="flex items-center space-x-3">
@@ -240,65 +243,111 @@
         </div>
       </div>
     </div>
-
-    <!-- ABAS DE NAVEGAÇÃO MULTI-TENANT -->
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex space-x-6 sm:space-x-8 -mb-px overflow-x-auto custom-scrollbar">
-      
-      <!-- ABA 1: DASHBOARD & CRM -->
-      <button onclick="switchTab('crm')" id="tabBtn-crm" class="tab-btn py-3 text-sm font-medium border-b-2 border-brand-500 text-brand-400 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
-        <span>Dashboard & CRM</span>
-      </button>
-
-      <!-- ABA 2: CENTRAL DE ATENDIMENTOS (NOVA TELA DEDICADA A TODOS OS ATENDIMENTOS) -->
-      <button onclick="switchTab('atendimentos')" id="tabBtn-atendimentos" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="headset" class="w-4 h-4 text-emerald-400"></i>
-        <span>Central de Atendimentos</span>
-        <span id="navAtendimentosBadge" class="ml-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-bold border border-slate-700">0</span>
-      </button>
-
-      <!-- ABA 3: AGENDA & VISITAS TÉCNICAS -->
-      <button onclick="switchTab('appointments')" id="tabBtn-appointments" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="calendar-days" class="w-4 h-4"></i>
-        <span>Agenda & Calendário</span>
-      </button>
-
-      <!-- ABA 4: REGRAS DA IA & HORÁRIOS COMERCIAIS (ADMIN/SUPERVISOR) -->
-      <button onclick="switchTab('ai')" id="tabBtn-ai" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="sliders" class="w-4 h-4"></i>
-        <span>Regras da IA & Horários</span>
-      </button>
-
-      <!-- ABA 5: CONEXÃO WHATSAPP (ADMIN/SUPERVISOR) -->
-      <button onclick="switchTab('whatsapp')" id="tabBtn-whatsapp" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="qr-code" class="w-4 h-4"></i>
-        <span>Conexão WhatsApp</span>
-      </button>
-
-      <!-- ABA 7: PLANOS & ASSINATURA -->
-      <button onclick="switchTab('billing')" id="tabBtn-billing" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="credit-card" class="w-4 h-4 text-amber-400"></i>
-        <span>Planos & Assinatura</span>
-      </button>
-
-      <!-- ABA 8: SUPERADMIN (DONO DO SAAS) -->
-      <button onclick="switchTab('superadmin')" id="tabBtn-superadmin" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-purple-400 hover:text-purple-300 flex items-center space-x-2 whitespace-nowrap transition hidden">
-        <i data-lucide="shield-check" class="w-4 h-4 text-purple-400"></i>
-        <span>SuperAdmin (Dono)</span>
-      </button>
-
-      <!-- ABA 6: GESTÃO DA EQUIPE & USUÁRIOS (ADMIN/SUPERVISOR) -->
-      <button onclick="switchTab('team')" id="tabBtn-team" class="tab-btn py-3 text-sm font-medium border-b-2 border-transparent text-slate-400 hover:text-slate-200 flex items-center space-x-2 whitespace-nowrap transition">
-        <i data-lucide="users-round" class="w-4 h-4"></i>
-        <span>Equipe & Usuários</span>
-      </button>
-    </div>
   </header>
 
   <!-- ============================================================================ -->
-  <!-- 3. CONTEÚDO PRINCIPAL (ABAS) -->
+  <!-- 3. SHELL PRINCIPAL COM MENU LATERAL ESQUERDO + CONTEÚDO -->
   <!-- ============================================================================ -->
-  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex-1 w-full">
+  <div class="flex flex-1 min-h-0 relative">
+
+    <!-- BACKDROP MOBILE DA SIDEBAR -->
+    <div id="mobileSidebarBackdrop" onclick="closeMobileSidebar()" class="hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-30 lg:hidden"></div>
+
+    <!-- MENU DE NAVEGAÇÃO LATERAL ESQUERDO -->
+    <aside id="leftSidebar" class="fixed lg:sticky top-0 lg:top-[69px] left-0 z-40 w-64 shrink-0 h-screen lg:h-[calc(100vh-69px)] bg-dark-850 border-r border-slate-800 flex flex-col justify-between p-4 overflow-y-auto custom-scrollbar -translate-x-full lg:translate-x-0 transition-transform duration-200">
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between px-2 pb-2 mb-1 border-b border-slate-800/80 lg:hidden">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Navegação</span>
+          <button type="button" onclick="closeMobileSidebar()" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-dark-800">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <p class="px-3 pt-1 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Operação</p>
+
+        <!-- ABA 1: DASHBOARD & CRM -->
+        <button onclick="switchTab('crm')" id="tabBtn-crm" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-brand-500 bg-brand-600/15 text-brand-400 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="layout-dashboard" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Dashboard & CRM</span>
+          </span>
+        </button>
+
+        <!-- ABA 2: CENTRAL DE ATENDIMENTOS -->
+        <button onclick="switchTab('atendimentos')" id="tabBtn-atendimentos" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="headset" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span class="truncate">Central de Atendimentos</span>
+          </span>
+          <span id="navAtendimentosBadge" class="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-bold border border-slate-700 shrink-0">0</span>
+        </button>
+
+        <!-- ABA 3: AGENDA & VISITAS TÉCNICAS -->
+        <button onclick="switchTab('appointments')" id="tabBtn-appointments" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="calendar-days" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Agenda & Calendário</span>
+          </span>
+        </button>
+
+        <p class="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Configurações</p>
+
+        <!-- ABA 4: REGRAS DA IA & HORÁRIOS -->
+        <button onclick="switchTab('ai')" id="tabBtn-ai" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="sliders" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Regras da IA & Horários</span>
+          </span>
+        </button>
+
+        <!-- ATALHO FORNECEDORES -->
+        <button onclick="openSuppliersSection()" id="tabBtn-suppliers" class="w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="truck" class="w-4 h-4 text-rose-400 shrink-0"></i>
+            <span class="truncate">Fornecedores (Sem IA)</span>
+          </span>
+        </button>
+
+        <!-- ABA 5: CONEXÃO WHATSAPP -->
+        <button onclick="switchTab('whatsapp')" id="tabBtn-whatsapp" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="qr-code" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Conexão WhatsApp</span>
+          </span>
+        </button>
+
+        <!-- ABA 6: EQUIPE & USUÁRIOS -->
+        <button onclick="switchTab('team')" id="tabBtn-team" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="users-round" class="w-4 h-4 shrink-0"></i>
+            <span class="truncate">Equipe & Usuários</span>
+          </span>
+        </button>
+
+        <!-- ABA 7: PLANOS & ASSINATURA -->
+        <button onclick="switchTab('billing')" id="tabBtn-billing" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="credit-card" class="w-4 h-4 text-amber-400 shrink-0"></i>
+            <span class="truncate">Planos & Assinatura</span>
+          </span>
+        </button>
+
+        <!-- ABA 8: SUPERADMIN (DONO DO SAAS) -->
+        <button onclick="switchTab('superadmin')" id="tabBtn-superadmin" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-purple-400 hover:bg-purple-500/10 hover:text-purple-300 flex items-center justify-between transition text-left hidden">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="shield-check" class="w-4 h-4 text-purple-400 shrink-0"></i>
+            <span class="truncate">SuperAdmin (Dono)</span>
+          </span>
+        </button>
+      </div>
+
+      <div class="pt-4 mt-4 border-t border-slate-800/80 space-y-2 text-[11px] text-slate-500">
+        <p class="px-2">AtendeAI / WarNat Tech</p>
+      </div>
+    </aside>
+
+    <!-- CONTEÚDO PRINCIPAL (ABAS) -->
+    <main class="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-6 w-full max-w-[1600px] mx-auto">
 
     <!-- BANNER DE CICLO DE VIDA (TRIAL / PAST DUE / UPGRADE) -->
     <div id="trialCountdownBanner" class="hidden mb-6 p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between text-sm gap-3 shadow-xl">
@@ -2246,6 +2295,7 @@
     </section>
 
   </main>
+  </div>
 
   <!-- ============================================================================ -->
   <!-- MODAL DE ATENDIMENTO / CHAT EM TEMPO REAL COM O CLIENTE -->
@@ -5031,10 +5081,12 @@
           // CONTROLE RBAC: Se for atendente, oculta abas restritas
           if (role === 'atendente') {
             document.getElementById('tabBtn-ai')?.classList.add('hidden');
+            document.getElementById('tabBtn-suppliers')?.classList.add('hidden');
             document.getElementById('tabBtn-whatsapp')?.classList.add('hidden');
             document.getElementById('tabBtn-team')?.classList.add('hidden');
           } else {
             document.getElementById('tabBtn-ai')?.classList.remove('hidden');
+            document.getElementById('tabBtn-suppliers')?.classList.remove('hidden');
             document.getElementById('tabBtn-whatsapp')?.classList.remove('hidden');
             document.getElementById('tabBtn-team')?.classList.remove('hidden');
           }
@@ -5090,10 +5142,31 @@
       }
     }
 
-    // Navegação entre Abas
+    function toggleMobileSidebar() {
+      const sb = document.getElementById('leftSidebar');
+      const bd = document.getElementById('mobileSidebarBackdrop');
+      if (!sb) return;
+      const isClosed = sb.classList.contains('-translate-x-full');
+      if (isClosed) {
+        sb.classList.remove('-translate-x-full');
+        bd?.classList.remove('hidden');
+      } else {
+        closeMobileSidebar();
+      }
+    }
+
+    function closeMobileSidebar() {
+      const sb = document.getElementById('leftSidebar');
+      const bd = document.getElementById('mobileSidebarBackdrop');
+      sb?.classList.add('-translate-x-full');
+      bd?.classList.add('hidden');
+    }
+
+    // Navegação entre Abas (Menu Lateral Esquerdo)
     function switchTab(tab) {
+      closeMobileSidebar();
       document.querySelectorAll('.tab-btn').forEach(btn => {
-        btn.classList.remove('border-brand-500', 'text-brand-400', 'border-purple-500', 'text-purple-300');
+        btn.classList.remove('border-brand-500', 'bg-brand-600/15', 'text-brand-400', 'border-purple-500', 'bg-purple-600/15', 'text-purple-300');
         if (btn.id === 'tabBtn-superadmin') {
           btn.classList.add('border-transparent', 'text-purple-400');
         } else {
@@ -5106,10 +5179,10 @@
       if (activeBtn) {
         if (tab === 'superadmin') {
           activeBtn.classList.remove('border-transparent', 'text-purple-400');
-          activeBtn.classList.add('border-purple-500', 'text-purple-300');
+          activeBtn.classList.add('border-purple-500', 'bg-purple-600/15', 'text-purple-300');
         } else {
           activeBtn.classList.remove('border-transparent', 'text-slate-400');
-          activeBtn.classList.add('border-brand-500', 'text-brand-400');
+          activeBtn.classList.add('border-brand-500', 'bg-brand-600/15', 'text-brand-400');
         }
       }
       document.getElementById(`tab-${tab}`)?.classList.remove('hidden');
