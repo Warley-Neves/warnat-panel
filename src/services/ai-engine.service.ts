@@ -100,6 +100,16 @@ export const DIA_KEY_TO_INDEX: Record<string, number> = {
   'sabado-feira': 6
 };
 
+export function isWarNatTechTenant(tenantId: string, nomeEmpresa?: string): boolean {
+  const lower = String(nomeEmpresa || '').toLowerCase();
+  return (
+    tenantId === 'd30b3dfc-a653-41b4-b0ff-158c58278c6f' ||
+    tenantId === '3300fe19-9979-4339-969f-741f6e6bbe15' ||
+    lower.includes('warnat tech') ||
+    lower.includes('warnat-tech')
+  );
+}
+
 export function parseLocalDate(dateInput: any): Date {
   if (!dateInput) {
     const fallback = new Date();
@@ -881,9 +891,10 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
     }
 
     // Regra Crítica WarNat Tech: Bloquear consulta de agenda se os 4 dados de qualificação não foram coletados
+    let isWarNatTech = false;
     try {
       const tenantRes = await query<{ nome_empresa: string }>(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
-      const isWarNatTech = String(tenantRes.rows[0]?.nome_empresa || '').toLowerCase().includes('warnat tech');
+      isWarNatTech = isWarNatTechTenant(tenantId, tenantRes.rows[0]?.nome_empresa);
 
       if (isWarNatTech && sessionId && !args?.skipQualificationGate) {
         const sessRes = await query<{ dados_lead: any }>(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
@@ -1024,6 +1035,8 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       instructionMsg = 'O cliente pediu outra data ou não pode na data anterior. NUNCA insista nem repita a data já recusada! Apresente com simpatia e acolhimento os NOVOS horários livres encontrados para o PRÓXIMO dia disponível na agenda. Pergunte se algum desses novos horários fica bom para ele.';
     } else if (isClearlyMaintenance) {
       instructionMsg = 'Atenção obrigatória para MANUTENÇÃO: informe com clareza a taxa de visita técnica de R$ 140,00 e que esse valor é 100% aproveitado e abatido no conserto, além de oferecer os 2 horários livres abaixo!';
+    } else if (isWarNatTech) {
+      instructionMsg = 'Para NOVA INSTALAÇÃO na WarNat Tech: deixe 100% claro que JAMAIS instalamos no mesmo dia — primeiro fazemos a visita técnica gratuita e sem compromisso para avaliação e orçamento, e somente após a aprovação do cliente para o orçamento marcamos a instalação! Em seguida, apresente os 2 horários livres abaixo para a VISITA TÉCNICA.';
     } else {
       instructionMsg = 'Para NOVA INSTALAÇÃO: informe que a visita técnica de avaliação de pontos cegos e cabeamento é 100% gratuita e sem compromisso, além de oferecer os 2 horários livres abaixo!';
     }
@@ -1317,6 +1330,90 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
     };
   }
 
+  public async validateWarNatTechInstallationPolicy(params: {
+    tenantId: string;
+    sessionId?: string;
+    remoteJid: string;
+    cleanDate: string;
+    appointmentType: string;
+    notes?: string;
+    historyMessages?: any[];
+  }): Promise<{ allowed: boolean; error?: string; message?: string }> {
+    const { tenantId, sessionId, remoteJid, cleanDate, appointmentType, notes = '', historyMessages = [] } = params;
+    if (appointmentType !== 'INSTALACAO_CFTV') return { allowed: true };
+
+    const tenantRes = await query<{ nome_empresa: string }>(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
+    if (!isWarNatTechTenant(tenantId, tenantRes.rows[0]?.nome_empresa)) {
+      return { allowed: true };
+    }
+
+    const todayBr = getDayOfWeekInfo(new Date()).isoDate;
+    if (cleanDate === todayBr) {
+      return {
+        allowed: false,
+        error: 'instalacao_mesmo_dia_proibida',
+        message: 'Na WarNat Tech jamais realizamos instalação no mesmo dia. Primeiro fazemos uma visita técnica de avaliação e orçamento; somente após a aprovação do orçamento marcamos a instalação.'
+      };
+    }
+
+    const priorVisitRes = await query<{ id: string; visit_date: string }>(
+      `SELECT id, TO_CHAR(data_agendada AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM-DD') as visit_date
+       FROM appointments
+       WHERE tenant_id = $1 AND remote_jid = $2
+         AND COALESCE(tipo_agendamento, 'VISITA_TECNICA') = 'VISITA_TECNICA'
+         AND status != 'cancelado'
+       ORDER BY data_agendada DESC LIMIT 5`,
+      [tenantId, remoteJid]
+    );
+    const priorVisits = priorVisitRes.rows || [];
+
+    if (priorVisits.some(v => v.visit_date === cleanDate)) {
+      return {
+        allowed: false,
+        error: 'instalacao_mesmo_dia_proibida',
+        message: 'Na WarNat Tech jamais instalamos no mesmo dia da visita técnica. Primeiro fazemos a visita técnica e, após a aprovação do cliente para o orçamento, marcamos a instalação em outra data.'
+      };
+    }
+
+    let etapaFunil = 'novo';
+    if (sessionId) {
+      const sessRes = await query<{ etapa_funil: string }>(`SELECT etapa_funil FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+      etapaFunil = sessRes.rows[0]?.etapa_funil || 'novo';
+    }
+
+    let hasApprovedProposal = false;
+    if (sessionId) {
+      const propRes = await query<{ id: string }>(
+        `SELECT id FROM crm_proposals WHERE tenant_id = $1 AND session_id = $2 AND status = 'aprovada' LIMIT 1`,
+        [tenantId, sessionId]
+      );
+      hasApprovedProposal = (propRes.rowCount ?? 0) > 0;
+    }
+
+    const approvedStages = ['ganho', 'instalacao', 'validacao', 'pos_venda'];
+    const historyText = (historyMessages || []).map(m => m?.content || '').join(' ');
+    const hasBudgetApprovalText = /\b(aprovo|aprovado|aprovei|fechado|pode instalar|orçamento aprovado|orcamento aprovado)\b/i.test(`${notes} ${historyText}`);
+    const hasApprovedBudget = hasApprovedProposal || approvedStages.includes(etapaFunil) || hasBudgetApprovalText;
+
+    if (priorVisits.length === 0 && !hasApprovedProposal && !approvedStages.includes(etapaFunil)) {
+      return {
+        allowed: false,
+        error: 'visita_tecnica_previa_obrigatoria',
+        message: 'Na WarNat Tech jamais instalamos no mesmo dia nem direto sem avaliação prévia: primeiro fazemos a visita técnica no local e, somente após você aprovar o orçamento, marcamos a instalação.'
+      };
+    }
+
+    if (!hasApprovedBudget) {
+      return {
+        allowed: false,
+        error: 'aprovacao_orcamento_obrigatoria',
+        message: 'Na WarNat Tech, após a visita técnica é obrigatório aguardar a aprovação do orçamento pelo cliente antes de marcar a instalação.'
+      };
+    }
+
+    return { allowed: true };
+  }
+
   /**
    * Executa Tool: book_appointment
    */
@@ -1338,6 +1435,36 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
 
     const finalClientName = (clientName && clientName !== 'Cliente') ? clientName : (pushName || 'Cliente WhatsApp');
     const finalServiceType = serviceType || (appointmentType === 'INSTALACAO_CFTV' ? 'Instalação de Câmeras de Segurança' : 'Visita Técnica Gratuita');
+
+    // Regra Exclusiva WarNat Tech: Jamais instalar no mesmo dia; exige Visita Técnica prévia e aprovação do orçamento
+    const installCheck = await this.validateWarNatTechInstallationPolicy({
+      tenantId,
+      sessionId,
+      remoteJid,
+      cleanDate,
+      appointmentType,
+      notes,
+      historyMessages
+    });
+    if (!installCheck.allowed) {
+      console.warn(`[AIEngine] Bloqueio book_appointment (${installCheck.error}) na WarNat Tech para ${remoteJid} (${cleanDate}).`);
+      const nextSlots = await this.executeGetSlotsTool({
+        tenantId,
+        sessionId,
+        historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
+        args: { skipQualificationGate: true }
+      });
+      return {
+        success: false,
+        error: installCheck.error,
+        date: cleanDate,
+        dayOfWeek: info.dayOfWeek,
+        time: cleanTime,
+        message: installCheck.message,
+        suggestedSlots: nextSlots.slots || [],
+        instruction: `${installCheck.message} Explique isso com total clareza e simpatia ao cliente e, se ainda não houver visita técnica agendada, ofereça os horários livres de suggestedSlots para a *Visita Técnica*!`
+      };
+    }
 
     // 0. Trava de Bloqueio Manual / Regras de Recorrência pelo Painel
     try {

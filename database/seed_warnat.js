@@ -141,8 +141,11 @@ async function seedWarNatTech() {
       horario_fim: '20:00',
       slots_agendamento: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'],
       politica_visita_gratuita: 'A visita técnica de diagnóstico e avaliação de pontos cegos é 100% gratuita e sem compromisso exclusivamente para NOVAS INSTALAÇÕES de câmeras.',
-      taxa_manutencao: 'Para manutenção ou reparo em câmeras existentes, a taxa de visita técnica é de R$ 140,00, valor integralmente aproveitado e abatido no conserto.'
+      taxa_manutencao: 'Para manutenção ou reparo em câmeras existentes, a taxa de visita técnica é de R$ 140,00, valor integralmente aproveitado e abatido no conserto.',
+      politica_instalacao: 'JAMAIS realizamos instalação no mesmo dia. Primeiro fazemos uma visita técnica no local para avaliação e orçamento; após a aprovação do cliente para o orçamento, marcamos a instalação.'
     };
+
+    const politicasComerciaisWarNat = 'Jamais instalamos no mesmo dia: primeiro fazemos a visita técnica no local para avaliação de pontos cegos e orçamento; somente após a aprovação do cliente para o orçamento marcamos a instalação. A visita técnica é gratuita e sem compromisso exclusivamente para nova instalação; para manutenção/reparo, há taxa de visita técnica de R$ 140,00 integralmente abatida no conserto. Parcelamento em até 6x sem juros ou de 7x a 12x com taxa de 1,5% ao mês.';
 
     await client.query(
       `INSERT INTO tenant_ai_configs (
@@ -157,13 +160,14 @@ async function seedWarNatTech() {
          servicos_oferecidos,
          servicos_recusados,
          regras_agendamento,
+         politicas_comerciais,
          whatsapp_notificacao_humana,
          pausa_automatica_minutos,
          atender_chamadas,
          responder_com_audio,
          voz_ia,
          updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now())
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now())
        ON CONFLICT (tenant_id)
        DO UPDATE SET
          modo_atendimento = COALESCE(tenant_ai_configs.modo_atendimento, EXCLUDED.modo_atendimento),
@@ -176,6 +180,7 @@ async function seedWarNatTech() {
          servicos_oferecidos = EXCLUDED.servicos_oferecidos,
          servicos_recusados = EXCLUDED.servicos_recusados,
          regras_agendamento = EXCLUDED.regras_agendamento,
+         politicas_comerciais = EXCLUDED.politicas_comerciais,
          whatsapp_notificacao_humana = EXCLUDED.whatsapp_notificacao_humana,
          pausa_automatica_minutos = EXCLUDED.pausa_automatica_minutos,
          atender_chamadas = COALESCE(tenant_ai_configs.atender_chamadas, EXCLUDED.atender_chamadas),
@@ -194,6 +199,7 @@ async function seedWarNatTech() {
         JSON.stringify(servicosOferecidos),
         'Não atendemos pintura, alarmes veiculares, decorações, buffet, pedreiro ou conserto de eletrodomésticos. Nosso foco é 100% exclusivo em câmeras de segurança e CFTV.',
         JSON.stringify(regrasAgendamento),
+        politicasComerciaisWarNat,
         '5531983525816',
         45,
         true,

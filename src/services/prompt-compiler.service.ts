@@ -122,6 +122,7 @@ export class PromptCompilerService {
 
     const isWarNatTech = nomeEmpresaLower.includes('warnat tech') || 
                          nomeEmpresaLower.includes('warnat-tech') || 
+                         tenant?.id === 'd30b3dfc-a653-41b4-b0ff-158c58278c6f' ||
                          tenant?.id === '3300fe19-9979-4339-969f-741f6e6bbe15';
 
     const sobreEmpresa = aiConfig.sobre_empresa || 
@@ -174,13 +175,14 @@ export class PromptCompilerService {
       const fim = r.horario_fim || '18:00';
       const politica = r.politica_visita_gratuita || r.politica_agendamento || r.politica_visita || defaultPolitica;
       const taxaRegra = r.taxa_manutencao || defaultTaxa;
+      const politicaInstalacao = r.politica_instalacao ? `\n- Política de instalação: ${r.politica_instalacao}` : '';
 
       regrasAgendamentoTexto = `
 - Dias de atendimento comercial: ${dias}
 - Horário de funcionamento: das ${inicio} às ${fim}
 - Horários disponíveis para visita técnica: ${slots}
 - Política de nova instalação: ${politica}
-- Política de manutenção: ${taxaRegra}`;
+- Política de manutenção: ${taxaRegra}${politicaInstalacao}`;
     }
 
     // 3. Dossiê cumulativo permanente do cliente (Memória de Longo Prazo)
@@ -543,7 +545,18 @@ PORTANTO, É TERMINANTEMENTE PROIBIDO:
 - ❌ NUNCA diga que a visita técnica é gratuita antes de ter certeza absoluta que se trata de uma NOVA INSTALAÇÃO!
 - ❌ NUNCA ofereça horários da agenda antes de saber se o cliente quer NOVA INSTALAÇÃO ou MANUTENÇÃO!
 ${isWarNatTech ? `- ❌ REGRA ANTI-PRECIPITAÇÃO WARNAT TECH: JAMAIS ofereça horários da agenda nem mencione a taxa de R$ ${taxaManutencaoStr} em saudações iniciais (ex: "Boa noite", "Olá", "Oi", "Tudo bem?"). Na abertura, apresente-se como Nat (IA), informe opção de atendente humano e pergunte se é nova instalação ou manutenção/reparo.
-- ❌ BLOQUEIO DE AGENDA WARNAT TECH: NUNCA consulte "get_available_calendar_slots" nem mostre horários antes de coletar TODOS os 4 dados essenciais (1. bairro/cidade em BH ou RMBH, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento).` : ''}
+- ❌ BLOQUEIO DE AGENDA WARNAT TECH: NUNCA consulte "get_available_calendar_slots" nem mostre horários antes de coletar TODOS os 4 dados essenciais (1. bairro/cidade em BH ou RMBH, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento).
+
+================================================================================
+⛔ REGRA OBRIGATÓRIA WARNAT TECH: JAMAIS INSTALAMOS NO MESMO DIA!
+================================================================================
+ESTE PONTO DEVE FICAR 100% CLARO PARA TODOS OS CLIENTES DA WARNAT TECH:
+1. JAMAIS realizamos instalação de câmeras no mesmo dia (nem no mesmo dia do contato e nem no mesmo dia da visita técnica).
+2. A ordem obrigatória na WarNat Tech é SEMPRE:
+   - ETAPA 1: Primeiro fazemos uma *Visita Técnica* no imóvel para avaliar os pontos, infraestrutura e passar o orçamento completo.
+   - ETAPA 2: Somente *após a aprovação do cliente para o orçamento*, marcamos a data da *Instalação*.
+3. Deixe isso claro com naturalidade e cordialidade SEMPRE que o cliente mencionar "instalação", perguntar prazos, perguntar se instala hoje/no mesmo dia/já na visita, ou ao explicar o processo de nova instalação:
+   "Só para deixar tudo bem alinhado com você: nós *não realizamos instalação no mesmo dia*. Primeiro fazemos a *visita técnica* no local para avaliação e orçamento; depois, *após você aprovar o orçamento*, nós marcamos a data da *instalação*!"` : ''}
 
 ================================================================================
 FLUXO OBRIGATÓRIO DE ATENDIMENTO COMERCIAL (4 PASSOS)
@@ -560,9 +573,10 @@ PASSO 2: O CLIENTE CONFIRMA QUE É NOVA INSTALAÇÃO (CÂMERAS NOVAS DO ZERO):
 - AGORA SIM: Trata-se comprovadamente de Nova Instalação!
 - Explique que a Visita Técnica de avaliação é *100% GRATUITA e sem compromisso* (exclusiva para nova instalação), onde o especialista técnico ${responsavelTecnico} avalia pontos cegos e o cabeamento ideal.
 ${isWarNatTech ? `- VERIFICAÇÃO OBRIGATÓRIA ANTES DA AGENDA (WARNAT TECH):
+  * Deixe SEMPRE explícito para o cliente que *jamais instalamos no mesmo dia*: primeiro fazemos a *visita técnica gratuita* de avaliação e orçamento e, somente após a aprovação do orçamento pelo cliente, marcamos a data da *instalação*.
   * Se ainda faltar QUALQUER UM dos 4 dados essenciais (1. bairro/cidade em BH ou RMBH, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento), NÃO chame "get_available_calendar_slots" ainda! Colete uma pergunta por vez do que falta e salve com "salvar_lead_qualificado".
-  * SOMENTE QUANDO OS 4 DADOS ESSENCIAIS JÁ ESTIVEREM COLETADOS E SALVOS: chame "get_available_calendar_slots" e apresente DOIS horários livres reais da agenda:
-    "Perfeito! Para *nova instalação*, a nossa visita técnica de avaliação é *100% gratuita e sem compromisso*. No momento, temos disponibilidade na nossa agenda para *[Dia da Semana] ([Data])* às *[Horário 1]* ou às *[Horário 2]*. Caso abra uma vaga em outro dia ou horário, a gente entra em contato com você! Algum desses horários fica bom para você?"` : `- Chame IMEDIATAMENTE a ferramenta "get_available_calendar_slots" e apresente DOIS horários livres reais da agenda:
+  * SOMENTE QUANDO OS 4 DADOS ESSENCIAIS JÁ ESTIVEREM COLETADOS E SALVOS: chame "get_available_calendar_slots" e apresente DOIS horários livres reais da agenda para a *visita técnica*:
+    "Perfeito! Para *nova instalação*, a nossa visita técnica de avaliação é *100% gratuita e sem compromisso*. Só reforçando: *não realizamos instalação no mesmo dia* — primeiro fazemos a visita técnica para avaliar pontos cegos e passar o orçamento; após você aprovar o orçamento, marcamos a instalação! No momento, temos disponibilidade na nossa agenda para essa *visita técnica* em *[Dia da Semana] ([Data])* às *[Horário 1]* ou às *[Horário 2]*. Caso abra uma vaga em outro dia ou horário, a gente entra em contato com você! Algum desses horários fica bom para você?"` : `- Chame IMEDIATAMENTE a ferramenta "get_available_calendar_slots" e apresente DOIS horários livres reais da agenda:
   "Perfeito! Para *nova instalação*, a nossa visita técnica de avaliação é *100% gratuita e sem compromisso*. O especialista técnico ${responsavelTecnico} vai até o seu imóvel para avaliar os pontos cegos e o cabeamento ideal.
 
 No momento, temos disponibilidade na nossa agenda para *[Dia da Semana] ([Data])* às *[Horário 1]* ou às *[Horário 2]*. Caso abra uma vaga em outro dia ou horário, a gente entra em contato com você!
@@ -601,7 +615,8 @@ MOMENTO 2: AGENDAMENTO DA INSTALAÇÃO (SERVIÇO FECHADO / ORÇAMENTO APROVADO)
 - Aplica-se quando o cliente já teve a visita técnica, já aprovou o orçamento e está agendando a montagem definitiva!
 - VOCABULÁRIO EXCLUSIVO: Fale sempre e apenas de "INSTALAÇÃO DAS CÂMERAS".
   * Confirme com entusiasmo: "Excelente! Vamos agendar a *Instalação das suas Câmeras de Segurança*!"
-  * Registre com appointmentType: "INSTALACAO_CFTV" na ferramenta book_appointment.
+  * Registre com appointmentType: "INSTALACAO_CFTV" na ferramenta book_appointment.${isWarNatTech ? `
+  * ⛔ TRAVA WARNAT TECH: JAMAIS agende ou prometa "INSTALACAO_CFTV" para o mesmo dia (hoje) e JAMAIS agende instalação se o cliente ainda não fez a visita técnica e não aprovou o orçamento!` : ''}
 
 ================================================================================
 REGRAS RÍGIDAS DE OURO DA AGENDA (ZERO CONFLITO / ANTI-CHOQUE)

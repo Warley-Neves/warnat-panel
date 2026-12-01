@@ -587,6 +587,118 @@ async function runTests() {
         );
         assert.strictEqual(parseFloat(tmaPost.rows[0].tma), 6.0);
       }
+    },
+    {
+      name: '27. Política exclusiva WarNat Tech: jamais instala no mesmo dia (exige visita técnica + aprovação de orçamento)',
+      fn: async () => {
+        const resCfg = await query(
+          `SELECT t.*, c.* FROM tenants t JOIN tenant_ai_configs c ON c.tenant_id = t.id WHERE t.id = $1`,
+          [WARNAT_TENANT_ID]
+        );
+        const warnatCfg = resCfg.rows[0];
+        const warnatPrompt = promptCompiler.compileSystemPrompt(
+          { id: WARNAT_TENANT_ID, nome_empresa: 'WarNat Tech' },
+          warnatCfg,
+          { dados_lead: {} },
+          null,
+          []
+        );
+        assert(warnatPrompt.includes('JAMAIS INSTALAMOS NO MESMO DIA'), 'Prompt da WarNat Tech deve explicitar proibição de instalação no mesmo dia');
+        assert(warnatPrompt.includes('aprovação do cliente para o orçamento') || warnatPrompt.includes('aprovar o orçamento'), 'Prompt da WarNat Tech deve explicitar instalação somente após aprovação do orçamento');
+
+        // Outro tenant genérico CFTV não deve receber regra exclusiva da WarNat Tech
+        const otherTid = await createTempTenant('Segurança Eletrônica Outro Tenant');
+        tempTenants.push(otherTid);
+        const otherCfgRes = await query(`SELECT * FROM tenant_ai_configs WHERE tenant_id = $1`, [otherTid]);
+        const otherPrompt = promptCompiler.compileSystemPrompt(
+          { id: otherTid, nome_empresa: 'Segurança Eletrônica Outro Tenant' },
+          otherCfgRes.rows[0],
+          { dados_lead: {} },
+          null,
+          []
+        );
+        assert(!otherPrompt.includes('REGRA OBRIGATÓRIA WARNAT TECH'), 'Outro tenant não pode receber bloco exclusivo da WarNat Tech');
+
+        // Criar sessão temporária na WarNat Tech para testar travas de agendamento
+        const sess = await createTempSession(WARNAT_TENANT_ID, '270001');
+        warnatTempSessions.push(sess.id);
+
+        const todayBr = promptCompiler.getDayOfWeekInfo(new Date()).isoDate;
+        const nextMon = getNextWeekdayIso(1);
+        const nextTue = getNextWeekdayIso(2);
+
+        // 1) Bloqueia instalação direta no mesmo dia (hoje)
+        const sameDayInstall = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: todayBr, time: '14:00', clientName: 'Teste 27', appointmentType: 'INSTALACAO_CFTV' }
+        });
+        assert.strictEqual(sameDayInstall.success, false);
+        assert.strictEqual(sameDayInstall.error, 'instalacao_mesmo_dia_proibida');
+
+        // 2) Bloqueia instalação futura sem visita técnica prévia
+        const installNoVisit = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextMon, time: '10:00', clientName: 'Teste 27', appointmentType: 'INSTALACAO_CFTV' }
+        });
+        assert.strictEqual(installNoVisit.success, false);
+        assert.strictEqual(installNoVisit.error, 'visita_tecnica_previa_obrigatoria');
+
+        // 3) Agenda Visita Técnica primeiro -> permitido
+        const visitBook = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextMon, time: '10:00', clientName: 'Teste 27', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(visitBook.success, true);
+
+        // 4) Bloqueia instalação no mesmo dia da visita técnica
+        const sameDayAsVisit = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextMon, time: '14:00', clientName: 'Teste 27', appointmentType: 'INSTALACAO_CFTV', notes: 'Orçamento aprovado' }
+        });
+        assert.strictEqual(sameDayAsVisit.success, false);
+        assert.strictEqual(sameDayAsVisit.error, 'instalacao_mesmo_dia_proibida');
+
+        // 5) Bloqueia instalação em outro dia se orçamento ainda não foi aprovado
+        const installNoBudget = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextTue, time: '10:00', clientName: 'Teste 27', appointmentType: 'INSTALACAO_CFTV' }
+        });
+        assert.strictEqual(installNoBudget.success, false);
+        assert.strictEqual(installNoBudget.error, 'aprovacao_orcamento_obrigatoria');
+
+        // 6) Após aprovação do orçamento, permite marcar instalação em outra data
+        await aiEngine.executeAvancarEtapaFunilTool({ tenantId: WARNAT_TENANT_ID, sessionId: sess.id, args: { etapa_funil: 'ganho' } });
+        const installApproved = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextTue, time: '10:00', clientName: 'Teste 27', appointmentType: 'INSTALACAO_CFTV' }
+        });
+        assert.strictEqual(installApproved.success, true);
+
+        // Limpa agendamentos criados nesta sessão temporária na WarNat Tech
+        await query(`DELETE FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [WARNAT_TENANT_ID, sess.remote_jid]);
+
+        // 7) Outro tenant CFTV continua livre sem sofrer trava exclusiva da WarNat Tech
+        const otherSess = await createTempSession(otherTid, '270002');
+        const otherBook = await aiEngine.executeBookAppointmentTool({
+          tenantId: otherTid,
+          sessionId: otherSess.id,
+          remoteJid: otherSess.remote_jid,
+          args: { date: nextTue, time: '10:00', clientName: 'Outro Cliente', appointmentType: 'INSTALACAO_CFTV' }
+        });
+        assert.strictEqual(otherBook.success, true);
+      }
     }
   ];
 
