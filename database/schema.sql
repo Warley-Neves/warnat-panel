@@ -583,4 +583,26 @@ BEGIN
     ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS lead_score INT DEFAULT 0;
     ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS motivo_perda TEXT;
     ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS proposta_ativa_id UUID REFERENCES crm_proposals(id) ON DELETE SET NULL;
+
+    -- --------------------------------------------------------------------------
+    -- 18. FORNECEDORES POR TENANT (ISENTOS DE AUTOMAÇÃO IA)
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS tenant_suppliers (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        nome VARCHAR(150) NOT NULL,
+        telefone VARCHAR(30) NOT NULL,
+        telefone_normalizado VARCHAR(30) NOT NULL,
+        empresa VARCHAR(150),
+        categoria VARCHAR(100),
+        observacoes TEXT,
+        ativo BOOLEAN NOT NULL DEFAULT true,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_suppliers_tenant_phone ON tenant_suppliers(tenant_id, telefone_normalizado);
+    CREATE INDEX IF NOT EXISTS idx_tenant_suppliers_tenant_id ON tenant_suppliers(tenant_id);
+
+    -- Marco de reinício das métricas em tempo real (TMA Médio / TME Fila)
+    ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS analytics_reset_at TIMESTAMPTZ DEFAULT NOW();
 END $$;

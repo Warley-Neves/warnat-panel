@@ -2338,8 +2338,14 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
         [sessionId, tenantId, finalAssistantText.trim(), sentMediaType, sendRes.messageId]
       );
 
-      // 7. Atualiza interação na sessão
-      await query(`UPDATE chat_sessions SET last_interaction = now() WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+      // 7. Atualiza interação na sessão (limpa queued_at quando IA responde diretamente, evitando falso atraso no TME)
+      await query(
+        `UPDATE chat_sessions
+         SET last_interaction = now(),
+             queued_at = (CASE WHEN status_atendimento = 'ia_ativa' THEN NULL ELSE COALESCE(queued_at, now()) END)
+         WHERE id = $1 AND tenant_id = $2`,
+        [sessionId, tenantId]
+      );
 
       console.log(`[AIEngine] Resposta enviada (${sentMediaType}) e persistida com sucesso (messageId: ${sendRes.messageId}).`);
     }

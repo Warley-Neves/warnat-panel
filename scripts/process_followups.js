@@ -6,6 +6,7 @@
 const { query } = require('../database/db');
 const evolutionService = require('../services/evolution.service');
 const messageCache = require('../services/message-cache.service');
+const supplierService = require('../services/supplier.service');
 
 /**
  * Processa follow-ups com status 'pendente' e data_prevista <= NOW().
@@ -49,6 +50,17 @@ async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = f
     if (!row.instance_name || !row.remote_jid) {
       summary.skipped++;
       summary.items.push({ id: row.id, status: 'skipped', reason: 'Instância ou remote_jid ausente' });
+      continue;
+    }
+
+    const activeSupplier = await supplierService.findActiveSupplier(row.tenant_id, row.remote_jid);
+    if (activeSupplier) {
+      await query(
+        `UPDATE crm_followups SET status = 'cancelado_fornecedor' WHERE id = $1 AND tenant_id = $2`,
+        [row.id, row.tenant_id]
+      ).catch(() => {});
+      summary.skipped++;
+      summary.items.push({ id: row.id, status: 'skipped', reason: 'Contato é fornecedor' });
       continue;
     }
 

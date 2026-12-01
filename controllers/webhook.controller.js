@@ -9,6 +9,7 @@ const messageCache = require('../services/message-cache.service');
 const audioTranscriptionService = require('../services/audio-transcription.service');
 const ttsService = require('../services/tts.service');
 const entitlementsService = require('../services/entitlements.service');
+const supplierService = require('../services/supplier.service');
 
 class WebhookController {
   constructor() {
@@ -377,7 +378,12 @@ class WebhookController {
            pending_after_hours_followup = false,
            after_hours_last_user_msg = NULL,
            last_interaction = now(),
-           first_human_reply_at = COALESCE(chat_sessions.first_human_reply_at, now())
+           first_human_reply_at = (CASE
+             WHEN chat_sessions.first_human_reply_at IS NULL
+               OR (chat_sessions.queued_at IS NOT NULL AND chat_sessions.first_human_reply_at < chat_sessions.queued_at)
+             THEN now()
+             ELSE chat_sessions.first_human_reply_at
+           END)
          RETURNING id`,
         [tenantId, effectiveJid, pushName, pausedUntil]
       );
@@ -552,14 +558,33 @@ class WebhookController {
       [session.id, tenantId, text.trim(), detectedMediaType, messageId]
     );
 
-    // Atualiza queued_at para cálculo preciso de TME e incrementa mensagens não lidas
+    // Atualiza queued_at para cálculo preciso de TME (inicia nova contagem se ticket estava fechado ou antes do último reset) e incrementa não lidas
+    const resetRes = await query(
+      `SELECT analytics_reset_at FROM tenant_ai_configs WHERE tenant_id = $1`,
+      [tenantId]
+    ).catch(() => ({ rows: [] }));
+    const resetAt = resetRes.rows[0]?.analytics_reset_at || null;
+
     await query(
       `UPDATE chat_sessions 
-       SET queued_at = COALESCE(queued_at, now()), 
+       SET queued_at = (CASE
+             WHEN queued_at IS NULL
+               OR closed_at IS NOT NULL
+               OR ($3::timestamptz IS NOT NULL AND queued_at < $3::timestamptz)
+             THEN now()
+             ELSE queued_at
+           END),
+           first_human_reply_at = (CASE
+             WHEN closed_at IS NOT NULL
+               OR ($3::timestamptz IS NOT NULL AND (queued_at IS NULL OR queued_at < $3::timestamptz))
+             THEN NULL
+             ELSE first_human_reply_at
+           END),
+           closed_at = NULL,
            last_interaction = now(),
            unread_count = COALESCE(unread_count, 0) + 1
        WHERE id = $1 AND tenant_id = $2`,
-      [session.id, tenantId]
+      [session.id, tenantId, resetAt]
     );
 
     // Cancela automaticamente follow-ups pendentes quando o cliente responde
@@ -571,6 +596,33 @@ class WebhookController {
     ).catch((err) => {
       console.warn('[Webhook] Aviso ao cancelar follow-up pendente:', err.message);
     });
+
+    // ============================================================================
+    // 3B. BLOQUEIO DE AUTOMAÇÃO PARA FORNECEDORES CADASTRADOS DO TENANT
+    // ============================================================================
+    const activeSupplier = await supplierService.findActiveSupplier(tenantId, effectiveJid, remoteJidAlt);
+    if (activeSupplier) {
+      const farFuture = new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000);
+      await query(
+        `UPDATE chat_sessions
+         SET status_atendimento = 'manual',
+             etapa_funil = 'manual',
+             paused_until = $1,
+             pending_after_hours_followup = false,
+             after_hours_last_user_msg = NULL,
+             queued_at = NULL
+         WHERE id = $2 AND tenant_id = $3`,
+        [farFuture, session.id, tenantId]
+      ).catch(() => {});
+
+      console.log(`[Webhook] Fornecedor "${activeSupplier.nome}" (${effectiveJid}) detectado no tenant ${tenantId}. Automação silenciada permanentemente.`);
+      return {
+        handled: true,
+        action: 'supplier_automation_bypassed',
+        supplierId: activeSupplier.id,
+        supplierName: activeSupplier.nome
+      };
+    }
 
     // ============================================================================
     // 4. VERIFICAÇÃO DE ATENDIMENTO MANUAL GLOBAL (TENANT) OU POR CONTATO INDIVIDUAL

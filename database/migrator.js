@@ -37,6 +37,7 @@ async function runMigration() {
     console.log('   - chat_messages (Histórico de Mensagens)');
     console.log('   - knowledge_documents & knowledge_chunks (Base de Conhecimento RAG)');
     console.log('   - crm_proposals & crm_followups (Propostas Comerciais e Follow-ups)');
+    console.log('   - tenant_suppliers (Fornecedores Sem Automação IA)');
     console.log('✅ Índices de isolamento multi-tenant criados com sucesso.');
 
     const expectedTables = [
@@ -51,7 +52,8 @@ async function runMigration() {
       'knowledge_documents',
       'knowledge_chunks',
       'crm_proposals',
-      'crm_followups'
+      'crm_followups',
+      'tenant_suppliers'
     ];
 
     // Verificação de tabelas criadas no banco

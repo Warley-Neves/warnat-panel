@@ -677,6 +677,10 @@
           </div>
 
           <div class="flex items-center space-x-2 sm:space-x-3">
+            <button onclick="openSuppliersSection()" class="bg-dark-800 hover:bg-dark-750 text-slate-300 font-medium px-3 py-2 rounded-xl text-xs border border-slate-700 flex items-center space-x-1.5 transition" title="Cadastrar Fornecedores (Sem Automação IA)">
+              <i data-lucide="truck" class="w-3.5 h-3.5 text-rose-400"></i>
+              <span class="hidden sm:inline">Fornecedores</span>
+            </button>
             <button onclick="openCannedResponsesModal()" class="bg-dark-800 hover:bg-dark-750 text-slate-300 font-medium px-3 py-2 rounded-xl text-xs border border-slate-700 flex items-center space-x-1.5 transition" title="Respostas Rápidas com atalhos (/atalho)">
               <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
               <span class="hidden sm:inline">Mensagens Rápidas</span>
@@ -734,19 +738,25 @@
             </span>
             <div id="atendKpiCalls" class="text-lg font-bold text-purple-400 mt-1">0</div>
           </div>
-          <div class="bg-dark-900/60 border border-blue-500/20 p-3.5 rounded-xl" title="Tempo Médio de Atendimento">
-            <span class="text-xs text-blue-400 font-medium flex items-center space-x-1">
-              <i data-lucide="timer" class="w-3.5 h-3.5"></i>
-              <span>TMA Médio</span>
-            </span>
-            <div id="atendKpiTma" class="text-lg font-bold text-blue-400 mt-1">-- min</div>
+          <div class="bg-dark-900/60 border border-blue-500/20 p-3.5 rounded-xl" title="Tempo Médio de Atendimento (Real desde o último reset)">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-blue-400 font-medium flex items-center space-x-1">
+                <i data-lucide="timer" class="w-3.5 h-3.5"></i>
+                <span>TMA Médio</span>
+              </span>
+              <button type="button" onclick="resetHelpdeskMetrics()" title="Zerar contadores de TMA e TME a partir de agora" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">Zerar</button>
+            </div>
+            <div id="atendKpiTma" class="text-lg font-bold text-blue-400 mt-1">0 min</div>
           </div>
-          <div class="bg-dark-900/60 border border-cyan-500/20 p-3.5 rounded-xl" title="Tempo Médio de Espera na fila">
-            <span class="text-xs text-cyan-400 font-medium flex items-center space-x-1">
-              <i data-lucide="hourglass" class="w-3.5 h-3.5"></i>
-              <span>TME Fila</span>
-            </span>
-            <div id="atendKpiTme" class="text-lg font-bold text-cyan-400 mt-1">-- min</div>
+          <div class="bg-dark-900/60 border border-cyan-500/20 p-3.5 rounded-xl" title="Tempo Médio de Espera na fila (Real desde o último reset)">
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-cyan-400 font-medium flex items-center space-x-1">
+                <i data-lucide="hourglass" class="w-3.5 h-3.5"></i>
+                <span>TME Fila</span>
+              </span>
+              <button type="button" onclick="resetHelpdeskMetrics()" title="Zerar contadores de TMA e TME a partir de agora" class="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">Zerar</button>
+            </div>
+            <div id="atendKpiTme" class="text-lg font-bold text-cyan-400 mt-1">0 min</div>
           </div>
         </div>
 
@@ -1676,6 +1686,48 @@
 
           <div id="knowledgeDocsList" class="space-y-2.5 pt-2">
             <div class="text-center text-slate-500 text-xs py-4">Carregando documentos da base de conhecimento...</div>
+          </div>
+        </div>
+
+        <!-- BLOCO: FORNECEDORES (ISENTOS DE AUTOMAÇÃO IA) -->
+        <div id="suppliersSection" class="mt-8 p-6 bg-dark-800/60 rounded-2xl border border-slate-700/80 space-y-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700/60 pb-4">
+            <div>
+              <div class="flex items-center space-x-2 text-white font-bold text-base">
+                <i data-lucide="truck" class="w-5 h-5 text-rose-400"></i>
+                <span>Fornecedores Cadastrados (Sem Automação IA)</span>
+              </div>
+              <p class="text-xs text-slate-400 mt-1">Contatos cadastrados aqui nunca serão respondidos pelo robô de IA nem receberão avisos automáticos de expediente ou follow-up.</p>
+            </div>
+            <button type="button" onclick="loadSuppliers()" class="px-3 py-2 rounded-xl bg-dark-850 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-medium flex items-center space-x-1.5 self-start sm:self-auto transition">
+              <i data-lucide="rotate-cw" class="w-3.5 h-3.5"></i>
+              <span>Atualizar Lista</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">Nome do Fornecedor *</label>
+              <input type="text" id="supNome" placeholder="Ex: Distribuidora Hikvision BH" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">WhatsApp (DDD + Número) *</label>
+              <input type="text" id="supTelefone" placeholder="Ex: 31999998888" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-2">Empresa / Categoria</label>
+              <input type="text" id="supEmpresa" placeholder="Ex: Equipamentos CFTV" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+            </div>
+            <div>
+              <button type="button" onclick="saveSupplier()" id="btnSaveSupplier" class="w-full bg-rose-600 hover:bg-rose-500 text-white font-semibold px-4 py-2.5 rounded-xl text-sm flex items-center justify-center space-x-2 shadow-lg shadow-rose-600/20 transition">
+                <i data-lucide="user-x" class="w-4 h-4"></i>
+                <span>Cadastrar Fornecedor</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="suppliersList" class="space-y-2.5 pt-2">
+            <div class="text-center text-slate-500 text-xs py-4">Carregando fornecedores...</div>
           </div>
         </div>
       </div>
@@ -5018,6 +5070,15 @@
           loadAtendimentos().catch(() => {});
         }
 
+        if (!window._unreadPollingStarted) {
+          window._unreadPollingStarted = true;
+          setInterval(() => {
+            if (getToken()) {
+              loadLeads().catch(() => {});
+            }
+          }, 20000);
+        }
+
         if (currentUserProfile?.role !== 'atendente') {
           await checkWhatsAppStatus();
           await loadAiConfig();
@@ -5803,14 +5864,29 @@
     let deskRecordingSeconds = 0;
 
     function updateUnreadBadges() {
-      const unreadDesk = (rawAtendimentosList || []).filter(l => l.has_unread).length;
-      const unreadCrm = (allLeadsCache || []).filter(l => l.has_unread).length;
-      const unreadCount = Math.max(unreadDesk, unreadCrm);
+      const sourceList = (rawAtendimentosList && rawAtendimentosList.length >= (allLeadsCache || []).length)
+        ? rawAtendimentosList
+        : (allLeadsCache || []);
+
+      const totalUnreadMessages = sourceList.reduce((acc, l) => {
+        if (!l.has_unread) return acc;
+        return acc + Math.max(parseInt(l.unread_count, 10) || 0, 1);
+      }, 0);
+
+      const navBadge = document.getElementById('navAtendimentosBadge');
+      if (navBadge) {
+        navBadge.textContent = totalUnreadMessages;
+        if (totalUnreadMessages > 0) {
+          navBadge.className = 'ml-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-bold border border-emerald-500/40 animate-pulse';
+        } else {
+          navBadge.className = 'ml-1 text-[10px] px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-bold border border-slate-700';
+        }
+      }
 
       const deskFilterBadge = document.getElementById('atendUnreadBadgeCount');
       if (deskFilterBadge) {
-        if (unreadCount > 0) {
-          deskFilterBadge.textContent = unreadCount;
+        if (totalUnreadMessages > 0) {
+          deskFilterBadge.textContent = totalUnreadMessages;
           deskFilterBadge.classList.remove('hidden');
         } else {
           deskFilterBadge.classList.add('hidden');
@@ -5819,7 +5895,7 @@
 
       const deskKpi = document.getElementById('atendKpiUnread');
       if (deskKpi) {
-        deskKpi.textContent = unreadCount;
+        deskKpi.textContent = totalUnreadMessages;
       }
     }
 
@@ -5880,7 +5956,7 @@
         if (kpiAi) kpiAi.textContent = stats.ia_ativa || 0;
         if (kpiManual) kpiManual.textContent = stats.manual || 0;
         if (kpiCalls) kpiCalls.textContent = stats.chamadas || rawAtendimentosList.filter(l => (parseInt(l.total_chamadas, 10) || 0) > 0).length;
-        if (kpiUnread) kpiUnread.textContent = stats.nao_lidos || rawAtendimentosList.filter(l => l.has_unread).length;
+        if (kpiUnread) kpiUnread.textContent = stats.nao_lidos_mensagens ?? stats.nao_lidos ?? rawAtendimentosList.filter(l => l.has_unread).length;
         if (queueBadge) queueBadge.textContent = `${rawAtendimentosList.length} contatos`;
 
         // Atualiza badge do filtro Não Lidas
@@ -8171,6 +8247,7 @@
         }
       } catch (e) {}
       loadKnowledgeDocuments();
+      loadSuppliers();
     }
 
     // =========================================================================
@@ -8292,6 +8369,122 @@
         if (res.ok) await loadKnowledgeDocuments();
       } catch (e) {
         alert('Erro ao excluir documento.');
+      }
+    }
+
+    // =========================================================================
+    // FORNECEDORES POR TENANT (ISENTOS DE AUTOMAÇÃO IA)
+    // =========================================================================
+    function openSuppliersSection() {
+      switchTab('ai');
+      setTimeout(() => {
+        const el = document.getElementById('suppliersSection');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    }
+
+    async function loadSuppliers() {
+      const container = document.getElementById('suppliersList');
+      if (!container) return;
+      try {
+        const res = await apiFetch('/api/v2/tenant/suppliers');
+        if (!res.ok) {
+          container.innerHTML = '<div class="text-center text-rose-400 text-xs py-4">Não foi possível carregar fornecedores.</div>';
+          return;
+        }
+        const suppliers = res.data?.suppliers || [];
+        if (suppliers.length === 0) {
+          container.innerHTML = '<div class="text-center text-slate-500 text-xs py-4">Nenhum fornecedor cadastrado. Adicione acima os contatos que não devem ser respondidos pela IA.</div>';
+          return;
+        }
+        container.innerHTML = suppliers.map(s => {
+          const isActive = s.ativo !== false;
+          return `
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-dark-850 border border-slate-700/80">
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2">
+                  <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${isActive ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30' : 'bg-slate-700 text-slate-400'}">${isActive ? 'IA Bloqueada' : 'Inativo'}</span>
+                  <h5 class="text-sm font-semibold text-white truncate">${escapeHtml(s.nome)}</h5>
+                  ${s.empresa ? `<span class="text-xs text-slate-400 truncate">(${escapeHtml(s.empresa)})</span>` : ''}
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1 font-mono">WhatsApp: ${escapeHtml(s.telefone)}</p>
+              </div>
+              <div class="flex items-center space-x-2 shrink-0">
+                <button type="button" onclick="toggleSupplierStatus('${escapeJsArg(s.id)}', ${!isActive})" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border transition ${isActive ? 'border-amber-500/30 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20' : 'border-emerald-500/30 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20'}">
+                  ${isActive ? 'Desativar Bloqueio' : 'Reativar Bloqueio'}
+                </button>
+                <button type="button" onclick="deleteSupplier('${escapeJsArg(s.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-rose-500/30 text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 transition">
+                  Excluir
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (e) {
+        container.innerHTML = '<div class="text-center text-rose-400 text-xs py-4">Erro ao carregar fornecedores.</div>';
+      }
+    }
+
+    async function saveSupplier() {
+      const nomeEl = document.getElementById('supNome');
+      const telEl = document.getElementById('supTelefone');
+      const empEl = document.getElementById('supEmpresa');
+      const btn = document.getElementById('btnSaveSupplier');
+
+      const nome = nomeEl?.value?.trim();
+      const telefone = telEl?.value?.trim();
+      const empresa = empEl?.value?.trim();
+
+      if (!nome || !telefone) {
+        alert('Informe o nome e o WhatsApp do fornecedor.');
+        return;
+      }
+
+      const original = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span>Salvando...</span>';
+      try {
+        const res = await apiFetch('/api/v2/tenant/suppliers', {
+          method: 'POST',
+          body: JSON.stringify({ nome, telefone, empresa })
+        });
+        if (res.ok && res.data?.success) {
+          if (nomeEl) nomeEl.value = '';
+          if (telEl) telEl.value = '';
+          if (empEl) empEl.value = '';
+          await loadSuppliers();
+          await loadLeads();
+          alert(res.data.message || 'Fornecedor cadastrado com sucesso!');
+        } else {
+          alert(res.data?.error || 'Erro ao cadastrar fornecedor.');
+        }
+      } catch (e) {
+        alert('Erro ao cadastrar fornecedor.');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = original;
+      }
+    }
+
+    async function toggleSupplierStatus(supId, ativo) {
+      try {
+        const res = await apiFetch(`/api/v2/tenant/suppliers/${supId}`, {
+          method: 'PUT',
+          body: JSON.stringify({ ativo })
+        });
+        if (res.ok) await loadSuppliers();
+      } catch (e) {
+        alert('Erro ao atualizar fornecedor.');
+      }
+    }
+
+    async function deleteSupplier(supId) {
+      if (!confirm('Deseja remover este fornecedor da lista?')) return;
+      try {
+        const res = await apiFetch(`/api/v2/tenant/suppliers/${supId}`, { method: 'DELETE' });
+        if (res.ok) await loadSuppliers();
+      } catch (e) {
+        alert('Erro ao excluir fornecedor.');
       }
     }
 
@@ -8442,11 +8635,25 @@
           const a = res.data.analytics;
           const tmaEl = document.getElementById('atendKpiTma');
           const tmeEl = document.getElementById('atendKpiTme');
-          if (tmaEl) tmaEl.textContent = (a.tma_minutos !== null ? a.tma_minutos : 0) + ' min';
-          if (tmeEl) tmeEl.textContent = (a.tme_minutos !== null ? a.tme_minutos : 0) + ' min';
+          if (tmaEl) tmaEl.textContent = (a.tma_minutos !== null && a.tma_minutos !== undefined ? a.tma_minutos : 0) + ' min';
+          if (tmeEl) tmeEl.textContent = (a.tme_minutos !== null && a.tme_minutos !== undefined ? a.tme_minutos : 0) + ' min';
         }
       } catch (e) {
         console.warn('Erro ao carregar analytics helpdesk:', e);
+      }
+    }
+
+    async function resetHelpdeskMetrics() {
+      if (!confirm('Zerar os contadores de TMA e TME para começar a contar em tempo real a partir de agora?')) return;
+      try {
+        const res = await apiFetch('/api/v2/tenant/analytics/helpdesk/reset', { method: 'POST' });
+        if (res.ok) {
+          await loadHelpdeskAnalytics();
+        } else {
+          alert(res.data?.error || 'Falha ao zerar contadores.');
+        }
+      } catch (e) {
+        alert('Erro ao zerar contadores de tempo.');
       }
     }
 

@@ -13,6 +13,7 @@ const messageCache = require('../services/message-cache.service');
 const evolutionService = require('../services/evolution.service');
 const calendarService = require('../calendar/google-calendar');
 const { processPendingFollowups } = require('./process_followups');
+const supplierService = require('../services/supplier.service');
 
 const WARNAT_TENANT_ID = 'd30b3dfc-a653-41b4-b0ff-158c58278c6f';
 
@@ -519,6 +520,72 @@ async function runTests() {
         assert.strictEqual(sum.found, 1);
         assert.strictEqual(sum.failed, 1);
         assert.strictEqual(sum.sent, 0);
+      }
+    },
+    {
+      name: '25. Cadastro de fornecedor bloqueia automação IA (incluindo match 8/9 dígitos BR)',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 25');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '99887766');
+
+        await query(
+          `INSERT INTO tenant_suppliers (tenant_id, nome, telefone, telefone_normalizado, empresa, ativo)
+           VALUES ($1, 'Distribuidora Teste', '(31) 99988-7766', '5531999887766', 'CFTV Atacado', true)`,
+          [tid]
+        );
+
+        const found9 = await supplierService.findActiveSupplier(tid, '5531999887766@s.whatsapp.net');
+        const found8 = await supplierService.findActiveSupplier(tid, '553199887766@s.whatsapp.net');
+        assert(found9 && found9.nome === 'Distribuidora Teste');
+        assert(found8 && found8.nome === 'Distribuidora Teste');
+
+        await supplierService.muteMatchingSessions(tid, '5531999887766');
+        const sCheck = await query(`SELECT status_atendimento, etapa_funil FROM chat_sessions WHERE id = $1`, [sess.id]);
+        assert.strictEqual(sCheck.rows[0].status_atendimento, 'manual');
+        assert.strictEqual(sCheck.rows[0].etapa_funil, 'manual');
+      }
+    },
+    {
+      name: '26. Reset de analytics zera TMA/TME e mede tempo real apenas após analytics_reset_at',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 26');
+        tempTenants.push(tid);
+
+        // Sessão antiga fechada há 5 dias (antes do reset) não pode inflar
+        await query(
+          `INSERT INTO chat_sessions (tenant_id, remote_jid, created_at, queued_at, first_human_reply_at, closed_at, etapa_funil)
+           VALUES ($1, '5531900001111@s.whatsapp.net', NOW() - INTERVAL '5 days', NOW() - INTERVAL '5 days', NOW() - INTERVAL '4 days', NOW() - INTERVAL '3 days', 'concluido')`,
+          [tid]
+        );
+
+        // Marco de reset agora
+        await query(`UPDATE tenant_ai_configs SET analytics_reset_at = NOW() WHERE tenant_id = $1`, [tid]);
+        const resetRes = await query(`SELECT analytics_reset_at FROM tenant_ai_configs WHERE tenant_id = $1`, [tid]);
+        const resetAt = resetRes.rows[0].analytics_reset_at;
+
+        const tmaZero = await query(
+          `SELECT ROUND(AVG(EXTRACT(EPOCH FROM (closed_at - GREATEST(COALESCE(first_human_reply_at, queued_at, closed_at), $2::timestamptz))) / 60)::numeric, 1) as tma
+           FROM chat_sessions
+           WHERE tenant_id = $1 AND closed_at IS NOT NULL AND closed_at >= $2::timestamptz AND COALESCE(first_human_reply_at, queued_at, created_at) >= $2::timestamptz`,
+          [tid, resetAt]
+        );
+        assert.strictEqual(tmaZero.rows[0].tma, null, 'Antes de novos chamados pós-reset, média deve ser nula (-> 0 min)');
+
+        // Novo chamado pós-reset: espera 2 min e atendimento de 6 min
+        await query(
+          `INSERT INTO chat_sessions (tenant_id, remote_jid, created_at, queued_at, first_human_reply_at, closed_at, etapa_funil)
+           VALUES ($1, '5531900002222@s.whatsapp.net', NOW() + INTERVAL '1 second', NOW() + INTERVAL '1 second', NOW() + INTERVAL '2 minutes 1 second', NOW() + INTERVAL '8 minutes 1 second', 'concluido')`,
+          [tid]
+        );
+
+        const tmaPost = await query(
+          `SELECT ROUND(AVG(EXTRACT(EPOCH FROM (closed_at - GREATEST(COALESCE(first_human_reply_at, queued_at, closed_at), $2::timestamptz))) / 60)::numeric, 1) as tma
+           FROM chat_sessions
+           WHERE tenant_id = $1 AND closed_at IS NOT NULL AND closed_at >= $2::timestamptz AND COALESCE(first_human_reply_at, queued_at, created_at) >= $2::timestamptz`,
+          [tid, resetAt]
+        );
+        assert.strictEqual(parseFloat(tmaPost.rows[0].tma), 6.0);
       }
     }
   ];

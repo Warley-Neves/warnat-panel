@@ -14,6 +14,8 @@ const rateLimiterService = require('../../services/rate-limiter.service');
 const passwordRecoveryService = require('../../services/password-recovery.service');
 const historySyncService = require('../../services/history-sync.service');
 const knowledgeBaseService = require('../../services/knowledge-base.service');
+const supplierService = require('../../services/supplier.service');
+const { normalizePhoneDigits } = supplierService;
 const url = require('url');
 
 async function handleV2Routes(req, res, pathname, method, body) {
@@ -1014,6 +1016,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
       const stats = {
         total: leads.length,
         nao_lidos: leads.filter(l => l.has_unread).length,
+        nao_lidos_mensagens: leads.reduce((sum, l) => sum + (l.unread_count || 0), 0),
         ia_ativa: leads.filter(l => !l.is_manual).length,
         manual: leads.filter(l => l.is_manual).length,
         chamadas: leads.filter(l => (parseInt(l.total_chamadas, 10) || 0) > 0).length,
@@ -1419,7 +1422,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
         `UPDATE chat_sessions 
          SET status_atendimento = 'manual', paused_until = $1, etapa_funil = 'manual', atendente_id = $2,
              pending_after_hours_followup = false, after_hours_last_user_msg = NULL,
-             locked_by = $2, locked_at = now(), first_human_reply_at = COALESCE(first_human_reply_at, now()), last_interaction = now()
+             locked_by = $2, locked_at = now(), first_human_reply_at = (CASE WHEN first_human_reply_at IS NULL OR (queued_at IS NOT NULL AND first_human_reply_at < queued_at) THEN now() ELSE first_human_reply_at END), last_interaction = now()
          WHERE id = $3 AND tenant_id = $4`,
         [farFuture, decodedUser.userId, sessionId, tenantId]
       );
@@ -1841,7 +1844,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
         `UPDATE chat_sessions 
          SET status_atendimento = 'manual', paused_until = $1, etapa_funil = 'manual', atendente_id = $2,
              pending_after_hours_followup = false, after_hours_last_user_msg = NULL,
-             locked_by = $2, locked_at = now(), first_human_reply_at = COALESCE(first_human_reply_at, now()), last_interaction = now()
+             locked_by = $2, locked_at = now(), first_human_reply_at = (CASE WHEN first_human_reply_at IS NULL OR (queued_at IS NOT NULL AND first_human_reply_at < queued_at) THEN now() ELSE first_human_reply_at END), last_interaction = now()
          WHERE id = $3 AND tenant_id = $4`,
         [farFuture, decodedUser.userId, sessionId, tenantId]
       );
@@ -1855,24 +1858,73 @@ async function handleV2Routes(req, res, pathname, method, body) {
     // --------------------------------------------------------------------------
     // 5.7 MÉTRICAS HELPDESK (TMA / TME / SLA) & TRILHA DE AUDITORIA
     // --------------------------------------------------------------------------
-    if (pathname === '/api/v2/tenant/analytics/helpdesk' && method === 'GET') {
-      // 1. TMA (Tempo Médio de Atendimento em minutos)
-      const tmaRes = await query(
-        `SELECT ROUND(AVG(EXTRACT(EPOCH FROM (COALESCE(closed_at, last_interaction) - created_at))/60)::numeric, 1) as tma_minutos
-         FROM chat_sessions 
-         WHERE tenant_id = $1 AND (closed_at IS NOT NULL OR etapa_funil = 'concluido')`,
+    if (pathname === '/api/v2/tenant/analytics/helpdesk/reset' && method === 'POST') {
+      await query(
+        `UPDATE tenant_ai_configs
+         SET analytics_reset_at = NOW(), updated_at = NOW()
+         WHERE tenant_id = $1`,
         [tenantId]
       );
-      const tma = parseFloat(tmaRes.rows[0]?.tma_minutos || 0);
 
-      // 2. TME (Tempo Médio de Espera na fila em minutos)
-      const tmeRes = await query(
-        `SELECT ROUND(AVG(EXTRACT(EPOCH FROM (first_human_reply_at - queued_at))/60)::numeric, 1) as tme_minutos
-         FROM chat_sessions 
-         WHERE tenant_id = $1 AND first_human_reply_at IS NOT NULL AND queued_at IS NOT NULL AND first_human_reply_at >= queued_at`,
+      // Limpa fila aberta anterior ao reset para reiniciar a contagem em tempo real
+      await query(
+        `UPDATE chat_sessions
+         SET queued_at = NULL, first_human_reply_at = NULL
+         WHERE tenant_id = $1 AND closed_at IS NULL`,
         [tenantId]
       );
-      const tme = parseFloat(tmeRes.rows[0]?.tme_minutos || 0);
+
+      return sendJson(200, {
+        success: true,
+        resetAt: new Date().toISOString(),
+        message: 'Contadores de TMA e TME zerados com sucesso! A contagem em tempo real recomeça agora.'
+      });
+    }
+
+    if (pathname === '/api/v2/tenant/analytics/helpdesk' && method === 'GET') {
+      const resetRes = await query(
+        `SELECT COALESCE(analytics_reset_at, to_timestamp(0)) as reset_at
+         FROM tenant_ai_configs
+         WHERE tenant_id = $1`,
+        [tenantId]
+      );
+      const resetAt = resetRes.rows[0]?.reset_at || new Date(0);
+
+      // 1. TMA Real (Tempo Médio de Atendimento em minutos para chamados fechados após o marco de reset)
+      const tmaRes = await query(
+        `SELECT ROUND(AVG(
+                  EXTRACT(EPOCH FROM (
+                    closed_at - GREATEST(COALESCE(first_human_reply_at, queued_at, closed_at), $2::timestamptz)
+                  )) / 60
+                )::numeric, 1) as tma_minutos
+         FROM chat_sessions 
+         WHERE tenant_id = $1
+           AND closed_at IS NOT NULL
+           AND closed_at >= $2::timestamptz
+           AND COALESCE(first_human_reply_at, queued_at, created_at) >= $2::timestamptz
+           AND closed_at >= COALESCE(first_human_reply_at, queued_at, closed_at)`,
+        [tenantId, resetAt]
+      );
+      const tmaRaw = parseFloat(tmaRes.rows[0]?.tma_minutos);
+      const tma = Number.isFinite(tmaRaw) && tmaRaw >= 0 ? tmaRaw : 0;
+
+      // 2. TME Fila Real (Tempo Médio de Espera na fila em minutos após o marco de reset, incluindo fila aberta aguardando resposta humana)
+      const tmeRes = await query(
+        `SELECT ROUND(AVG(
+                  EXTRACT(EPOCH FROM (COALESCE(first_human_reply_at, NOW()) - queued_at)) / 60
+                )::numeric, 1) as tme_minutos
+         FROM chat_sessions 
+         WHERE tenant_id = $1
+           AND queued_at IS NOT NULL
+           AND queued_at >= $2::timestamptz
+           AND (
+             (first_human_reply_at IS NOT NULL AND first_human_reply_at >= queued_at)
+             OR (first_human_reply_at IS NULL AND closed_at IS NULL AND COALESCE(unread_count, 0) > 0)
+           )`,
+        [tenantId, resetAt]
+      );
+      const tmeRaw = parseFloat(tmeRes.rows[0]?.tme_minutos);
+      const tme = Number.isFinite(tmeRaw) && tmeRaw >= 0 ? tmeRaw : 0;
 
       // 3. Volume por Atendente
       const byOperatorRes = await query(
@@ -1908,8 +1960,9 @@ async function handleV2Routes(req, res, pathname, method, body) {
       );
 
       const dataObj = {
-        tma_minutos: tma > 0 ? tma : 14.5,
-        tme_minutos: tme > 0 ? tme : 3.2,
+        tma_minutos: tma,
+        tme_minutos: tme,
+        reset_at: resetAt,
         by_operator: byOperatorRes.rows,
         by_department: byDeptRes.rows,
         hourly_distribution: hourlyRes.rows,
@@ -2640,6 +2693,119 @@ async function handleV2Routes(req, res, pathname, method, body) {
       const { processPendingFollowups } = require('../../scripts/process_followups');
       const result = await processPendingFollowups({ tenantId });
       return sendJson(200, { success: true, ...result });
+    }
+
+    // ==========================================================================
+    // 14D. FORNECEDORES POR TENANT (ISENTOS DE AUTOMAÇÃO IA)
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/suppliers' && method === 'GET') {
+      const supRes = await query(
+        `SELECT id, nome, telefone, telefone_normalizado, empresa, categoria, observacoes, ativo, created_at, updated_at
+         FROM tenant_suppliers
+         WHERE tenant_id = $1
+         ORDER BY nome ASC`,
+        [tenantId]
+      );
+      return sendJson(200, { success: true, suppliers: supRes.rows });
+    }
+
+    if (pathname === '/api/v2/tenant/suppliers' && method === 'POST') {
+      const { nome, telefone, empresa, categoria, observacoes } = body;
+      if (!nome || !telefone) {
+        return sendJson(400, { success: false, error: 'Nome e telefone WhatsApp do fornecedor são obrigatórios.' });
+      }
+      const normalized = normalizePhoneDigits(telefone);
+      if (!normalized || normalized.length < 10) {
+        return sendJson(400, { success: false, error: 'Informe um telefone válido com DDD (ex: 31999998888).' });
+      }
+
+      const insRes = await query(
+        `INSERT INTO tenant_suppliers (tenant_id, nome, telefone, telefone_normalizado, empresa, categoria, observacoes, ativo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true)
+         ON CONFLICT (tenant_id, telefone_normalizado)
+         DO UPDATE SET nome = EXCLUDED.nome,
+                       telefone = EXCLUDED.telefone,
+                       empresa = EXCLUDED.empresa,
+                       categoria = EXCLUDED.categoria,
+                       observacoes = EXCLUDED.observacoes,
+                       ativo = true,
+                       updated_at = now()
+         RETURNING *`,
+        [
+          tenantId,
+          String(nome).trim(),
+          String(telefone).trim(),
+          normalized,
+          empresa ? String(empresa).trim() : null,
+          categoria ? String(categoria).trim() : null,
+          observacoes ? String(observacoes).trim() : null
+        ]
+      );
+
+      await supplierService.muteMatchingSessions(tenantId, normalized);
+
+      return sendJson(201, {
+        success: true,
+        supplier: insRes.rows[0],
+        message: `Fornecedor "${insRes.rows[0].nome}" cadastrado e bloqueado para a automação IA.`
+      });
+    }
+
+    const supMatch = pathname.match(/^\/api\/v2\/tenant\/suppliers\/([^/]+)$/);
+    if (supMatch && method === 'PUT') {
+      const supId = supMatch[1];
+      const { nome, telefone, empresa, categoria, observacoes, ativo } = body;
+      const existing = await query(`SELECT * FROM tenant_suppliers WHERE id = $1 AND tenant_id = $2`, [supId, tenantId]);
+      if (existing.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Fornecedor não encontrado neste tenant.' });
+      }
+      const cur = existing.rows[0];
+      const nextPhone = telefone ? String(telefone).trim() : cur.telefone;
+      const nextNorm = telefone ? normalizePhoneDigits(telefone) : cur.telefone_normalizado;
+      const nextAtivo = ativo !== undefined ? Boolean(ativo) : cur.ativo;
+
+      const updRes = await query(
+        `UPDATE tenant_suppliers
+         SET nome = $1,
+             telefone = $2,
+             telefone_normalizado = $3,
+             empresa = $4,
+             categoria = $5,
+             observacoes = $6,
+             ativo = $7,
+             updated_at = now()
+         WHERE id = $8 AND tenant_id = $9
+         RETURNING *`,
+        [
+          nome !== undefined ? String(nome).trim() : cur.nome,
+          nextPhone,
+          nextNorm,
+          empresa !== undefined ? (empresa ? String(empresa).trim() : null) : cur.empresa,
+          categoria !== undefined ? (categoria ? String(categoria).trim() : null) : cur.categoria,
+          observacoes !== undefined ? (observacoes ? String(observacoes).trim() : null) : cur.observacoes,
+          nextAtivo,
+          supId,
+          tenantId
+        ]
+      );
+
+      if (nextAtivo) {
+        await supplierService.muteMatchingSessions(tenantId, nextNorm);
+      }
+
+      return sendJson(200, { success: true, supplier: updRes.rows[0] });
+    }
+
+    if (supMatch && method === 'DELETE') {
+      const supId = supMatch[1];
+      const delRes = await query(
+        `DELETE FROM tenant_suppliers WHERE id = $1 AND tenant_id = $2 RETURNING id, nome`,
+        [supId, tenantId]
+      );
+      if (delRes.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Fornecedor não encontrado neste tenant.' });
+      }
+      return sendJson(200, { success: true, deleted: delRes.rows[0] });
     }
 
     // ==========================================================================

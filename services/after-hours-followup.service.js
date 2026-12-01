@@ -11,6 +11,7 @@ const defaultMessageCache = require('./message-cache.service');
 const defaultEntitlementsService = require('./entitlements.service');
 const defaultWebhookController = require('../controllers/webhook.controller');
 const defaultAiEngine = require('./ai-engine.service');
+const supplierService = require('./supplier.service');
 
 class AfterHoursFollowupService {
   constructor(deps = {}) {
@@ -179,6 +180,16 @@ class AfterHoursFollowupService {
         summary.processed++;
 
         try {
+          // 3.0 Nunca retomar automação para fornecedores cadastrados no tenant
+          const isSupplier = await supplierService.findActiveSupplier(row.tenant_id, row.remote_jid);
+          if (isSupplier) {
+            await this.query(
+              `UPDATE chat_sessions SET pending_after_hours_followup = false, after_hours_last_user_msg = NULL WHERE id = $1 AND tenant_id = $2`,
+              [row.session_id, row.tenant_id]
+            );
+            continue;
+          }
+
           // 3A. Verifica se AGORA já estamos dentro do dia e horário de atendimento configurado do tenant
           const scheduleCheck = this.webhookController.checkAutomationOperatingHours(row, referenceDate);
           if (!scheduleCheck.isOpen) {
