@@ -180,7 +180,7 @@ class GoogleCalendarService {
       });
 
       for (const ev of (eventsRes.data.items || [])) {
-        if (ev.status === 'cancelled') continue;
+        if (ev.status === 'cancelled' || ev.transparency === 'transparent') continue;
         const start = ev.start?.dateTime ? new Date(ev.start.dateTime) : (ev.start?.date ? new Date(`${ev.start.date}T00:00:00-03:00`) : null);
         const end = ev.end?.dateTime ? new Date(ev.end.dateTime) : (ev.end?.date ? new Date(`${ev.end.date}T23:59:59-03:00`) : null);
         if (start && end) {
@@ -385,7 +385,7 @@ class GoogleCalendarService {
   /**
    * Cria o agendamento no Google Calendar com bloqueio rigoroso contra horários ocupados.
    */
-  async bookAppointment({ date, time, clientName, phone, address, serviceType = 'Visita Técnica Gratuita', appointmentType = 'VISITA_TECNICA', notes = '' }) {
+  async bookAppointment({ date, time, clientName, phone, address, serviceType = 'Visita Técnica Gratuita', appointmentType = 'VISITA_TECNICA', notes = '', skipWindowCheck = false }) {
     if (!this.isConfigured()) {
       throw new Error('Google Calendar não configurado. Por favor, adicione o arquivo google-credentials.json.');
     }
@@ -401,30 +401,32 @@ class GoogleCalendarService {
     const endTime = new Date(startTime.getTime() + (durationMinutes * 60 * 1000));
     const nextWindow = this.getNextWindowPhrase();
 
-    // 0. CHECAGEM DE DIA/HORARIO LIBERADO NO PAINEL ADMIN (janelas de agendamento)
-    const windowSlots = this.getWindowSlotsForDate(date);
+    // 0. CHECAGEM DE DIA/HORARIO LIBERADO NO PAINEL ADMIN (janelas legadas v1 quando skipWindowCheck=false)
+    if (!skipWindowCheck) {
+      const windowSlots = this.getWindowSlotsForDate(date);
 
-    if (windowSlots.length === 0) {
-      const nextSlots = await this.getNextAvailableSlots(2);
-      return {
-        success: false,
-        conflict: true,
-        reason: 'DAY_NOT_ALLOWED',
-        message: `Essa data não está liberada para visitas. No momento só temos a data sugerida ou ${nextWindow} (${nextSlots.map(s => s.label).join(' ou ')}). Caso abra uma vaga em outro dia ou horário, entramos em contato!`,
-        suggestedSlots: nextSlots.map(s => s.label)
-      };
-    }
+      if (windowSlots.length === 0) {
+        const nextSlots = await this.getNextAvailableSlots(2);
+        return {
+          success: false,
+          conflict: true,
+          reason: 'DAY_NOT_ALLOWED',
+          message: `Essa data não está liberada para visitas. No momento só temos a data sugerida ou ${nextWindow} (${nextSlots.map(s => s.label).join(' ou ')}). Caso abra uma vaga em outro dia ou horário, entramos em contato!`,
+          suggestedSlots: nextSlots.map(s => s.label)
+        };
+      }
 
-    if (!windowSlots.includes(time)) {
-      const dayAvail = await this.getDayAvailability(date);
-      const nextSlots = await this.getNextAvailableSlots(2);
-      return {
-        success: false,
-        conflict: true,
-        reason: 'TIME_NOT_ALLOWED',
-        message: `Esse horário não está liberado para visitas. No momento só temos a data sugerida ou ${nextWindow}. Caso abra uma vaga em outro dia ou horário, entramos em contato!`,
-        suggestedSlots: dayAvail.availableSlots.length > 0 ? dayAvail.availableSlots : nextSlots.map(s => s.label)
-      };
+      if (!windowSlots.includes(time)) {
+        const dayAvail = await this.getDayAvailability(date);
+        const nextSlots = await this.getNextAvailableSlots(2);
+        return {
+          success: false,
+          conflict: true,
+          reason: 'TIME_NOT_ALLOWED',
+          message: `Esse horário não está liberado para visitas. No momento só temos a data sugerida ou ${nextWindow}. Caso abra uma vaga em outro dia ou horário, entramos em contato!`,
+          suggestedSlots: dayAvail.availableSlots.length > 0 ? dayAvail.availableSlots : nextSlots.map(s => s.label)
+        };
+      }
     }
 
     if (startTime.getTime() < Date.now() + config.minLeadHours * 3600 * 1000) {

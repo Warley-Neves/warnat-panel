@@ -6631,6 +6631,7 @@
     // --------------------------------------------------------------------------
     let allAppointmentsCache = [];
     let allScheduleLocksCache = [];
+    let tenantScheduleRulesCache = null;
     let currentApptModalItem = null;
     let currentCalendarDate = new Date();
     let selectedCalendarDateStr = null;
@@ -6765,13 +6766,22 @@
         }
         return l.data === dateStr;
       });
-      const isDayLocked = dayLocksCheck.some(l => !l.horario);
+      const hasFullDayRelease = dayLocksCheck.some(l => !l.horario && l.tipo_acao === 'liberar');
+      const isDayLocked = !hasFullDayRelease && dayLocksCheck.some(l => !l.horario && l.tipo_acao !== 'liberar');
+      const allowedDaysCfg = Array.isArray(tenantScheduleRulesCache?.dias_atendimento)
+        ? tenantScheduleRulesCache.dias_atendimento
+        : (Array.isArray(tenantScheduleRulesCache?.dias) ? tenantScheduleRulesCache.dias : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
+      const isOffWeekday = !allowedDaysCfg.includes(cellDaySlug) && !hasFullDayRelease && !dayLocksCheck.some(l => l.tipo_acao === 'liberar');
 
       const bgClass = isSelected 
         ? 'border-brand-500 bg-brand-500/10 shadow-lg shadow-brand-500/10 ring-1 ring-brand-500/30' 
         : (isDayLocked 
             ? 'border-amber-600/50 bg-amber-950/20 hover:border-amber-500/70' 
-            : (isToday ? 'border-brand-500/60 bg-dark-800/90' : (isCurrentMonth ? 'border-slate-800 bg-dark-850 hover:border-slate-700 hover:bg-dark-800/60' : 'border-slate-800/50 bg-dark-900/30 opacity-60 hover:opacity-100')));
+            : (isOffWeekday
+                ? 'border-slate-800/60 bg-dark-900/45 opacity-70 hover:opacity-100'
+                : (hasFullDayRelease
+                    ? 'border-emerald-600/50 bg-emerald-950/20 hover:border-emerald-500/70'
+                    : (isToday ? 'border-brand-500/60 bg-dark-800/90' : (isCurrentMonth ? 'border-slate-800 bg-dark-850 hover:border-slate-700 hover:bg-dark-800/60' : 'border-slate-800/50 bg-dark-900/30 opacity-60 hover:opacity-100')))));
       
       const todayBadge = isToday
         ? `<span class="w-6 h-6 rounded-full bg-brand-600 text-white font-bold flex items-center justify-center text-xs shadow-md shadow-brand-600/30">${dayNum}</span>`
@@ -6779,27 +6789,42 @@
 
       // Renderiza travas e bloqueios da data
       const dayLocks = dayLocksCheck;
-      const hasFullDayLock = dayLocks.some(l => !l.horario);
+      const hasFullDayLock = isDayLocked;
       const slotLocks = dayLocks.filter(l => !!l.horario);
 
       // Renderiza pills dos agendamentos
       let pillsHtml = '';
 
-      if (hasFullDayLock) {
-        const fullLock = dayLocks.find(l => !l.horario);
+      if (hasFullDayRelease) {
+        const relLock = dayLocks.find(l => !l.horario && l.tipo_acao === 'liberar');
         pillsHtml += `
-          <div class="p-1 px-1.5 rounded-md text-[10px] font-bold border bg-amber-500/20 text-amber-300 border-amber-500/40 truncate flex items-center space-x-1" title="Dia bloqueado na agenda: ${fullLock.motivo || 'Indisponível'}">
+          <div class="p-1 px-1.5 rounded-md text-[10px] font-bold border bg-emerald-500/20 text-emerald-300 border-emerald-500/40 truncate flex items-center space-x-1" title="Dia liberado para agendamento: ${escapeHtml(relLock?.motivo || 'Exceção Aberta')}">
+            <i data-lucide="unlock" class="w-3 h-3 shrink-0 text-emerald-400"></i>
+            <span class="truncate">Dia Liberado</span>
+          </div>
+        `;
+      } else if (hasFullDayLock) {
+        const fullLock = dayLocks.find(l => !l.horario && l.tipo_acao !== 'liberar');
+        pillsHtml += `
+          <div class="p-1 px-1.5 rounded-md text-[10px] font-bold border bg-amber-500/20 text-amber-300 border-amber-500/40 truncate flex items-center space-x-1" title="Dia bloqueado na agenda: ${escapeHtml(fullLock?.motivo || 'Indisponível')}">
             <i data-lucide="lock" class="w-3 h-3 shrink-0 text-amber-400"></i>
             <span class="truncate">Dia Travado</span>
+          </div>
+        `;
+      } else if (isOffWeekday && appts.length === 0) {
+        pillsHtml += `
+          <div class="p-0.5 px-1.5 rounded text-[9px] font-medium border bg-slate-800/60 text-slate-400 border-slate-700/50 truncate">
+            Sem expediente
           </div>
         `;
       }
 
       for (const sl of slotLocks) {
+        const isSlRel = sl.tipo_acao === 'liberar';
         pillsHtml += `
-          <div class="p-0.5 px-1.5 rounded text-[9px] font-semibold border bg-amber-500/10 text-amber-300 border-amber-500/30 truncate flex items-center justify-between" title="Horário ${sl.horario} bloqueado: ${sl.motivo || 'Travado'}">
-            <span class="font-mono font-bold mr-1 shrink-0">🔒 ${sl.horario}</span>
-            <span class="truncate text-[8px] text-amber-400/80">${sl.motivo || 'Travado'}</span>
+          <div class="p-0.5 px-1.5 rounded text-[9px] font-semibold border ${isSlRel ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-amber-500/10 text-amber-300 border-amber-500/30'} truncate flex items-center justify-between" title="Horário ${sl.horario} ${isSlRel ? 'liberado' : 'bloqueado'}: ${escapeHtml(sl.motivo || '')}">
+            <span class="font-mono font-bold mr-1 shrink-0">${isSlRel ? '🔓' : '🔒'} ${sl.horario}</span>
+            <span class="truncate text-[8px] ${isSlRel ? 'text-emerald-400/80' : 'text-amber-400/80'}">${escapeHtml(sl.motivo || (isSlRel ? 'Liberado' : 'Travado'))}</span>
           </div>
         `;
       }
@@ -6891,7 +6916,12 @@
       countBadge.textContent = `${dayAppts.length} agendamento(s)${dayLocks.length > 0 ? ' • ' + dayLocks.length + ' trava(s)' : ''}`;
 
       // 2. Atualiza botão de travar/liberar dia inteiro
-      const hasFullDayBlock = dayLocks.some(l => !l.horario && l.tipo_acao !== 'liberar');
+      const hasFullDayRelease = dayLocks.some(l => !l.horario && l.tipo_acao === 'liberar');
+      const hasFullDayBlock = !hasFullDayRelease && dayLocks.some(l => !l.horario && l.tipo_acao !== 'liberar');
+      const allowedDaysCfg = Array.isArray(tenantScheduleRulesCache?.dias_atendimento)
+        ? tenantScheduleRulesCache.dias_atendimento
+        : (Array.isArray(tenantScheduleRulesCache?.dias) ? tenantScheduleRulesCache.dias : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
+      const isOffWeekday = !allowedDaysCfg.includes(daySlug);
       if (btnQuickDay) {
         if (hasFullDayBlock) {
           btnQuickDay.className = 'px-3 py-1 rounded-lg text-[11px] font-bold flex items-center space-x-1.5 transition shadow bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/40';
@@ -6904,8 +6934,11 @@
 
       // 3. Renderiza Grade Rápida de Horários Interativos (1 Clique)
       if (quickSlotsGrid) {
-        // Horários operacionais padrão
-        const standardSlots = ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'];
+        const standardSlots = (Array.isArray(tenantScheduleRulesCache?.slots_agendamento) && tenantScheduleRulesCache.slots_agendamento.length > 0)
+          ? tenantScheduleRulesCache.slots_agendamento
+          : (Array.isArray(tenantScheduleRulesCache?.slots_disponiveis) && tenantScheduleRulesCache.slots_disponiveis.length > 0
+              ? tenantScheduleRulesCache.slots_disponiveis
+              : ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00']);
 
         quickSlotsGrid.innerHTML = standardSlots.map(time => {
           // Verifica se há agendamento confirmado nesse horário
@@ -6930,9 +6963,25 @@
             `;
           }
 
-          // Verifica se o horário está travado por bloqueio pontual ou regra recorrente
+          // Verifica liberação explícita vs trava pontual/recorrente/fora do expediente
+          const slotRelease = dayLocks.find(l => l.horario === time && l.tipo_acao === 'liberar');
           const lock = dayLocks.find(l => l.horario === time && l.tipo_acao !== 'liberar');
-          const isLocked = !!lock || hasFullDayBlock;
+          const isExplicitReleased = !!slotRelease || hasFullDayRelease;
+          const isLocked = !isExplicitReleased && (!!lock || hasFullDayBlock);
+
+          if (isOffWeekday && !isExplicitReleased) {
+            return `
+              <button type="button" onclick="openLockScheduleModal('${selectedCalendarDateStr}', '${time}', 'unica')" 
+                      class="p-2.5 rounded-xl border border-slate-700/60 bg-dark-900/60 hover:border-emerald-500/50 hover:bg-emerald-500/10 text-slate-400 hover:text-emerald-300 flex items-center justify-between text-xs font-semibold transition cursor-pointer" 
+                      title="Dia sem expediente padrão. Clique para abrir exceção e LIBERAR este horário.">
+                <span class="font-mono font-bold">${time}</span>
+                <span class="text-[10px] flex items-center space-x-1">
+                  <i data-lucide="calendar-off" class="w-3.5 h-3.5 shrink-0"></i>
+                  <span>Sem exp.</span>
+                </span>
+              </button>
+            `;
+          }
 
           if (isLocked) {
             const isWeekly = lock && lock.tipo_recorrencia === 'semanal';
@@ -6944,7 +6993,7 @@
             return `
               <button type="button" onclick="toggleSlotQuick('${selectedCalendarDateStr}', '${time}')" 
                       class="p-2.5 rounded-xl border ${colorClass} flex items-center justify-between text-xs font-semibold transition shadow group cursor-pointer" 
-                      title="Clique para destravar e LIBERAR este horário (${lockMotive})">
+                      title="Clique para destravar e LIBERAR este horário (${escapeHtml(lockMotive)})">
                 <span class="font-mono font-bold">${time}</span>
                 <span class="text-[10px] flex items-center space-x-1 group-hover:hidden">
                   <i data-lucide="${badgeIcon}" class="w-3.5 h-3.5 shrink-0"></i>
@@ -7098,6 +7147,9 @@
 
         allAppointmentsCache = res.data.appointments;
         allScheduleLocksCache = Array.isArray(res.data.locks) ? res.data.locks : [];
+        if (res.data.scheduleRules) {
+          tenantScheduleRulesCache = res.data.scheduleRules;
+        }
 
         // Atualiza contadores dos cards estatísticos
         const totalCount = allAppointmentsCache.length;

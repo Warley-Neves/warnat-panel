@@ -699,6 +699,88 @@ async function runTests() {
         });
         assert.strictEqual(otherBook.success, true);
       }
+    },
+    {
+      name: '28. Datas livres no calendário (Seg-Sáb, 18:00 e exceção liberar) funcionam mesmo com Google Calendar ativo e detecção por dia da semana',
+      fn: async () => {
+        const sess = await createTempSession(WARNAT_TENANT_ID, '280001');
+        warnatTempSessions.push(sess.id);
+
+        await query(
+          `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2`,
+          [JSON.stringify({
+            bairro_cidade: 'Barreiro / BH',
+            tipo_imovel: 'casa',
+            principal_preocupacao: 'roubos',
+            faixa_investimento: 'intermediária'
+          }), sess.id]
+        );
+
+        const nextWed = getNextWeekdayIso(3);
+        const nextSun = getNextWeekdayIso(0);
+
+        // Simula Google Calendar ativo (com getBusyIntervals livre) e garante que NÃO fica preso no sábado legado
+        const origGetBusy = calendarService.getBusyIntervals;
+        const origCalSyncBook = calendarService.bookAppointment;
+        let bookedWithSkipWindow = false;
+        calendarService.isConfigured = () => true;
+        calendarService.getBusyIntervals = async () => [];
+        calendarService.bookAppointment = async (payload) => {
+          bookedWithSkipWindow = payload.skipWindowCheck === true;
+          return { success: true, eventId: 'evt-mock-28', eventLink: 'https://calendar.google.com/event?eid=28' };
+        };
+
+        try {
+          const wedSlots = await aiEngine.executeGetSlotsTool({
+            tenantId: WARNAT_TENANT_ID,
+            sessionId: sess.id,
+            historyMessages: [{ role: 'user', content: 'nova instalação' }],
+            args: { fromDate: nextWed }
+          });
+          assert.strictEqual(wedSlots.success, true);
+          assert(wedSlots.slots.some(s => s.date === nextWed), 'Quarta-feira livre deve ser ofertada mesmo com Google Calendar ativo');
+
+          // Liberação explícita em um domingo sobrescreve regra semanal e libera o dia
+          const relRes = await query(
+            `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
+             VALUES ($1, $2, NULL, 'unica', 'liberar', 'Plantão especial') RETURNING id`,
+            [WARNAT_TENANT_ID, nextSun]
+          );
+          const sunSlots = await aiEngine.executeGetSlotsTool({
+            tenantId: WARNAT_TENANT_ID,
+            sessionId: sess.id,
+            historyMessages: [{ role: 'user', content: 'nova instalação' }],
+            args: { fromDate: nextSun }
+          });
+          assert(sunSlots.slots.some(s => s.date === nextSun), 'Exceção tipo_acao=liberar deve abrir a data para agendamento');
+          await query(`DELETE FROM agenda_bloqueios WHERE id = $1`, [relRes.rows[0].id]);
+
+          // detectBookingRequest respeita dia da semana escolhido mesmo se histórico citou outra data (ex: sábado)
+          const parsedReq = aiEngine.detectBookingRequest(
+            'Pode ser na quarta às 18h',
+            [{ role: 'assistant', content: 'Temos Sábado (05/12) às 08:00 ou às 10:00.' }],
+            {}
+          );
+          assert(parsedReq && parsedReq.time === '18:00', 'Deve extrair horário 18:00');
+          assert.strictEqual(promptCompiler.getDayOfWeekInfo(parsedReq.date).dayIndex, 3, 'Deve resolver exatamente Quarta-feira (dayIndex 3)');
+
+          // Reserva na quarta às 18:00 sincroniza com skipWindowCheck=true
+          const bookWed = await aiEngine.executeBookAppointmentTool({
+            tenantId: WARNAT_TENANT_ID,
+            sessionId: sess.id,
+            remoteJid: sess.remote_jid,
+            args: { date: nextWed, time: '18:00', clientName: 'Cliente Quarta 18h', appointmentType: 'VISITA_TECNICA' }
+          });
+          assert.strictEqual(bookWed.success, true);
+          assert.strictEqual(bookWed.calendarSynced, true);
+          assert.strictEqual(bookedWithSkipWindow, true);
+          await query(`DELETE FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [WARNAT_TENANT_ID, sess.remote_jid]);
+        } finally {
+          calendarService.getBusyIntervals = origGetBusy;
+          calendarService.isConfigured = origCalConfigured;
+          calendarService.bookAppointment = origCalSyncBook;
+        }
+      }
     }
   ];
 

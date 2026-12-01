@@ -100,6 +100,51 @@ export const DIA_KEY_TO_INDEX: Record<string, number> = {
   'sabado-feira': 6
 };
 
+export function getTodaySaoPauloIso(refDate: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(refDate);
+  const y = parts.find(p => p.type === 'year')!.value;
+  const m = parts.find(p => p.type === 'month')!.value;
+  const d = parts.find(p => p.type === 'day')!.value;
+  return `${y}-${m}-${d}`;
+}
+
+export function resolveLockFromList(locks: any[], isoDate: string, daySlug: string, cleanTime: string | null = null): any {
+  if (!Array.isArray(locks) || locks.length === 0) return null;
+  const matches = locks.filter(l => {
+    const rec = l.tipo_recorrencia || 'unica';
+    let dateMatch = false;
+    if (rec === 'intervalo') {
+      dateMatch = Boolean(l.data && isoDate >= l.data && (!l.data_fim || isoDate <= l.data_fim));
+    } else if (rec === 'semanal') {
+      dateMatch = l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug));
+    } else {
+      dateMatch = l.data === isoDate;
+    }
+    if (!dateMatch) return false;
+    if (cleanTime === null) return !l.horario;
+    return !l.horario || l.horario === cleanTime;
+  });
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => {
+    const aAct = (a.tipo_acao || 'bloquear') === 'liberar' ? 0 : 1;
+    const bAct = (b.tipo_acao || 'bloquear') === 'liberar' ? 0 : 1;
+    if (aAct !== bAct) return aAct - bAct;
+    if (cleanTime !== null) {
+      const aTime = a.horario === cleanTime ? 0 : 1;
+      const bTime = b.horario === cleanTime ? 0 : 1;
+      if (aTime !== bTime) return aTime - bTime;
+    }
+    const rank = (r: string) => ((r || 'unica') === 'unica' ? 0 : (r === 'intervalo' ? 1 : 2));
+    return rank(a.tipo_recorrencia) - rank(b.tipo_recorrencia);
+  });
+  return matches[0];
+}
+
 export function isWarNatTechTenant(tenantId: string, nomeEmpresa?: string): boolean {
   const lower = String(nomeEmpresa || '').toLowerCase();
   return (
@@ -750,6 +795,9 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       return null;
     }
 
+    const isQuestion = lower.includes('?') || lower.includes('tem vaga') || lower.includes('teria vaga') || lower.includes('consegue') || lower.includes('quais horários') || lower.includes('quais horarios');
+    if (isQuestion) return null;
+
     // Se o cliente estiver expressando recusa ou pedindo outro dia, NÃO é confirmação de agendamento
     const isRejectionOrAnotherDate = (
       lower.includes('não posso') ||
@@ -767,6 +815,30 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
     );
     if (isRejectionOrAnotherDate) return null;
 
+    const timeMatch = lower.match(/\b([01]?[0-9]|2[0-3]):([0-5][0-9])\b/) ||
+                      lower.match(/\b([01]?[0-9]|2[0-3])h([0-5][0-9])?(?:\s*horas?)?\b/) ||
+                      lower.match(/\b([01]?[0-9]|2[0-3])\s*horas?\b/) ||
+                      lower.match(/\b[aà]s\s*([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?\b/);
+
+    let targetTime: string | null = null;
+    if (timeMatch) {
+      const h = timeMatch[1].padStart(2, '0');
+      const m = timeMatch[2] ? timeMatch[2].padStart(2, '0') : '00';
+      targetTime = `${h}:${m}`;
+    }
+
+    const weekdayPatterns = [
+      { idx: 0, re: /\bdomingo\b/i },
+      { idx: 1, re: /\bsegunda(?:-feira)?\b/i },
+      { idx: 2, re: /\bter[çc]a(?:-feira)?\b/i },
+      { idx: 3, re: /\bquarta(?:-feira)?\b/i },
+      { idx: 4, re: /\bquinta(?:-feira)?\b/i },
+      { idx: 5, re: /\bsexta(?:-feira)?\b/i },
+      { idx: 6, re: /\bs[aá]bado\b/i }
+    ];
+    const requestedWeekday = weekdayPatterns.find(p => p.re.test(lower));
+    const hasExplicitDateOrRelative = /\b(\d{1,2}\/\d{1,2}|\d{4}-\d{2}-\d{2}|amanh[aã]|hoje)\b/i.test(lower) || Boolean(requestedWeekday);
+
     const hasAffirmation = (
       lower.includes('pode ser') ||
       lower.includes('fechado') ||
@@ -779,25 +851,20 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       lower.includes('combinado') ||
       lower.includes('prefiro') ||
       lower.includes('quero') ||
-      lower.includes('às ') ||
-      lower.includes('as ') ||
       lower.includes('pode marcar') ||
       lower.includes('fica bom') ||
-      lower.includes('sábado') ||
-      lower.includes('sabado')
+      lower.startsWith('as ') ||
+      lower.startsWith('às ') ||
+      hasExplicitDateOrRelative
     );
 
-    const timeMatch = lower.match(/\b([01]?[0-9]|2[0-3])[:h]([0-5][0-9])\b/) || lower.match(/\b([01]?[0-9]|2[0-3])\s*h(?:oras)?\b/);
-    if (!hasAffirmation && !timeMatch) {
+    if (!hasAffirmation || !targetTime) {
       return null;
     }
 
-    let targetTime = '08:00';
-    if (timeMatch) {
-      const h = timeMatch[1].padStart(2, '0');
-      const m = timeMatch[2] ? timeMatch[2].padStart(2, '0') : '00';
-      targetTime = `${h}:${m}`;
-    }
+    const todayBrIso = getTodaySaoPauloIso();
+    const todayBrDate = parseLocalDate(todayBrIso);
+    const brYear = todayBrDate.getFullYear();
 
     let targetDate: string | null = null;
     const dateMatchIso = lower.match(/\b(202[4-9])-(\d{2})-(\d{2})\b/);
@@ -807,19 +874,62 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       targetDate = dateMatchIso[0];
     } else if (dateMatchBr) {
       const d = parseInt(dateMatchBr[1], 10);
-      const m = parseInt(dateMatchBr[2], 10) - 1;
-      const y = dateMatchBr[3] ? (dateMatchBr[3].length === 2 ? 2000 + parseInt(dateMatchBr[3], 10) : parseInt(dateMatchBr[3], 10)) : new Date().getFullYear();
-      targetDate = getDayOfWeekInfo(new Date(y, m, d, 12, 0, 0)).isoDate;
+      const m = parseInt(dateMatchBr[2], 10);
+      let y = dateMatchBr[3] ? (dateMatchBr[3].length === 2 ? 2000 + parseInt(dateMatchBr[3], 10) : parseInt(dateMatchBr[3], 10)) : brYear;
+      const candidateIso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (!dateMatchBr[3] && (parseLocalDate(candidateIso).getTime() + 60 * 86400000) < todayBrDate.getTime()) {
+        y += 1;
+      }
+      targetDate = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     }
 
     if (!targetDate) {
-      const allHistText = historyMessages
-        .slice(-4)
-        .map((m: any) => (typeof m.content === 'string' ? m.content : ''))
-        .join(' ');
-      const histIsoMatch = allHistText.match(/\b(202[4-9])-(\d{2})-(\d{2})\b/);
-      if (histIsoMatch) {
-        targetDate = histIsoMatch[0];
+      if (/\bdepois de amanh[aã]\b/i.test(lower)) {
+        const d = parseLocalDate(todayBrIso);
+        d.setDate(d.getDate() + 2);
+        targetDate = getDayOfWeekInfo(d).isoDate;
+      } else if (/\bamanh[aã]\b/i.test(lower)) {
+        const d = parseLocalDate(todayBrIso);
+        d.setDate(d.getDate() + 1);
+        targetDate = getDayOfWeekInfo(d).isoDate;
+      } else if (/\bhoje\b/i.test(lower)) {
+        targetDate = todayBrIso;
+      }
+    }
+
+    if (!targetDate && requestedWeekday) {
+      for (let i = historyMessages.length - 1; i >= 0; i--) {
+        const m = historyMessages[i];
+        if (m.role === 'assistant' && typeof m.content === 'string') {
+          const histDates = extractDatesFromText(m.content);
+          const matchingHist = histDates.find(hd => getDayOfWeekInfo(hd).dayIndex === requestedWeekday.idx);
+          if (matchingHist) {
+            targetDate = matchingHist;
+            break;
+          }
+        }
+      }
+      if (!targetDate) {
+        const cur = parseLocalDate(todayBrIso);
+        cur.setDate(cur.getDate() + 1);
+        for (let step = 0; step < 14; step++) {
+          if (cur.getDay() === requestedWeekday.idx) break;
+          cur.setDate(cur.getDate() + 1);
+        }
+        targetDate = getDayOfWeekInfo(cur).isoDate;
+      }
+    }
+
+    if (!targetDate) {
+      for (let i = historyMessages.length - 1; i >= 0; i--) {
+        const m = historyMessages[i];
+        if (m.role === 'assistant' && typeof m.content === 'string') {
+          const histDates = extractDatesFromText(m.content);
+          if (histDates.length > 0) {
+            targetDate = histDates[0];
+            break;
+          }
+        }
       }
     }
 
@@ -827,16 +937,14 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       const r = aiConfig?.regras_agendamento || {};
       const allowedDaysList = (Array.isArray(r.dias_atendimento) && r.dias_atendimento.length > 0)
         ? r.dias_atendimento
-        : ((Array.isArray(r.dias) && r.dias.length > 0) ? r.dias : ['sabado']);
+        : ((Array.isArray(r.dias) && r.dias.length > 0) ? r.dias : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
       const allowedIndices = allowedDaysList.map((k: string) => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()]).filter((v: number | undefined) => v !== undefined);
       const targetIdx = allowedIndices.length > 0 ? allowedIndices[0] : 6;
 
-      const now = new Date();
-      let cur = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+      const cur = parseLocalDate(todayBrIso);
+      cur.setDate(cur.getDate() + 1);
       for (let step = 0; step < 14; step++) {
-        if (cur.getDay() === targetIdx) {
-          break;
-        }
+        if (cur.getDay() === targetIdx) break;
         cur.setDate(cur.getDate() + 1);
       }
       targetDate = getDayOfWeekInfo(cur).isoDate;
@@ -1005,24 +1113,6 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
         [tenantId]
       );
       activeLocks = panelLocksRes.rows || [];
-
-      for (const lock of activeLocks) {
-        if (lock.tipo_recorrencia === 'unica' && lock.data) {
-          if (lock.tipo_acao === 'bloquear') {
-            if (!lock.horario) {
-              if (!excludeDates.includes(lock.data)) {
-                excludeDates.push(lock.data);
-              }
-            } else {
-              const cleanLockTime = lock.horario.substring(0, 5);
-              const lockSlotKey = `${lock.data} ${cleanLockTime}`;
-              if (!excludeSlots.includes(lockSlotKey)) {
-                excludeSlots.push(lockSlotKey);
-              }
-            }
-          }
-        }
-      }
     } catch (lockErr: any) {
       console.warn('[AIEngine] Aviso ao consultar agenda_bloqueios:', lockErr.message);
     }
@@ -1051,7 +1141,7 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       ? aiCfg.slots_agendamento
       : ((Array.isArray(aiCfg.slots_disponiveis) && aiCfg.slots_disponiveis.length > 0)
           ? aiCfg.slots_disponiveis
-          : ['08:00', '10:00', '12:00', '14:00', '16:00']);
+          : ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00']);
 
     const allowedDaysList = (Array.isArray(aiCfg.dias_atendimento) && aiCfg.dias_atendimento.length > 0)
       ? aiCfg.dias_atendimento
@@ -1063,74 +1153,78 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       .map((k: string) => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()])
       .filter((idx: number | undefined) => idx !== undefined);
 
+    const todayBrIso = getTodaySaoPauloIso();
     let cursorDate: Date;
     if (fromDate) {
-      cursorDate = parseLocalDate(fromDate);
+      const parsedFrom = parseLocalDate(fromDate);
+      const fromIso = getDayOfWeekInfo(parsedFrom).isoDate;
+      cursorDate = fromIso < todayBrIso ? parseLocalDate(todayBrIso) : parsedFrom;
+    } else if (/\bhoje\b/i.test(recentUserMsgs)) {
+      cursorDate = parseLocalDate(todayBrIso);
     } else {
-      const now = new Date();
-      cursorDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+      cursorDate = parseLocalDate(todayBrIso);
+      cursorDate.setDate(cursorDate.getDate() + 1);
     }
 
     const freeSlots: any[] = [];
     let daysChecked = 0;
+    const minLeadMs = 2 * 60 * 60 * 1000;
 
     while (freeSlots.length < 2 && daysChecked < 60) {
       const info = getDayOfWeekInfo(cursorDate);
       const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
+      const dayLevelLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, null);
+      const isDayManuallyExcluded = normExcludeDates.some((ex: string) => ex === info.isoDate || ex === info.formattedBr || info.isoDate.endsWith(ex));
+      const hasAnySlotRelease = activeLocks.some(l => l.tipo_acao === 'liberar' && l.horario && (
+        (l.tipo_recorrencia === 'intervalo' && l.data && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
+        (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug)))) ||
+        ((!l.tipo_recorrencia || l.tipo_recorrencia === 'unica') && l.data === info.isoDate)
+      ));
 
-      // Regra de Liberação Explícita (exceção aberta no painel para agendar mesmo se o dia da semana não for padrão)
-      const hasExplicitDayRelease = activeLocks.some(l => 
-        l.tipo_acao === 'liberar' && (
-          (l.tipo_recorrencia === 'unica' && l.data === info.isoDate) ||
-          (l.tipo_recorrencia === 'intervalo' && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-          (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug))))
-        )
+      const isDayOpen = (
+        !isDayManuallyExcluded &&
+        (!dayLevelLock || dayLevelLock.tipo_acao !== 'bloquear') &&
+        (allowedIndices.includes(info.dayIndex) || (dayLevelLock && dayLevelLock.tipo_acao === 'liberar') || hasAnySlotRelease)
       );
 
-      // Trava de dias de atendimento: se o dia não for permitido E não tiver liberação explícita, pula
-      if (allowedIndices.includes(info.dayIndex) || hasExplicitDayRelease) {
-        // Bloqueio de dia inteiro por intervalo de datas ou recorrência semanal
-        const isDayBlockedByRecurrence = activeLocks.some(l => 
-          l.tipo_acao === 'bloquear' && !l.horario && (
-            (l.tipo_recorrencia === 'intervalo' && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-            (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug))))
-          )
-        );
+      if (isDayOpen) {
+        for (const slotTime of configuredSlots) {
+          const cleanTime = String(slotTime).substring(0, 5);
+          const slotKey = `${info.isoDate} ${cleanTime}`;
+          const slotLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, cleanTime);
 
-        const isExcluded = isDayBlockedByRecurrence || normExcludeDates.some((ex: string) => ex === info.isoDate || ex === info.formattedBr || info.isoDate.endsWith(ex));
-        if (!isExcluded) {
-          for (const slotTime of configuredSlots) {
-            const cleanTime = String(slotTime).substring(0, 5);
-            const slotKey = `${info.isoDate} ${cleanTime}`;
+          if (!allowedIndices.includes(info.dayIndex) && (!slotLock || slotLock.tipo_acao !== 'liberar')) {
+            continue;
+          }
+          if (slotLock && slotLock.tipo_acao === 'bloquear') {
+            continue;
+          }
+          if (normExcludeSlots.includes(slotKey) || normExcludeSlots.includes(cleanTime)) {
+            continue;
+          }
 
-            // Bloqueio de horário específico por intervalo ou recorrência semanal
-            const isSlotBlockedByRecurrence = activeLocks.some(l => 
-              l.tipo_acao === 'bloquear' && l.horario === cleanTime && (
-                (l.tipo_recorrencia === 'intervalo' && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-                (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug))))
-              )
-            );
+          const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
+          if (slotTimestamp.getTime() < Date.now() + minLeadMs) {
+            continue;
+          }
 
-            if (isSlotBlockedByRecurrence || normExcludeSlots.includes(slotKey) || normExcludeSlots.includes(cleanTime)) {
-              continue;
-            }
+          const busyCheck = await query(
+            `SELECT id FROM appointments 
+             WHERE tenant_id = $1 AND status = 'agendado'
+               AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+               AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+             LIMIT 1;`,
+            [tenantId, slotTimestamp]
+          );
 
-            const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
-            const busyCheck = await query(
-              `SELECT id FROM appointments 
-               WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' LIMIT 1;`,
-              [tenantId, slotTimestamp]
-            );
-
-            if (busyCheck.rowCount === 0) {
-              freeSlots.push({
-                date: info.isoDate,
-                dayOfWeek: info.dayOfWeek,
-                time: cleanTime,
-                description: `${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime}`
-              });
-              if (freeSlots.length >= 2) break;
-            }
+          if (busyCheck.rowCount === 0) {
+            freeSlots.push({
+              date: info.isoDate,
+              dayOfWeek: info.dayOfWeek,
+              time: cleanTime,
+              description: `${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime}`
+            });
+            if (freeSlots.length >= 2) break;
           }
         }
       }
@@ -1293,10 +1387,34 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       };
     }
 
-    // 2. Trava de horário ocupado / anti-choque no banco
+    // 1.5. Trava de horário já encerrado / antecedência mínima insuficiente
+    if (slotTimestamp.getTime() < Date.now() + 30 * 60 * 1000) {
+      const nextSlots = await this.executeGetSlotsTool({
+        tenantId,
+        historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
+        args: {}
+      });
+
+      return {
+        available: false,
+        date: info.isoDate,
+        dayOfWeek: info.dayOfWeek,
+        formattedBr: info.formattedBr,
+        time: cleanTime,
+        reason: 'horario_passado',
+        message: `O horário das ${cleanTime} de ${info.dayOfWeek} (${info.formattedBr}) já passou ou está muito em cima da hora.`,
+        suggestedSlots: nextSlots.slots || [],
+        instruction: `Esse horário já passou ou não tem antecedência mínima. Explique com simpatia e ofereça os horários livres em suggestedSlots!`
+      };
+    }
+
+    // 2. Trava de horário ocupado / anti-choque no banco (sobreposição 90 min)
     const busyCheck = await query(
       `SELECT id, servico FROM appointments 
-       WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' LIMIT 1;`,
+       WHERE tenant_id = $1 AND status = 'agendado'
+         AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+         AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+       LIMIT 1;`,
       [tenantId, slotTimestamp]
     );
 
@@ -1567,7 +1685,10 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
 
       const occupiedCheck = await client.query(
         `SELECT id, remote_jid FROM appointments 
-         WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' AND remote_jid != $3 LIMIT 1;`,
+         WHERE tenant_id = $1 AND status = 'agendado' AND remote_jid != $3
+           AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+           AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+         LIMIT 1;`,
         [tenantId, apptDate, remoteJid]
       );
 

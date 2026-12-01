@@ -71,6 +71,58 @@ const DIA_KEY_TO_INDEX = {
 };
 
 /**
+ * Retorna a data de hoje no fuso de Brasília (America/Sao_Paulo) no formato YYYY-MM-DD
+ */
+function getTodaySaoPauloIso(refDate = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(refDate);
+  const y = parts.find(p => p.type === 'year').value;
+  const m = parts.find(p => p.type === 'month').value;
+  const d = parts.find(p => p.type === 'day').value;
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Avalia regras de agenda_bloqueios seguindo exatamente a precedência do painel/SQL:
+ * liberar > bloquear, horário específico > dia inteiro, única > intervalo > semanal
+ */
+function resolveLockFromList(locks, isoDate, daySlug, cleanTime = null) {
+  if (!Array.isArray(locks) || locks.length === 0) return null;
+  const matches = locks.filter(l => {
+    const rec = l.tipo_recorrencia || 'unica';
+    let dateMatch = false;
+    if (rec === 'intervalo') {
+      dateMatch = Boolean(l.data && isoDate >= l.data && (!l.data_fim || isoDate <= l.data_fim));
+    } else if (rec === 'semanal') {
+      dateMatch = l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug));
+    } else {
+      dateMatch = l.data === isoDate;
+    }
+    if (!dateMatch) return false;
+    if (cleanTime === null) return !l.horario;
+    return !l.horario || l.horario === cleanTime;
+  });
+  if (matches.length === 0) return null;
+  matches.sort((a, b) => {
+    const aAct = (a.tipo_acao || 'bloquear') === 'liberar' ? 0 : 1;
+    const bAct = (b.tipo_acao || 'bloquear') === 'liberar' ? 0 : 1;
+    if (aAct !== bAct) return aAct - bAct;
+    if (cleanTime !== null) {
+      const aTime = a.horario === cleanTime ? 0 : 1;
+      const bTime = b.horario === cleanTime ? 0 : 1;
+      if (aTime !== bTime) return aTime - bTime;
+    }
+    const rank = r => ((r || 'unica') === 'unica' ? 0 : (r === 'intervalo' ? 1 : 2));
+    return rank(a.tipo_recorrencia) - rank(b.tipo_recorrencia);
+  });
+  return matches[0];
+}
+
+/**
  * Identifica exclusivamente o tenant WarNat Tech por ID oficial ou razão social
  */
 function isWarNatTechTenant(tenantId, nomeEmpresa) {
@@ -538,22 +590,7 @@ class AiEngineService {
       return null;
     }
 
-    const hasBookingVerb = (
-      lower.includes('pode marcar') ||
-      lower.includes('pode agendar') ||
-      lower.includes('pode ser') ||
-      lower.includes('marca') ||
-      lower.includes('agendar') ||
-      lower.includes('confirmo') ||
-      lower.includes('fica bom') ||
-      lower.includes('fechado') ||
-      lower.includes('combinado') ||
-      lower.includes('quero') ||
-      lower.startsWith('as ') ||
-      lower.startsWith('às ')
-    );
-
-    const isQuestion = lower.includes('?') || lower.includes('tem vaga') || lower.includes('teria vaga') || lower.includes('consegue');
+    const isQuestion = lower.includes('?') || lower.includes('tem vaga') || lower.includes('teria vaga') || lower.includes('consegue') || lower.includes('quais horários') || lower.includes('quais horarios');
     if (isQuestion) return null;
 
     // Se o cliente estiver expressando recusa ou pedindo outro dia, NÃO é confirmação de agendamento
@@ -573,8 +610,10 @@ class AiEngineService {
     );
     if (isRejectionOrAnotherDate) return null;
 
-    const timeMatch = lower.match(/\b([01]?\d|2[0-3])(?::([0-5]\d)|h(?:oras?)?|\s*horas?)\b/) ||
-                      lower.match(/às\s*([01]?\d|2[0-3])\b/);
+    const timeMatch = lower.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/) ||
+                      lower.match(/\b([01]?\d|2[0-3])h([0-5]\d)?(?:\s*horas?)?\b/) ||
+                      lower.match(/\b([01]?\d|2[0-3])\s*horas?\b/) ||
+                      lower.match(/\b[aà]s\s*([01]?\d|2[0-3])(?::([0-5]\d))?\b/);
 
     let targetTime = null;
     if (timeMatch) {
@@ -583,29 +622,110 @@ class AiEngineService {
       targetTime = `${hour}:${minute}`;
     }
 
+    const weekdayPatterns = [
+      { idx: 0, re: /\bdomingo\b/i },
+      { idx: 1, re: /\bsegunda(?:-feira)?\b/i },
+      { idx: 2, re: /\bter[çc]a(?:-feira)?\b/i },
+      { idx: 3, re: /\bquarta(?:-feira)?\b/i },
+      { idx: 4, re: /\bquinta(?:-feira)?\b/i },
+      { idx: 5, re: /\bsexta(?:-feira)?\b/i },
+      { idx: 6, re: /\bs[aá]bado\b/i }
+    ];
+    const requestedWeekday = weekdayPatterns.find(p => p.re.test(lower));
+    const hasExplicitDateOrRelative = /\b(\d{1,2}\/\d{1,2}|\d{4}-\d{2}-\d{2}|amanh[aã]|hoje)\b/i.test(lower) || Boolean(requestedWeekday);
+
+    const hasBookingVerb = (
+      lower.includes('pode marcar') ||
+      lower.includes('pode agendar') ||
+      lower.includes('pode ser') ||
+      lower.includes('marca') ||
+      lower.includes('agendar') ||
+      lower.includes('confirmo') ||
+      lower.includes('fica bom') ||
+      lower.includes('fechado') ||
+      lower.includes('combinado') ||
+      lower.includes('quero') ||
+      lower.includes('prefiro') ||
+      lower.includes('perfeito') ||
+      lower.startsWith('as ') ||
+      lower.startsWith('às ') ||
+      hasExplicitDateOrRelative
+    );
+
     if (!hasBookingVerb || !targetTime) return null;
 
-    // Busca data explícita no texto (ex: 07/11 ou 2026-11-07)
+    const todayBrIso = getTodaySaoPauloIso();
+    const todayBrDate = parseLocalDate(todayBrIso);
+    const brYear = todayBrDate.getFullYear();
+
+    // 1. Data explícita YYYY-MM-DD ou DD/MM(/YYYY) no texto do cliente
     let targetDate = null;
-    const dateMatch = text.match(/\b(\d{1,2})\/(\d{1,2})\b/);
-    if (dateMatch) {
-      const now = new Date();
-      const d = String(dateMatch[1]).padStart(2, '0');
-      const m = String(dateMatch[2]).padStart(2, '0');
-      targetDate = `${now.getFullYear()}-${m}-${d}`;
+    const isoExplicit = text.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+    const dateMatch = text.match(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/);
+    if (isoExplicit) {
+      targetDate = isoExplicit[0];
+    } else if (dateMatch) {
+      const d = parseInt(dateMatch[1], 10);
+      const m = parseInt(dateMatch[2], 10);
+      let y = dateMatch[3] ? parseInt(dateMatch[3], 10) : brYear;
+      if (y < 100) y += 2000;
+      const candidateIso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+      if (!dateMatch[3] && (parseLocalDate(candidateIso).getTime() + 60 * 86400000) < todayBrDate.getTime()) {
+        y += 1;
+      }
+      targetDate = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
     }
 
-    // Busca data nas últimas mensagens do assistente (ex: Sábado (07/11))
+    // 2. Expressões relativas (hoje / amanhã / depois de amanhã)
+    if (!targetDate) {
+      if (/\bdepois de amanh[aã]\b/i.test(lower)) {
+        const d = parseLocalDate(todayBrIso);
+        d.setDate(d.getDate() + 2);
+        targetDate = getDayOfWeekInfo(d).isoDate;
+      } else if (/\bamanh[aã]\b/i.test(lower)) {
+        const d = parseLocalDate(todayBrIso);
+        d.setDate(d.getDate() + 1);
+        targetDate = getDayOfWeekInfo(d).isoDate;
+      } else if (/\bhoje\b/i.test(lower)) {
+        targetDate = todayBrIso;
+      }
+    }
+
+    // 3. Dia da semana explícito citado pelo cliente ("terça às 10h", "quinta 14:00", etc.)
+    if (!targetDate && requestedWeekday) {
+      // Se o assistente já ofereceu uma data que cai exatamente nesse dia da semana, prioriza-a
+      if (Array.isArray(historyMessages)) {
+        for (let i = historyMessages.length - 1; i >= 0; i--) {
+          const m = historyMessages[i];
+          if (m.role === 'assistant' && m.content) {
+            const histDates = extractDatesFromText(m.content);
+            const matchingHist = histDates.find(hd => getDayOfWeekInfo(hd).dayIndex === requestedWeekday.idx);
+            if (matchingHist) {
+              targetDate = matchingHist;
+              break;
+            }
+          }
+        }
+      }
+      if (!targetDate) {
+        const cur = parseLocalDate(todayBrIso);
+        cur.setDate(cur.getDate() + 1);
+        for (let step = 0; step < 14; step++) {
+          if (cur.getDay() === requestedWeekday.idx) break;
+          cur.setDate(cur.getDate() + 1);
+        }
+        targetDate = getDayOfWeekInfo(cur).isoDate;
+      }
+    }
+
+    // 4. Fallback nas últimas mensagens do assistente quando o cliente respondeu só o horário ("pode ser às 14h")
     if (!targetDate && Array.isArray(historyMessages)) {
       for (let i = historyMessages.length - 1; i >= 0; i--) {
         const m = historyMessages[i];
         if (m.role === 'assistant' && m.content) {
-          const amMatch = m.content.match(/\b(\d{2})\/(\d{2})\b/);
-          if (amMatch) {
-            const now = new Date();
-            const d = String(amMatch[1]).padStart(2, '0');
-            const mo = String(amMatch[2]).padStart(2, '0');
-            targetDate = `${now.getFullYear()}-${mo}-${d}`;
+          const histDates = extractDatesFromText(m.content);
+          if (histDates.length > 0) {
+            targetDate = histDates[0];
             break;
           }
         }
@@ -613,20 +733,17 @@ class AiEngineService {
     }
 
     if (!targetDate) {
-      // Data padrão: próximo dia permitido nas regras de agendamento do tenant
       const r = aiConfig?.regras_agendamento || {};
       const allowedDaysList = (Array.isArray(r.dias_atendimento) && r.dias_atendimento.length > 0)
         ? r.dias_atendimento
-        : ((Array.isArray(r.dias) && r.dias.length > 0) ? r.dias : ['sabado']);
+        : ((Array.isArray(r.dias) && r.dias.length > 0) ? r.dias : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
       const allowedIndices = allowedDaysList.map(k => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()]).filter(v => v !== undefined);
       const targetIdx = allowedIndices.length > 0 ? allowedIndices[0] : 6;
 
-      const now = new Date();
-      let cur = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+      const cur = parseLocalDate(todayBrIso);
+      cur.setDate(cur.getDate() + 1);
       for (let step = 0; step < 14; step++) {
-        if (cur.getDay() === targetIdx) {
-          break;
-        }
+        if (cur.getDay() === targetIdx) break;
         cur.setDate(cur.getDate() + 1);
       }
       targetDate = getDayOfWeekInfo(cur).isoDate;
@@ -1016,26 +1133,6 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         [tenantId]
       );
       activeLocks = panelLocksRes.rows || [];
-
-      for (const lock of activeLocks) {
-        if (lock.tipo_recorrencia === 'unica' && lock.data) {
-          if (lock.tipo_acao === 'bloquear') {
-            if (!lock.horario) {
-              // Dia inteiro travado no painel
-              if (!excludeDates.includes(lock.data)) {
-                excludeDates.push(lock.data);
-              }
-            } else {
-              // Horário específico travado no painel
-              const cleanLockTime = lock.horario.substring(0, 5);
-              const lockSlotKey = `${lock.data} ${cleanLockTime}`;
-              if (!excludeSlots.includes(lockSlotKey)) {
-                excludeSlots.push(lockSlotKey);
-              }
-            }
-          }
-        }
-      }
     } catch (lockErr) {
       console.warn('[AIEngine] Aviso ao consultar agenda_bloqueios:', lockErr.message);
     }
@@ -1054,50 +1151,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       instructionMsg = 'Para NOVA INSTALAÇÃO: informe que a visita técnica de avaliação de pontos cegos e cabeamento é 100% gratuita e sem compromisso, além de oferecer os 2 horários livres abaixo!';
     }
 
-    try {
-      // 1. Tenta obter slots reais via Google Calendar
-      if (calendarService.isConfigured && calendarService.isConfigured()) {
-        const slots = await calendarService.getNextAvailableSlots(2, fromDate, normExcludeSlots, normExcludeDates);
-        if (slots && slots.length > 0) {
-          // Filtra contra agendamentos existentes no banco de dados para evitar conflito
-          const safeCalendarSlots = [];
-          for (const s of slots) {
-            const slotTimestamp = new Date(`${s.date}T${s.time}:00-03:00`);
-            const busyCheck = await query(
-              `SELECT id FROM appointments 
-               WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' LIMIT 1`,
-              [tenantId, slotTimestamp]
-            );
-            if (busyCheck.rowCount === 0) {
-              safeCalendarSlots.push({
-                date: s.date,
-                dayOfWeek: s.dayOfWeek,
-                time: s.time,
-                description: s.label
-              });
-            }
-          }
-
-          if (safeCalendarSlots.length > 0) {
-            return {
-              success: true,
-              totalFound: safeCalendarSlots.length,
-              instruction: instructionMsg,
-              slots: safeCalendarSlots,
-              resolvedArgs: {
-                fromDate,
-                excludeDates: Array.from(new Set(normExcludeDates)),
-                excludeSlots: normExcludeSlots
-              }
-            };
-          }
-        }
-      }
-    } catch (calErr) {
-      console.warn('[AIEngine] Aviso ao consultar Google Calendar:', calErr.message);
-    }
-
-    // 2. Fallback de alta confiabilidade: calcula slots do tenant respeitando estritamente os dias e horários permitidos
+    // Fonte única de verdade: regras de dias e horários configuradas para o tenant em tenant_ai_configs
     const cfgRes = await query(`SELECT regras_agendamento FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId]);
     const aiCfg = cfgRes.rows[0]?.regras_agendamento || {};
 
@@ -1105,7 +1159,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       ? aiCfg.slots_agendamento
       : ((Array.isArray(aiCfg.slots_disponiveis) && aiCfg.slots_disponiveis.length > 0)
           ? aiCfg.slots_disponiveis
-          : ['08:00', '10:00', '12:00', '14:00', '16:00']);
+          : ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00']);
 
     const allowedDaysList = (Array.isArray(aiCfg.dias_atendimento) && aiCfg.dias_atendimento.length > 0)
       ? aiCfg.dias_atendimento
@@ -1117,75 +1171,99 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       .map(k => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()])
       .filter(idx => idx !== undefined);
 
+    const todayBrIso = getTodaySaoPauloIso();
     let cursorDate;
     if (fromDate) {
-      cursorDate = parseLocalDate(fromDate);
+      const parsedFrom = parseLocalDate(fromDate);
+      const fromIso = getDayOfWeekInfo(parsedFrom).isoDate;
+      cursorDate = fromIso < todayBrIso ? parseLocalDate(todayBrIso) : parsedFrom;
+    } else if (/\bhoje\b/i.test(recentUserMsgs)) {
+      cursorDate = parseLocalDate(todayBrIso);
     } else {
-      const now = new Date();
-      cursorDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 12, 0, 0);
+      cursorDate = parseLocalDate(todayBrIso);
+      cursorDate.setDate(cursorDate.getDate() + 1);
+    }
+
+    // Consulta intervalos ocupados no Google Calendar uma única vez para a janela de busca (sem restringir dias/horários legados)
+    let googleBusyIntervals = [];
+    if (isWarNatTech && calendarService.isConfigured && calendarService.isConfigured() && typeof calendarService.getBusyIntervals === 'function') {
+      try {
+        const rangeStart = new Date(`${getDayOfWeekInfo(cursorDate).isoDate}T00:00:00-03:00`);
+        const rangeEnd = new Date(rangeStart.getTime() + 61 * 24 * 60 * 60 * 1000);
+        googleBusyIntervals = await calendarService.getBusyIntervals(rangeStart, rangeEnd);
+      } catch (calErr) {
+        console.warn('[AIEngine] Aviso ao consultar intervalos do Google Calendar (seguindo via PostgreSQL):', calErr.message);
+      }
     }
 
     const freeSlots = [];
     let daysChecked = 0;
+    const minLeadMs = 2 * 60 * 60 * 1000;
+    const slotDurationMs = 90 * 60 * 1000;
 
     while (freeSlots.length < 2 && daysChecked < 60) {
       const info = getDayOfWeekInfo(cursorDate);
       const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
+      const dayLevelLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, null);
 
-      // Regra de Liberação Explícita (exceção aberta no painel para agendar mesmo se o dia da semana não for padrão)
-      const hasExplicitDayRelease = activeLocks.some(l => 
-        l.tipo_acao === 'liberar' && (
-          (l.tipo_recorrencia === 'unica' && l.data === info.isoDate) ||
-          (l.tipo_recorrencia === 'intervalo' && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-          (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug))))
-        )
+      const isDayManuallyExcluded = normExcludeDates.some(ex => ex === info.isoDate || ex === info.formattedBr || info.isoDate.endsWith(ex));
+      const hasAnySlotRelease = activeLocks.some(l => l.tipo_acao === 'liberar' && l.horario && (
+        (l.tipo_recorrencia === 'intervalo' && l.data && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
+        (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug)))) ||
+        ((!l.tipo_recorrencia || l.tipo_recorrencia === 'unica') && l.data === info.isoDate)
+      ));
+
+      const isDayOpen = (
+        !isDayManuallyExcluded &&
+        (!dayLevelLock || dayLevelLock.tipo_acao !== 'bloquear') &&
+        (allowedIndices.includes(info.dayIndex) || (dayLevelLock && dayLevelLock.tipo_acao === 'liberar') || hasAnySlotRelease)
       );
 
-      // Trava de dias de atendimento: se o dia não for permitido E não tiver liberação explícita, pula
-      if (allowedIndices.includes(info.dayIndex) || hasExplicitDayRelease) {
-        // Bloqueio de dia inteiro por intervalo de datas ou recorrência semanal
-        const isDayBlockedByRecurrence = activeLocks.some(l => 
-          l.tipo_acao === 'bloquear' && !l.horario && (
-            (l.tipo_recorrencia === 'intervalo' && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-            (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug))))
-          )
-        );
+      if (isDayOpen) {
+        for (const slotTime of configuredSlots) {
+          const cleanTime = String(slotTime).substring(0, 5);
+          const slotKey = `${info.isoDate} ${cleanTime}`;
+          const slotLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, cleanTime);
 
-        const isExcluded = isDayBlockedByRecurrence || normExcludeDates.some(ex => ex === info.isoDate || ex === info.formattedBr || info.isoDate.endsWith(ex));
-        if (!isExcluded) {
-          for (const slotTime of configuredSlots) {
-            const cleanTime = slotTime.substring(0, 5);
-            const slotKey = `${info.isoDate} ${cleanTime}`;
+          if (!allowedIndices.includes(info.dayIndex) && (!slotLock || slotLock.tipo_acao !== 'liberar')) {
+            continue;
+          }
+          if (slotLock && slotLock.tipo_acao === 'bloquear') {
+            continue;
+          }
+          if (normExcludeSlots.includes(slotKey) || normExcludeSlots.includes(cleanTime)) {
+            continue;
+          }
 
-            // Bloqueio de horário específico por intervalo ou recorrência semanal
-            const isSlotBlockedByRecurrence = activeLocks.some(l => 
-              l.tipo_acao === 'bloquear' && l.horario === cleanTime && (
-                (l.tipo_recorrencia === 'intervalo' && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-                (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug))))
-              )
-            );
+          const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
+          if (slotTimestamp.getTime() < Date.now() + minLeadMs) {
+            continue;
+          }
 
-            if (isSlotBlockedByRecurrence || normExcludeSlots.includes(slotKey) || normExcludeSlots.includes(cleanTime)) {
-              continue;
-            }
+          const slotEndMs = slotTimestamp.getTime() + slotDurationMs;
+          const isGoogleBusy = googleBusyIntervals.some(b => slotTimestamp.getTime() < b.end.getTime() && slotEndMs > b.start.getTime());
+          if (isGoogleBusy) {
+            continue;
+          }
 
-            // Trava anti-duplicidade no banco de dados: confere se horário já está reservado
-            const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
-            const busyCheck = await query(
-              `SELECT id FROM appointments 
-               WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' LIMIT 1`,
-              [tenantId, slotTimestamp]
-            );
+          // Trava anti-duplicidade no banco de dados (considera sobreposição de 90 min)
+          const busyCheck = await query(
+            `SELECT id FROM appointments 
+             WHERE tenant_id = $1 AND status = 'agendado'
+               AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+               AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+             LIMIT 1`,
+            [tenantId, slotTimestamp]
+          );
 
-            if (busyCheck.rowCount === 0) {
-              freeSlots.push({
-                date: info.isoDate,
-                dayOfWeek: info.dayOfWeek,
-                time: cleanTime,
-                description: `${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime}`
-              });
-              if (freeSlots.length >= 2) break;
-            }
+          if (busyCheck.rowCount === 0) {
+            freeSlots.push({
+              date: info.isoDate,
+              dayOfWeek: info.dayOfWeek,
+              time: cleanTime,
+              description: `${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime}`
+            });
+            if (freeSlots.length >= 2) break;
           }
         }
       }
@@ -1338,12 +1416,66 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       };
     }
 
-    // 2. Trava de horário ocupado / anti-choque no banco
+    // 1.5. Trava de horário já encerrado / antecedência mínima insuficiente
+    if (slotTimestamp.getTime() < Date.now() + 30 * 60 * 1000) {
+      const nextSlots = await this.executeGetSlotsTool({
+        tenantId,
+        historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
+        args: {}
+      });
+
+      return {
+        available: false,
+        date: info.isoDate,
+        dayOfWeek: info.dayOfWeek,
+        formattedBr: info.formattedBr,
+        time: cleanTime,
+        reason: 'horario_passado',
+        message: `O horário das ${cleanTime} de ${info.dayOfWeek} (${info.formattedBr}) já passou ou está muito em cima da hora.`,
+        suggestedSlots: nextSlots.slots || [],
+        instruction: `Esse horário já passou ou não tem antecedência mínima. Explique com simpatia e ofereça os horários livres em suggestedSlots!`
+      };
+    }
+
+    // 2. Trava de horário ocupado / anti-choque no banco (sobreposição 90 min)
     const busyCheck = await query(
       `SELECT id, servico FROM appointments 
-       WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' LIMIT 1`,
+       WHERE tenant_id = $1 AND status = 'agendado'
+         AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+         AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+       LIMIT 1`,
       [tenantId, slotTimestamp]
     );
+
+    // 2.5. Verifica também conflito direto no Google Calendar para a WarNat Tech
+    if (busyCheck.rowCount === 0 && calendarService.isConfigured && calendarService.isConfigured() && typeof calendarService.isSlotAvailable === 'function') {
+      try {
+        const tenantMeta = await query(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
+        if (isWarNatTechTenant(tenantId, tenantMeta.rows[0]?.nome_empresa)) {
+          const isGoogleFree = await calendarService.isSlotAvailable(slotTimestamp, new Date(slotTimestamp.getTime() + 90 * 60 * 1000));
+          if (!isGoogleFree) {
+            const nextSlots = await this.executeGetSlotsTool({
+              tenantId,
+              historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
+              args: { excludeSlots: [`${info.isoDate} ${cleanTime}`, cleanTime] }
+            });
+            return {
+              available: false,
+              date: info.isoDate,
+              dayOfWeek: info.dayOfWeek,
+              formattedBr: info.formattedBr,
+              time: cleanTime,
+              reason: 'horario_ocupado_google_calendar',
+              message: `O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) já está ocupado na agenda técnica.`,
+              suggestedSlots: nextSlots.slots || [],
+              instruction: `O horário das ${cleanTime} de ${info.dayOfWeek} (${info.formattedBr}) já possui um compromisso no Google Calendar. Ofereça os horários livres em suggestedSlots!`
+            };
+          }
+        }
+      } catch (calErr) {
+        console.warn('[AIEngine] Aviso ao checar Google Calendar em executeCheckSlotTool:', calErr.message);
+      }
+    }
 
     if (busyCheck.rowCount > 0) {
       const nextSlots = await this.executeGetSlotsTool({
@@ -1597,7 +1729,10 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
 
       const occupiedCheck = await client.query(
         `SELECT id, remote_jid FROM appointments 
-         WHERE tenant_id = $1 AND data_agendada = $2 AND status = 'agendado' AND remote_jid != $3 LIMIT 1`,
+         WHERE tenant_id = $1 AND status = 'agendado' AND remote_jid != $3
+           AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+           AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+         LIMIT 1`,
         [tenantId, apptDate, remoteJid]
       );
 
@@ -1694,9 +1829,16 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
           address,
           serviceType: finalServiceType,
           appointmentType,
-          notes
+          notes,
+          skipWindowCheck: true
         });
         calendarSynced = Boolean(calRes && calRes.success);
+        if (calendarSynced && calRes.eventId && apptId) {
+          await query(
+            `UPDATE appointments SET google_event_id = $1, google_event_link = $2 WHERE id = $3 AND tenant_id = $4`,
+            [calRes.eventId, calRes.eventLink || null, apptId, tenantId]
+          ).catch(() => {});
+        }
       } catch (calErr) {
         console.warn('[AIEngine] Falha na sincronização externa Google Calendar (compromisso local preservado):', calErr.message);
       }

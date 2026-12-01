@@ -2119,10 +2119,22 @@ async function handleV2Routes(req, res, pathname, method, body) {
         [tenantId]
       );
 
+      const cfgRes = await query(
+        `SELECT regras_agendamento, automacao_dias_semana, automacao_horario_inicio, automacao_horario_fim
+         FROM tenant_ai_configs WHERE tenant_id = $1 LIMIT 1`,
+        [tenantId]
+      );
+
       return sendJson(200, {
         success: true,
         appointments: apptRes.rows,
-        locks: locksRes.rows
+        locks: locksRes.rows,
+        scheduleRules: cfgRes.rows[0]?.regras_agendamento || null,
+        automationSchedule: {
+          dias_semana: cfgRes.rows[0]?.automacao_dias_semana || null,
+          horario_inicio: cfgRes.rows[0]?.automacao_horario_inicio || '08:00',
+          horario_fim: cfgRes.rows[0]?.automacao_horario_fim || '20:00'
+        }
       });
     }
 
