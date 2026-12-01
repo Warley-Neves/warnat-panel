@@ -2552,6 +2552,37 @@ async function handleV2Routes(req, res, pathname, method, body) {
       return sendJson(201, { success: true, proposal });
     }
 
+    const propUpdateMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/proposals\/([^/]+)$/);
+    if (propUpdateMatch && method === 'PUT') {
+      const propId = propUpdateMatch[1];
+      const { status, motivo_perda } = body;
+      if (!status) {
+        return sendJson(400, { success: false, error: 'status é obrigatório.' });
+      }
+      const updProp = await query(
+        `UPDATE crm_proposals SET status = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+        [status, propId, tenantId]
+      );
+      if (updProp.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Proposta não encontrada neste tenant.' });
+      }
+      const proposal = updProp.rows[0];
+      if (proposal.session_id) {
+        if (status === 'aceita') {
+          await query(
+            `UPDATE chat_sessions SET etapa_funil = 'ganho', last_interaction = now() WHERE id = $1 AND tenant_id = $2`,
+            [proposal.session_id, tenantId]
+          );
+        } else if (status === 'recusada') {
+          await query(
+            `UPDATE chat_sessions SET etapa_funil = 'perdido', motivo_perda = COALESCE($1, motivo_perda), last_interaction = now() WHERE id = $2 AND tenant_id = $3`,
+            [motivo_perda || 'Proposta recusada', proposal.session_id, tenantId]
+          );
+        }
+      }
+      return sendJson(200, { success: true, proposal });
+    }
+
     if (pathname === '/api/v2/tenant/crm/followups' && method === 'GET') {
       const parsedQuery = url.parse(req.url, true).query;
       const statusFilter = parsedQuery.status || null;

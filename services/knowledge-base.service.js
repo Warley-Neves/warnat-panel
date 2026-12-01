@@ -329,9 +329,9 @@ class KnowledgeBaseService {
       }
     ];
 
+    let indexedFromDisk = 0;
     for (const doc of officialDocs) {
       if (!fs.existsSync(doc.path)) {
-        console.warn(`[KnowledgeBase] Documento oficial não encontrado no disco: ${doc.path}`);
         continue;
       }
 
@@ -355,6 +355,36 @@ class KnowledgeBaseService {
           versao: doc.versao
         });
         console.log(`✅ [KnowledgeBase] ${filename} indexado com sucesso para WarNat Tech.`);
+      }
+      indexedFromDisk++;
+    }
+
+    // Fallback para ambiente cloud/container (Render) caso os arquivos locais D:\ não existam
+    if (indexedFromDisk === 0) {
+      const existingAny = await query(
+        `SELECT id FROM knowledge_documents WHERE tenant_id = $1 LIMIT 1`,
+        [tenantId]
+      );
+      if (existingAny.rowCount === 0) {
+        const baselineHtml = `<html><body>
+          <h1>Manual Oficial WarNat Tech - Metodologia WISE & Políticas Comerciais</h1>
+          <p>Atuação em Belo Horizonte, Barreiro e Grande BH/RMBH com sistemas de câmeras de segurança CFTV HD, IP, Wi-Fi, visão noturna e acesso remoto via celular.</p>
+          <h2>Metodologia e Funil Consultivo WISE (4 Estágios)</h2>
+          <p>1. Topo/Abertura: Identificação como Nat (assistente virtual IA), transparência e opção de atendente humano. Perguntar se é nova instalação ou manutenção/reparo, sem mencionar horários ou taxas na saudação.</p>
+          <p>2. Qualificação: Coletar 1 pergunta por vez dos 4 dados essenciais: bairro/cidade em BH ou RMBH, tipo de imóvel (casa, apartamento, comércio, condomínio ou escritório), principal preocupação e faixa de investimento pretendida.</p>
+          <p>3. Fundo/Proposta Técnica: Tiers de projeto Essential (Full HD custo-benefício), Plus ⭐ (IA perimetral e visão noturna colorida) e Premium (4K com nobreak e redundância). Pagamento até 6x sem juros ou de 7x a 12x com taxa de 1,5% ao mês.</p>
+          <p>4. Política de Visitas: Visita técnica de diagnóstico é gratuita exclusivamente para nova instalação. Manutenção/reparo possui taxa de visita de R$ 140,00 integralmente abatida no valor do conserto. Atendimento de segunda a sábado, 08:00 às 20:00 (slots 08:00, 10:00, 12:00, 14:00, 16:00, 18:00).</p>
+          <p>5. Pós-venda: Validação técnica 24/48h, acompanhamento D+7 e revisão preventiva D+30 com opção de manutenção recorrente (MRR).</p>
+        </body></html>`;
+        await this.indexDocument({
+          tenantId,
+          titulo: 'Manual Oficial WarNat Tech - Funil WISE & Regras CFTV',
+          filename: 'warnat-oficial-wise.html',
+          buffer: Buffer.from(baselineHtml, 'utf8'),
+          mimeType: 'text/html',
+          versao: 'v3.0'
+        });
+        console.log('✅ [KnowledgeBase] Base oficial baseline indexada em ambiente cloud para WarNat Tech.');
       }
     }
   }

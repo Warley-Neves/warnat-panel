@@ -1266,6 +1266,8 @@ const server = http.createServer(async (req, res) => {
 const { runMigration } = require('../database/migrator');
 const { seedWarNatTech } = require('../database/seed_warnat');
 const afterHoursFollowupService = require('../services/after-hours-followup.service');
+const knowledgeBaseService = require('../services/knowledge-base.service');
+const { startFollowupsWorker } = require('../scripts/process_followups');
 
 // Tratamento global de exceções para imunidade a interrupção por crashes assíncronos
 process.on('uncaughtException', (err) => {
@@ -1290,14 +1292,18 @@ server.listen(PORT, '0.0.0.0', () => {
   // Executa migração idempotente e seed da WarNat Tech em background ao iniciar o servidor
   runMigration()
     .then(async () => {
-      console.log('✅ [Database] Schema multi-tenant (8 tabelas) sincronizado com sucesso.');
+      console.log('✅ [Database] Schema multi-tenant (12+ tabelas) sincronizado com sucesso.');
       try {
-        await seedWarNatTech();
+        const seedRes = await seedWarNatTech();
+        if (seedRes && seedRes.tenantId) {
+          await knowledgeBaseService.syncOfficialWarNatTechDocs(seedRes.tenantId);
+        }
       } catch (seedErr) {
-        console.warn('⚠️ [Database Warning] Seed:', seedErr.message);
+        console.warn('⚠️ [Database Warning] Seed/RAG:', seedErr.message);
       }
-      // Inicia monitor de retomada automática no início do horário de atendimento
+      // Inicia monitor de retomada automática no início do horário de atendimento e worker de follow-ups
       afterHoursFollowupService.start(30000);
+      startFollowupsWorker(5 * 60 * 1000);
     })
     .catch((err) => console.warn('⚠️ [Database Warning] Falha na auto-migração/seed de inicialização:', err.message));
 });

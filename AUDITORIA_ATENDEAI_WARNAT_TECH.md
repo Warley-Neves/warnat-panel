@@ -99,9 +99,10 @@
 4. Acessar **CRM & Pipeline** para visualizar todas as etapas do funil no Kanban horizontal, filtro por etapa e `Score de Qualificação` nos cards.
 5. Consultar `/api/health` e `/api/health/ready` para monitoramento de saúde.
 
+- `Follow-ups` automáticos (`48h`, `D+7`, `D+30`): worker integrado em `panel/server.js` via `startFollowupsWorker` (execução automática a cada 5 minutos após inicialização) + sincronização automática da Base de Conhecimento na inicialização.
+
 ---
 
 ## 7. Pendências Residuais
 
-- Configurar credenciais válidas de **OpenAI**, **Google Calendar**, **Evolution API** e **Pagar.me** no ambiente de produção para ativar e validar os disparos externos ao vivo (`BLOQUEADO POR CREDENCIAL`).
-- Agendar a execução periódica de `node scripts/process_followups.js` (cron/worker no servidor de produção) para disparo automático de follow-ups vencidos (`48h`, `D+7`, `D+30`).
+- Configurar/validar credenciais de **OpenAI**, **Google Calendar**, **Evolution API** e **Pagar.me** nas variáveis de ambiente de produção para ativar e homologar os disparos externos ao vivo (`BLOQUEADO POR CREDENCIAL`).
