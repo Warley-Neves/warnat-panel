@@ -3209,11 +3209,12 @@ async function handleV2Routes(req, res, pathname, method, body) {
 
         // Auto-provisiona instância WhatsApp
         const instanceSlug = `${nome_empresa.toLowerCase().replace(/[^a-z0-9]/g, '-')}-${newTenant.id.substring(0, 6)}`;
+        const baseHookHost = (process.env.RENDER_EXTERNAL_URL || process.env.PANEL_URL || 'https://warnat-panel-zro1.onrender.com').replace(/\/$/, '');
         await client.query(
           `INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, instance_token, status, webhook_url)
-           VALUES ($1, $2, $3, 'disconnected', 'https://warnat-panel.onrender.com/api/webhook/whatsapp')
+           VALUES ($1, $2, $3, 'disconnected', $4)
            ON CONFLICT (instance_name) DO NOTHING`,
-          [newTenant.id, instanceSlug, `token-${instanceSlug}`]
+          [newTenant.id, instanceSlug, `token-${instanceSlug}`, `${baseHookHost}/api/webhook/whatsapp`]
         );
 
         // Inicializa configuração de IA

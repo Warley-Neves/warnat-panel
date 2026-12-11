@@ -70,8 +70,8 @@ function buildDefaults() {
     // Quando a automacao atua (por dia da semana, 0 = domingo)
     businessHours: bh,
 
-    // Quando visitas tecnicas / instalacoes podem ser marcadas (cada janela gera horarios automaticamente)
-    bookingWindows: [{ day: 6, start: '08:00', end: '18:00' }],
+    // Quando visitas tecnicas / instalacoes podem ser marcadas (segunda a sábado, 08:00 às 18:00)
+    bookingWindows: [1, 2, 3, 4, 5, 6].map(day => ({ day, start: '08:00', end: '18:00' })),
     visitDurationMinutes: 90,
     bufferMinutes: 30,
     minLeadHours: 2

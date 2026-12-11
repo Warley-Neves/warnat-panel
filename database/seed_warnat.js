@@ -98,6 +98,13 @@ async function seedWarNatTech() {
     }
 
     // 5. Cadastrar / Vincular Instância do WhatsApp da Evolution API
+    const panelBaseUrl = (
+      process.env.RENDER_EXTERNAL_URL ||
+      process.env.PANEL_URL ||
+      'https://warnat-panel-zro1.onrender.com'
+    ).replace(/\/$/, '');
+    const defaultWebhookUrl = `${panelBaseUrl}/api/webhook/whatsapp`;
+
     const existingInstance = await client.query(
       `SELECT id, instance_name FROM tenant_whatsapp_instances WHERE tenant_id = $1 LIMIT 1`,
       [tenantId]
@@ -107,10 +114,13 @@ async function seedWarNatTech() {
         `UPDATE tenant_whatsapp_instances
          SET status = 'open',
              numero_telefone = COALESCE(numero_telefone, '5531983525816'),
-             webhook_url = COALESCE(webhook_url, 'https://warnat-panel.onrender.com/api/webhook/whatsapp'),
+             webhook_url = CASE
+               WHEN webhook_url IS NULL OR webhook_url LIKE '%warnat-panel.onrender.com%' THEN $2
+               ELSE webhook_url
+             END,
              updated_at = now()
          WHERE tenant_id = $1`,
-        [tenantId]
+        [tenantId, defaultWebhookUrl]
       );
       console.log(`ℹ️ Instância WhatsApp existente mantida para tenant ${tenantId} (${existingInstance.rows[0].instance_name})`);
     } else {
@@ -118,23 +128,25 @@ async function seedWarNatTech() {
       await client.query(
         `INSERT INTO tenant_whatsapp_instances (
            tenant_id, instance_name, instance_token, numero_telefone, status, webhook_url
-         ) VALUES ($1, $2, 'token-interno-warnat-123', '5531983525816', 'open', 'https://warnat-panel.onrender.com/api/webhook/whatsapp')
+         ) VALUES ($1, $2, 'token-interno-warnat-123', '5531983525816', 'open', $3)
          ON CONFLICT (instance_name)
          DO UPDATE SET
            tenant_id = EXCLUDED.tenant_id,
            numero_telefone = EXCLUDED.numero_telefone,
+           webhook_url = EXCLUDED.webhook_url,
            status = 'open',
            updated_at = now()`,
-        [tenantId, instanceName]
+        [tenantId, instanceName, defaultWebhookUrl]
       );
       console.log(`✅ Instância WhatsApp "${instanceName}" vinculada ao tenant WarNat Tech com número (31) 98352-5816.`);
     }
 
-    // 4. Cadastrar Regras da IA e Prompt Compiler Dinâmico
+    // 4. Cadastrar Regras da IA e Prompt Compiler Dinâmico (Parametrização Completa WarNat Tech)
     const servicosOferecidos = [
       'Nova instalação de sistemas de câmeras de segurança e CFTV HD / IP / Wi-Fi',
       'Manutenção, reparo, troca de fontes, câmeras queimadas e reconfiguração de DVR/NVR',
-      'Configuração de visualização remota das câmeras pelo celular'
+      'Configuração de visualização remota das câmeras pelo celular',
+      'Projetos residenciais, comerciais e condominiais e manutenção recorrente (MRR)'
     ];
 
     const regrasAgendamento = {
@@ -143,12 +155,19 @@ async function seedWarNatTech() {
       horario_inicio: '08:00',
       horario_fim: '20:00',
       slots_agendamento: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'],
+      duracao_minutos: 90,
+      buffer_minutos: 30,
+      antecedencia_minima_horas: 2,
       politica_visita_gratuita: 'A visita técnica de diagnóstico e avaliação de pontos cegos é 100% gratuita e sem compromisso exclusivamente para NOVAS INSTALAÇÕES de câmeras.',
       taxa_manutencao: 'Para manutenção ou reparo em câmeras existentes, a taxa de visita técnica é de R$ 140,00, valor integralmente aproveitado e abatido no conserto.',
       politica_instalacao: 'JAMAIS realizamos instalação no mesmo dia. Primeiro fazemos uma visita técnica no local para avaliação e orçamento; após a aprovação do cliente para o orçamento, marcamos a instalação.'
     };
 
     const politicasComerciaisWarNat = 'Jamais instalamos no mesmo dia: primeiro fazemos a visita técnica no local para avaliação de pontos cegos e orçamento; somente após a aprovação do cliente para o orçamento marcamos a instalação. A visita técnica é gratuita e sem compromisso exclusivamente para nova instalação; para manutenção/reparo, há taxa de visita técnica de R$ 140,00 integralmente abatida no conserto. Parcelamento em até 6x sem juros ou de 7x a 12x com taxa de 1,5% ao mês.';
+    const diretrizesFunilWarNat = '1. Abertura: apresentar-se como Nat (assistente virtual IA da WarNat Tech), informar que o cliente pode pedir atendimento humano a qualquer momento e perguntar se é nova instalação ou manutenção/reparo, sem citar taxa ou horários na saudação.\n2. Qualificação consultiva (1 pergunta por vez): coletar bairro/cidade em BH ou RMBH, tipo de imóvel (casa, apartamento, comércio, condomínio ou escritório), principal preocupação e faixa de investimento pretendida.\n3. Agenda protegida: consultar e ofertar horários somente após concluir os 4 dados essenciais.\n4. Pós-agendamento: confirmar nome completo e endereço do imóvel, jamais instalar no mesmo dia (primeiro visita técnica, instalação somente após aprovação do orçamento) e acompanhar D+7 e D+30.';
+    const instrucoesPersonalizadasWarNat = 'Respostas padrão em texto consultivo, humanizado e transparente; áudio somente se configurado; respeitar pausa automática de 45 minutos após intervenção humana; notificar o responsável Warley Santos ao concluir os 4 dados de qualificação; respeitar estritamente bloqueios e liberações do calendário interno do painel.';
+    const mensagemChamadaWarNat = 'Olá! Vi que você tentou me ligar por chamada. Como sou a assistente virtual Nat e nossos técnicos estão em visitas técnicas em campo, nosso atendimento aqui pelo WhatsApp é realizado com total agilidade por mensagens de áudio e texto! Como posso te ajudar agora? Pode me mandar um áudio ou escrever aqui o que precisa!';
+    const foraExpedienteMsgWarNat = 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 20:00. Registramos sua mensagem e responderemos assim que retornarmos!';
 
     await client.query(
       `INSERT INTO tenant_ai_configs (
@@ -164,13 +183,27 @@ async function seedWarNatTech() {
          servicos_recusados,
          regras_agendamento,
          politicas_comerciais,
+         instrucoes_personalizadas,
+         nicho_atuacao,
+         tipo_negocio,
+         objetivo_funil,
+         pergunta_inicial_qualificacao,
+         diretrizes_funil,
          whatsapp_notificacao_humana,
          pausa_automatica_minutos,
          atender_chamadas,
+         mensagem_chamada,
          responder_com_audio,
          voz_ia,
+         tempo_resposta_segundos,
+         automacao_horario_ativo,
+         automacao_dias_semana,
+         automacao_horario_inicio,
+         automacao_horario_fim,
+         automacao_enviar_msg_fora_expediente,
+         automacao_fora_expediente_msg,
          updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, now())
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, now())
        ON CONFLICT (tenant_id)
        DO UPDATE SET
          modo_atendimento = COALESCE(tenant_ai_configs.modo_atendimento, EXCLUDED.modo_atendimento),
@@ -182,32 +215,73 @@ async function seedWarNatTech() {
          sobre_empresa = EXCLUDED.sobre_empresa,
          servicos_oferecidos = EXCLUDED.servicos_oferecidos,
          servicos_recusados = EXCLUDED.servicos_recusados,
-         regras_agendamento = EXCLUDED.regras_agendamento,
+         regras_agendamento = CASE
+           WHEN tenant_ai_configs.regras_agendamento IS NULL
+             OR tenant_ai_configs.regras_agendamento->>'duracao_minutos' IS NULL
+           THEN EXCLUDED.regras_agendamento
+           ELSE tenant_ai_configs.regras_agendamento
+         END,
          politicas_comerciais = EXCLUDED.politicas_comerciais,
+         instrucoes_personalizadas = COALESCE(NULLIF(tenant_ai_configs.instrucoes_personalizadas, ''), EXCLUDED.instrucoes_personalizadas),
+         nicho_atuacao = COALESCE(NULLIF(tenant_ai_configs.nicho_atuacao, ''), EXCLUDED.nicho_atuacao),
+         tipo_negocio = COALESCE(NULLIF(tenant_ai_configs.tipo_negocio, ''), EXCLUDED.tipo_negocio),
+         objetivo_funil = COALESCE(NULLIF(tenant_ai_configs.objetivo_funil, ''), EXCLUDED.objetivo_funil),
+         pergunta_inicial_qualificacao = COALESCE(NULLIF(tenant_ai_configs.pergunta_inicial_qualificacao, ''), EXCLUDED.pergunta_inicial_qualificacao),
+         diretrizes_funil = COALESCE(NULLIF(tenant_ai_configs.diretrizes_funil, ''), EXCLUDED.diretrizes_funil),
          whatsapp_notificacao_humana = EXCLUDED.whatsapp_notificacao_humana,
          pausa_automatica_minutos = EXCLUDED.pausa_automatica_minutos,
          atender_chamadas = COALESCE(tenant_ai_configs.atender_chamadas, EXCLUDED.atender_chamadas),
+         mensagem_chamada = COALESCE(NULLIF(tenant_ai_configs.mensagem_chamada, ''), EXCLUDED.mensagem_chamada),
          responder_com_audio = COALESCE(tenant_ai_configs.responder_com_audio, EXCLUDED.responder_com_audio),
          voz_ia = COALESCE(tenant_ai_configs.voz_ia, EXCLUDED.voz_ia),
+         tempo_resposta_segundos = COALESCE(tenant_ai_configs.tempo_resposta_segundos, EXCLUDED.tempo_resposta_segundos),
+         automacao_horario_ativo = COALESCE(tenant_ai_configs.automacao_horario_ativo, EXCLUDED.automacao_horario_ativo),
+         automacao_dias_semana = COALESCE(tenant_ai_configs.automacao_dias_semana, EXCLUDED.automacao_dias_semana),
+         automacao_horario_inicio = COALESCE(NULLIF(tenant_ai_configs.automacao_horario_inicio, ''), EXCLUDED.automacao_horario_inicio),
+         automacao_horario_fim = CASE
+           WHEN tenant_ai_configs.automacao_horario_fim IS NULL OR tenant_ai_configs.automacao_horario_fim = '18:00'
+           THEN EXCLUDED.automacao_horario_fim
+           ELSE tenant_ai_configs.automacao_horario_fim
+         END,
+         automacao_enviar_msg_fora_expediente = COALESCE(tenant_ai_configs.automacao_enviar_msg_fora_expediente, EXCLUDED.automacao_enviar_msg_fora_expediente),
+         automacao_fora_expediente_msg = CASE
+           WHEN tenant_ai_configs.automacao_fora_expediente_msg IS NULL OR tenant_ai_configs.automacao_fora_expediente_msg LIKE '%18:00%'
+           THEN EXCLUDED.automacao_fora_expediente_msg
+           ELSE tenant_ai_configs.automacao_fora_expediente_msg
+         END,
          updated_at = now()`,
       [
         tenantId,
         'automacao',
         'Nat',
         'Warley Santos',
-        'Belo Horizonte, Barreiro e Grande BH',
+        'Belo Horizonte, Barreiro e Grande BH/RMBH',
         140.00,
         'profissional_humanizado',
-        'Especialistas em Sistemas de Câmeras de Segurança e CFTV (Residencial, Comercial e Condominial) em Belo Horizonte, Barreiro e Grande BH, liderados pelo especialista técnico Warley Santos.',
+        'Especialistas em Sistemas de Câmeras de Segurança e CFTV (Residencial, Comercial e Condominial) em Belo Horizonte, Barreiro e Grande BH/RMBH, liderados pelo especialista técnico Warley Santos.',
         JSON.stringify(servicosOferecidos),
         'Não atendemos pintura, alarmes veiculares, decorações, buffet, pedreiro ou conserto de eletrodomésticos. Nosso foco é 100% exclusivo em câmeras de segurança e CFTV.',
         JSON.stringify(regrasAgendamento),
         politicasComerciaisWarNat,
+        instrucoesPersonalizadasWarNat,
+        'Segurança Eletrônica, Câmeras de Segurança e CFTV',
+        'servicos',
+        'agendamento',
+        'Você precisa de uma nova instalação de câmeras de segurança ou de manutenção/reparo em um sistema já existente?',
+        diretrizesFunilWarNat,
         '5531983525816',
         45,
         true,
+        mensagemChamadaWarNat,
         'texto',
-        'nova'
+        'nova',
+        3,
+        true,
+        JSON.stringify(['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']),
+        '08:00',
+        '20:00',
+        true,
+        foraExpedienteMsgWarNat
       ]
     );
     console.log(`✅ Regras da IA e políticas comerciais da WarNat Tech configuradas no banco com notificação em 5531983525816.`);
