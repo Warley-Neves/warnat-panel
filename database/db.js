@@ -1,12 +1,13 @@
 // ==============================================================================
-// Pool Central de Conexão PostgreSQL + Fallback Automático Embutido (PGlite)
+// Pool Central de Conexão PostgreSQL + Fallback Automático SQLite Leve (sql.js)
 // - Usa PostgreSQL externo quando disponível (Docker / Cloud DATABASE_URL)
-// - Se o banco externo parar/expirar ou USE_EMBEDDED_DB=true, assume PGlite local
+// - Se o banco externo parar/expirar ou USE_EMBEDDED_DB=true, assume SQLite embutido (~49MB RAM)
 // ==============================================================================
 
 const { Pool } = require('pg');
 const path = require('path');
 const fs = require('fs');
+const { SqlitePgAdapter } = require('./sqlite-pg-adapter');
 
 // Carregar .env se não estiver no process.env
 const envPath = path.resolve(__dirname, '..', '.env');
@@ -50,63 +51,18 @@ if (connectionString) {
 }
 
 let pgPool = null;
-let pgliteInstance = null;
-let activeMode = null; // 'postgres' | 'embedded-pglite'
+let sqliteAdapter = null;
+let activeMode = null; // 'postgres' | 'embedded-sqlite'
 let initPromise = null;
 let closed = false;
 
-// Mutex assíncrono para serializar transações e consultas no PGlite sem colisão
-let pgliteQueue = Promise.resolve();
-function acquirePgliteLock() {
-  let releaseFn;
-  const next = new Promise(resolve => {
-    releaseFn = resolve;
-  });
-  const waitPrev = pgliteQueue;
-  pgliteQueue = pgliteQueue.then(() => next);
-  return waitPrev.then(() => {
-    let released = false;
-    return () => {
-      if (!released) {
-        released = true;
-        releaseFn();
-      }
-    };
-  });
-}
-
-function sanitizeDdlForPglite(sql) {
-  return String(sql)
-    .replace(/^\s*CREATE EXTENSION\s+IF NOT EXISTS\s+"(?:uuid-ossp|pgcrypto)";\s*$/gmi, '');
-}
-
-async function execPgliteRaw(text, params) {
-  const hasParams = Array.isArray(params) && params.length > 0;
-  const cleanSql = String(text || '');
-
-  // Comandos multi-statement / DDL complexo (ex: schema.sql) usam pg.exec()
-  if (!hasParams && (cleanSql.includes('DO $$') || (cleanSql.match(/;/g) || []).length > 1)) {
-    await pgliteInstance.exec(sanitizeDdlForPglite(cleanSql));
-    return { rows: [], rowCount: 0 };
-  }
-
-  const cleanParams = hasParams ? params.map(v => (v === undefined ? null : v)) : undefined;
-  const res = await pgliteInstance.query(cleanSql, cleanParams);
-  const rows = res?.rows || [];
-  const rowCount = res?.rowCount !== undefined
-    ? res.rowCount
-    : (res?.affectedRows !== undefined && !/^\s*(SELECT|WITH)\b/i.test(cleanSql) ? res.affectedRows : rows.length);
-  return { rows, rowCount };
-}
-
-async function initEmbeddedPglite(reason) {
-  const { PGlite } = require('@electric-sql/pglite');
-  const dataDir = env('PGLITE_DATA_DIR', path.resolve(__dirname, '..', 'data', 'pglite'));
-  fs.mkdirSync(dataDir, { recursive: true });
-  pgliteInstance = new PGlite(dataDir);
-  await pgliteInstance.waitReady;
-  activeMode = 'embedded-pglite';
-  console.warn(`⚠️ [Database] ${reason}. Modo PostgreSQL Embutido (PGlite) ATIVO em "${dataDir}"!`);
+async function initEmbeddedSqlite(reason) {
+  const dbPath = env('SQLITE_DB_PATH', path.resolve(__dirname, '..', 'data', 'warnat.sqlite'));
+  const adapter = new SqlitePgAdapter(dbPath);
+  await adapter.init();
+  sqliteAdapter = adapter;
+  activeMode = 'embedded-sqlite';
+  console.warn(`⚠️ [Database] ${reason}. Banco Embutido SQLite (sql.js) ATIVO em "${dbPath}"!`);
 }
 
 async function ensureReady() {
@@ -116,7 +72,7 @@ async function ensureReady() {
   initPromise = (async () => {
     const forceEmbedded = String(env('USE_EMBEDDED_DB', '')).toLowerCase() === 'true';
     if (forceEmbedded) {
-      await initEmbeddedPglite('USE_EMBEDDED_DB=true configurado');
+      await initEmbeddedSqlite('USE_EMBEDDED_DB=true configurado');
       return activeMode;
     }
 
@@ -135,7 +91,7 @@ async function ensureReady() {
       return activeMode;
     } catch (err) {
       await candidatePool.end().catch(() => {});
-      await initEmbeddedPglite(`PostgreSQL externo indisponível (${err.message})`);
+      await initEmbeddedSqlite(`PostgreSQL externo indisponível (${err.message})`);
       return activeMode;
     }
   })();
@@ -148,13 +104,7 @@ async function query(text, params) {
   if (mode === 'postgres') {
     return pgPool.query(text, params);
   }
-
-  const release = await acquirePgliteLock();
-  try {
-    return await execPgliteRaw(text, params);
-  } finally {
-    release();
-  }
+  return sqliteAdapter.query(text, params);
 }
 
 async function getClient() {
@@ -162,18 +112,7 @@ async function getClient() {
   if (mode === 'postgres') {
     return pgPool.connect();
   }
-
-  const releaseLock = await acquirePgliteLock();
-  let released = false;
-  return {
-    query: (text, params) => execPgliteRaw(text, params),
-    release: () => {
-      if (!released) {
-        released = true;
-        releaseLock();
-      }
-    }
-  };
+  return sqliteAdapter.getClient();
 }
 
 const pool = {
@@ -186,8 +125,8 @@ const pool = {
     if (pgPool) {
       await pgPool.end().catch(() => {});
     }
-    if (pgliteInstance) {
-      await pgliteInstance.close().catch(() => {});
+    if (sqliteAdapter) {
+      await sqliteAdapter.close().catch(() => {});
     }
   }
 };

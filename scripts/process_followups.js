@@ -17,17 +17,14 @@ async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = f
     `SELECT f.id, f.tenant_id, f.session_id, f.tipo, f.data_prevista, f.mensagem_planejada,
             s.remote_jid, s.status_atendimento,
             c.modo_atendimento,
-            i.instance_name
+            (SELECT twi.instance_name
+             FROM tenant_whatsapp_instances twi
+             WHERE twi.tenant_id = f.tenant_id
+             ORDER BY (CASE WHEN twi.status = 'open' THEN 0 ELSE 1 END), twi.updated_at DESC
+             LIMIT 1) as instance_name
      FROM crm_followups f
      JOIN chat_sessions s ON s.id = f.session_id AND s.tenant_id = f.tenant_id
      LEFT JOIN tenant_ai_configs c ON c.tenant_id = f.tenant_id
-     LEFT JOIN LATERAL (
-       SELECT instance_name
-       FROM tenant_whatsapp_instances twi
-       WHERE twi.tenant_id = f.tenant_id
-       ORDER BY (CASE WHEN twi.status = 'open' THEN 0 ELSE 1 END), twi.updated_at DESC
-       LIMIT 1
-     ) i ON true
      WHERE f.status = 'pendente'
        AND f.data_prevista <= NOW()
        AND COALESCE(s.status_atendimento, 'ia_ativa') != 'manual'
