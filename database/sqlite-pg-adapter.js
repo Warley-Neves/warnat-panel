@@ -566,7 +566,8 @@ function translatePgToSqlite(rawSql) {
   sql = sql.replace(/E'\\n'/g, 'char(10)').replace(/E'\r?\n'/g, 'char(10)');
 
   // Remove casts de tipo PostgreSQL (::jsonb, ::timestamptz, ::uuid, ::int, ::numeric, ::text[], etc.)
-  sql = sql.replace(/::(?:jsonb|json|timestamptz|timestamp|date|uuid|text\[\]|text|varchar(?:\(\d+\))?|numeric|int(?:eger)?|boolean|bool|real)\b/gi, '');
+  sql = sql.replace(/::text\[\]/gi, '');
+  sql = sql.replace(/::(?:jsonb|json|timestamptz|timestamp|date|uuid|text|varchar(?:\(\d+\))?|numeric|int(?:eger)?|boolean|bool|real)\b/gi, '');
 
   // Em DDL CREATE TABLE no SQLite, DEFAULT now() precisa de parênteses DEFAULT (now())
   sql = sql.replace(/\bDEFAULT\s+now\(\)/gi, 'DEFAULT (now())');

@@ -157,7 +157,7 @@ class WebhookController {
 
         // Se conectou, garante que o webhook está ativo na Evolution API
         if (normalizedState === 'open') {
-          const defaultWebhook = evolutionService.getDefaultWebhookUrl ? evolutionService.getDefaultWebhookUrl() : 'https://warnat-panel.onrender.com/api/webhook/whatsapp';
+          const defaultWebhook = evolutionService.getDefaultWebhookUrl ? evolutionService.getDefaultWebhookUrl() : 'https://warnat-panel-zro1.onrender.com/api/webhook/whatsapp';
           evolutionService.setWebhook(instanceName, defaultWebhook).catch(() => {});
         }
       }
@@ -412,14 +412,30 @@ class WebhookController {
       };
     }
 
+    // Resolve JID equivalente brasileiro (8 vs 9 dígitos após DDD) para evitar sessões duplicadas
+    const buildBrJidCandidates = (jid) => {
+      const list = [jid];
+      const m = String(jid || '').match(/^55(\d{2})(9?)(\d{8})@s\.whatsapp\.net$/i);
+      if (m) {
+        const [, ddd, nine, core] = m;
+        const alt = nine ? `55${ddd}${core}@s.whatsapp.net` : `55${ddd}9${core}@s.whatsapp.net`;
+        if (!list.includes(alt)) list.push(alt);
+      }
+      return list;
+    };
+
+    const jidCandidates = buildBrJidCandidates(effectiveJid);
+
     // ============================================================================
     // 2. OBTÉM OU CRIA A SESSÃO DO CLIENTE NO BANCO DE DADOS
     // ============================================================================
     let sessionRes = await query(
-      `SELECT id, status_atendimento, paused_until, etapa_funil, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at 
+      `SELECT id, remote_jid, status_atendimento, paused_until, etapa_funil, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at 
        FROM chat_sessions 
-       WHERE tenant_id = $1 AND remote_jid = $2`,
-      [tenantId, effectiveJid]
+       WHERE tenant_id = $1 AND remote_jid = ANY($2::text[])
+       ORDER BY (CASE WHEN remote_jid = $3 THEN 0 ELSE 1 END), last_interaction DESC
+       LIMIT 1`,
+      [tenantId, jidCandidates, effectiveJid]
     );
 
     let session;
@@ -436,12 +452,15 @@ class WebhookController {
       const newSession = await query(
         `INSERT INTO chat_sessions (tenant_id, remote_jid, client_name, status_atendimento, etapa_funil, paused_until, last_interaction)
          VALUES ($1, $2, $3, $4, $5, $6, now())
-         RETURNING id, status_atendimento, paused_until, etapa_funil, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at`,
+         RETURNING id, remote_jid, status_atendimento, paused_until, etapa_funil, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at`,
         [tenantId, effectiveJid, pushName, initialStatus, isManualTenant ? 'manual' : 'novo', initialPausedUntil]
       );
       session = newSession.rows[0];
     } else {
       session = sessionRes.rows[0];
+      if (session.remote_jid && session.remote_jid !== effectiveJid) {
+        effectiveJid = session.remote_jid;
+      }
       await query(
         `UPDATE chat_sessions 
          SET last_interaction = now(), client_name = COALESCE($1, NULLIF(TRIM(client_name), ''))

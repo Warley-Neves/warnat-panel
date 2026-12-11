@@ -133,7 +133,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
     // --------------------------------------------------------------------------
     // 1.1 WEBHOOKS PÚBLICOS (WHATSAPP & PAGAR.ME V5 COM HMAC E IDEMPOTÊNCIA)
     // --------------------------------------------------------------------------
-    if ((pathname === '/api/v2/webhook/whatsapp' || pathname === '/api/v2/webhooks/whatsapp' || pathname === '/api/webhook/whatsapp') && method === 'POST') {
+    if ((pathname === '/api/v2/webhook/whatsapp' || pathname.startsWith('/api/v2/webhook/whatsapp/') || pathname === '/api/v2/webhooks/whatsapp' || pathname === '/api/webhook/whatsapp' || pathname.startsWith('/api/webhook/whatsapp/')) && method === 'POST') {
       try {
         webhookController.handleWebhook(body).catch(e => console.error('[Webhook] Async error:', e.message));
         return sendJson(200, { received: true });
@@ -375,7 +375,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
         liveStatus = statusRes.state === 'open' ? 'open' : statusRes.state === 'connecting' ? 'connecting' : 'disconnected';
         await query(`UPDATE tenant_whatsapp_instances SET status = $1 WHERE id = $2`, [liveStatus, instance.id]);
         if (liveStatus === 'open') {
-          const defaultWebhook = evolutionService.getDefaultWebhookUrl ? evolutionService.getDefaultWebhookUrl() : 'https://warnat-panel.onrender.com/api/webhook/whatsapp';
+          const defaultWebhook = evolutionService.getDefaultWebhookUrl ? evolutionService.getDefaultWebhookUrl() : 'https://warnat-panel-zro1.onrender.com/api/webhook/whatsapp';
           evolutionService.setWebhook(instance.instance_name, defaultWebhook).catch(() => {});
 
           // Auto-sincronização de histórico em background caso o tenant ainda não tenha mensagens no banco
@@ -384,7 +384,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
               const msgCount = parseInt(cntRes.rows[0]?.cnt || 0, 10);
               if (msgCount === 0) {
                 console.log(`[WhatsAppStatus] Tenant ${tenantId} conectado sem histórico salvo. Disparando sync inicial de histórico em background...`);
-                historySyncService.syncTenantHistory(tenantId).catch(err => {
+                historySyncService.syncTenantHistory(tenantId, { preserveAutomation: true }).catch(err => {
                   console.warn(`[WhatsAppStatus] Erro no sync automático inicial de histórico (${tenantId}):`, err.message);
                 });
               }
@@ -510,8 +510,11 @@ async function handleV2Routes(req, res, pathname, method, body) {
           });
         }
 
-        // Inicia em background
-        const syncPromise = historySyncService.syncTenantHistory(tenantId);
+        // Inicia em background preservando modo de automação ativo
+        const syncPromise = historySyncService.syncTenantHistory(tenantId, {
+          preserveAutomation: body?.forceManual !== true,
+          forceManual: body?.forceManual === true
+        });
 
         // Aguarda até 4 segundos: se terminar rápido responde logo, senão avisa que continua em background
         const timeoutPromise = new Promise(resolve => setTimeout(() => resolve('timeout'), 4000));

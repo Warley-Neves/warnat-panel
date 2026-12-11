@@ -22,8 +22,8 @@ if (fs.existsSync(envPath)) {
 
 class EvolutionApiService {
   constructor(baseUrl = null, apiKey = null) {
-    this.primaryUrl = (baseUrl || process.env.SERVER_URL || envMap['SERVER_URL'] || 'https://warnat-api.onrender.com').replace(/\/+$/, '');
-    this.fallbackUrl = 'https://warnat-api.onrender.com';
+    this.primaryUrl = (baseUrl || process.env.SERVER_URL || envMap['SERVER_URL'] || 'https://warnat-api-6xdo.onrender.com').replace(/\/+$/, '');
+    this.fallbackUrl = (process.env.FALLBACK_SERVER_URL || envMap['FALLBACK_SERVER_URL'] || '').replace(/\/+$/, '') || null;
     this.baseUrl = this.primaryUrl;
     this.apiKey = apiKey || process.env.AUTHENTICATION_API_KEY || envMap['AUTHENTICATION_API_KEY'] || 'SUA_CHAVE_GLOBAL_AQUI_123456';
   }
@@ -36,7 +36,7 @@ class EvolutionApiService {
       envMap['WEBHOOK_URL'] ||
       (process.env.RENDER_EXTERNAL_URL ? `${process.env.RENDER_EXTERNAL_URL}/api/webhook/whatsapp` : null) ||
       (process.env.PANEL_URL ? `${process.env.PANEL_URL}/api/webhook/whatsapp` : null) ||
-      'https://warnat-panel.onrender.com/api/webhook/whatsapp';
+      'https://warnat-panel-zro1.onrender.com/api/webhook/whatsapp';
     return rawUrl.trim();
   }
 
@@ -77,8 +77,8 @@ class EvolutionApiService {
         data
       };
     } catch (fetchErr) {
-      // Se falhou e estávamos usando localhost ou URL local, tenta imediatamente o fallback cloud na Render
-      if (this.baseUrl !== this.fallbackUrl) {
+      // Tenta fallback explícito apenas se configurado e sem sobrescrever permanentemente primaryUrl
+      if (this.fallbackUrl && this.baseUrl !== this.fallbackUrl) {
         console.warn(`[EvolutionAPI] Falha em ${this.baseUrl} (${fetchErr.message}). Tentando fallback em ${this.fallbackUrl}...`);
         try {
           const fallbackSignal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(timeoutMs) : undefined;
@@ -94,7 +94,6 @@ class EvolutionApiService {
           } catch (e) {
             data = text;
           }
-          this.baseUrl = this.fallbackUrl;
           return {
             status: fallbackRes.status,
             ok: fallbackRes.ok,
@@ -134,7 +133,8 @@ class EvolutionApiService {
       groupsIgnore: options.groupsIgnore !== undefined ? options.groupsIgnore : true,
       alwaysOnline: options.alwaysOnline !== undefined ? options.alwaysOnline : false,
       readMessages: options.readMessages || false,
-      readStatus: options.readStatus || false
+      readStatus: options.readStatus || false,
+      syncFullHistory: options.syncFullHistory !== undefined ? options.syncFullHistory : false
     };
 
     const res = await this.request('/instance/create', {
@@ -299,7 +299,7 @@ class EvolutionApiService {
       pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
     }
 
-    // Se persistir sem QR code, tenta reiniciar o socket Baileys da instância
+    // Se persistir sem QR code, tenta reiniciar o socket Baileys ou limpar sessão 401
     if (!base64Raw && !code) {
       console.log(`[EvolutionAPI] Instância ${instanceName} sem QR Code (${JSON.stringify(qrRaw)}). Reiniciando socket Baileys...`);
       await this.restartInstance(instanceName);
@@ -309,6 +309,17 @@ class EvolutionApiService {
       base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
       code = qrRaw?.code || qrRaw?.qrcode?.code || null;
       pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
+
+      if (!base64Raw && !code) {
+        console.log(`[EvolutionAPI] Instância ${instanceName} ainda sem QR Code após restart. Recriando sessão limpa...`);
+        await this.recreateInstance(instanceName);
+        await new Promise(r => setTimeout(r, 2000));
+        res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
+        qrRaw = res.data;
+        base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
+        code = qrRaw?.code || qrRaw?.qrcode?.code || null;
+        pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
+      }
     }
 
     const formattedBase64 = base64Raw ? (base64Raw.startsWith('data:') ? base64Raw : `data:image/png;base64,${base64Raw}`) : null;

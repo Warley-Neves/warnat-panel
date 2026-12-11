@@ -345,7 +345,7 @@ const server = http.createServer(async (req, res) => {
     // --------------------------------------------------------------------------
     // WEBHOOK DA EVOLUTION API (RECEBIMENTO DE MENSAGENS WHATSAPP & ÁUDIO)
     // --------------------------------------------------------------------------
-    if (pathname === '/api/webhook/whatsapp' && method === 'POST') {
+    if ((pathname === '/api/webhook/whatsapp' || pathname.startsWith('/api/webhook/whatsapp/')) && method === 'POST') {
       try {
         webhookController.handleWebhook(body).catch(e => console.error('[Webhook] Async error:', e.message));
         return sendJson(200, { received: true });

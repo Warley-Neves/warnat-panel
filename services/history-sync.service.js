@@ -119,25 +119,36 @@ class HistorySyncService {
       }
 
       const instanceName = instRes.rows[0].instance_name;
+      const forceManual = options.forceManual === true;
 
-      // 2. Garante modo 100% manual e silencia qualquer disparo automatizado
-      await query(
-        `UPDATE tenant_ai_configs 
-         SET modo_atendimento = 'manual', updated_at = now() 
-         WHERE tenant_id = $1`,
+      const aiModeRes = await query(
+        `SELECT modo_atendimento FROM tenant_ai_configs WHERE tenant_id = $1 LIMIT 1`,
         [tenantId]
-      ).catch(() => {});
+      );
+      const currentTenantMode = aiModeRes.rows[0]?.modo_atendimento || 'automacao';
+      const shouldFreezeManual = forceManual;
+      const effectiveModeAfterSync = shouldFreezeManual ? 'manual' : currentTenantMode;
 
-      // 3. Ativa syncFullHistory na Evolution API
+      // 2. Somente altera modo para manual se explicitamente solicitado (nunca silencia automação ativa)
+      if (shouldFreezeManual) {
+        await query(
+          `UPDATE tenant_ai_configs 
+           SET modo_atendimento = 'manual', updated_at = now() 
+           WHERE tenant_id = $1`,
+          [tenantId]
+        ).catch(() => {});
+      }
+
+      // 3. Mantém syncFullHistory desativado por padrão para evitar sobrecarga de memória/pool na Evolution API
       try {
         await evolutionService.updateSettings(instanceName, {
-          syncFullHistory: true,
+          syncFullHistory: options.syncFullHistory === true,
           readMessages: false,
           readStatus: false,
           groupsIgnore: true
         });
       } catch (stErr) {
-        console.warn(`[HistorySync] Aviso ao ativar syncFullHistory para ${instanceName}:`, stErr.message);
+        console.warn(`[HistorySync] Aviso ao configurar settings para ${instanceName}:`, stErr.message);
       }
 
       // 4. Busca todos os contatos salvos no WhatsApp (em paralelo com chats)
@@ -315,20 +326,24 @@ class HistorySyncService {
           origem: 'whatsapp_historico_sincronizado'
         };
 
+        const sessStatus = shouldFreezeManual || effectiveModeAfterSync === 'manual' ? 'manual' : 'ia_ativa';
+        const sessStage = shouldFreezeManual || effectiveModeAfterSync === 'manual' ? 'manual' : 'novo';
+        const sessPausedUntil = (shouldFreezeManual || effectiveModeAfterSync === 'manual') ? farFuture : null;
+
         const sessRes = await query(
           `INSERT INTO chat_sessions (
              tenant_id, remote_jid, client_name, status_atendimento, etapa_funil, 
              paused_until, dados_lead, last_interaction, created_at
-           ) VALUES ($1, $2, $3, 'manual', 'manual', $4, $5, $6, $6)
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
            ON CONFLICT (tenant_id, remote_jid)
            DO UPDATE SET 
              client_name = COALESCE(NULLIF(chat_sessions.client_name, 'Você'), EXCLUDED.client_name),
-             status_atendimento = 'manual',
-             etapa_funil = 'manual',
-             paused_until = $4,
+             status_atendimento = CASE WHEN $9::boolean THEN 'manual' ELSE chat_sessions.status_atendimento END,
+             etapa_funil = CASE WHEN $9::boolean THEN 'manual' ELSE chat_sessions.etapa_funil END,
+             paused_until = CASE WHEN $9::boolean THEN $6 ELSE chat_sessions.paused_until END,
              last_interaction = GREATEST(chat_sessions.last_interaction, EXCLUDED.last_interaction)
            RETURNING id`,
-          [tenantId, effectiveJid, resolvedName, farFuture, JSON.stringify(leadData), interactionDate]
+          [tenantId, effectiveJid, resolvedName, sessStatus, sessStage, sessPausedUntil, JSON.stringify(leadData), interactionDate, shouldFreezeManual]
         );
 
         const sessionId = sessRes.rows[0].id;
@@ -427,15 +442,18 @@ class HistorySyncService {
         }
       }
 
-      // 12. Atualiza timestamps de última interação e garante status manual e nomes corrigidos
+      // 12. Atualiza timestamps de última interação preservando automação ativa quando aplicável
       for (const [jid, sessionData] of sessionCache.entries()) {
         const updateNameClause = isValidClientName(sessionData.clientName) ? sessionData.clientName : null;
         await query(
           `UPDATE chat_sessions 
-           SET last_interaction = $1, status_atendimento = 'manual', etapa_funil = 'manual', paused_until = $2,
+           SET last_interaction = $1,
+               status_atendimento = CASE WHEN $6::boolean THEN 'manual' ELSE status_atendimento END,
+               etapa_funil = CASE WHEN $6::boolean THEN 'manual' ELSE etapa_funil END,
+               paused_until = CASE WHEN $6::boolean THEN $2 ELSE paused_until END,
                client_name = COALESCE($5, NULLIF(client_name, 'Você'), 'Cliente ' || RIGHT(remote_jid, 6))
            WHERE id = $3 AND tenant_id = $4`,
-          [sessionData.lastInteraction, farFuture, sessionData.id, tenantId, updateNameClause]
+          [sessionData.lastInteraction, farFuture, sessionData.id, tenantId, updateNameClause, shouldFreezeManual]
         ).catch(() => {});
       }
 
@@ -468,7 +486,7 @@ class HistorySyncService {
         success: true,
         instanceName,
         tenantId,
-        modoAtendimento: 'manual',
+        modoAtendimento: effectiveModeAfterSync,
         totalConversas: sessionCache.size,
         mensagensImportadas: importedMessagesCount,
         totalMensagensEvolution: totalMessagesFound,

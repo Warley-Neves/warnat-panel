@@ -913,6 +913,86 @@ async function runTests() {
         const updatedSess = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1`, [sess.id]);
         assert.strictEqual(updatedSess.rows[0].dados_lead.servico, 'Projeto CFTV (Comercial / Condominial)');
       }
+    },
+    {
+      name: '31. Proteção contra mutação do Evolution baseUrl, JID BR 8/9 dígitos no webhook e sync sem silenciar IA',
+      fn: async () => {
+        // 1) EvolutionApiService não deve mutar baseUrl para serviço antigo em falha transitória
+        const { EvolutionApiService } = require('../services/evolution.service');
+        const ev = new EvolutionApiService('https://warnat-api-6xdo.onrender.com', 'test-key');
+        assert.strictEqual(ev.fallbackUrl, null);
+        const origFetch = global.fetch;
+        global.fetch = async () => { throw new Error('timeout simulado'); };
+        const reqRes = await ev.request('/instance/connectionState/warnat-tech');
+        global.fetch = origFetch;
+        assert.strictEqual(reqRes.ok, false);
+        assert.strictEqual(ev.baseUrl, 'https://warnat-api-6xdo.onrender.com');
+
+        // 2) Webhook resolve sessão existente BR com 8 dígitos quando chega payload com 9 dígitos (sem duplicar sessão)
+        const webhookController = require('../controllers/webhook.controller');
+        const sessBr = await createTempSession(WARNAT_TENANT_ID, '83570001');
+        warnatTempSessions.push(sessBr.id);
+        await query(
+          `UPDATE chat_sessions SET remote_jid = '553183570001@s.whatsapp.net', status_atendimento = 'ia_ativa' WHERE id = $1`,
+          [sessBr.id]
+        );
+        const origDispatch = webhookController.dispatchDebouncedTurn;
+        let capturedBuffer = null;
+        webhookController.dispatchDebouncedTurn = async (buf) => { capturedBuffer = buf; };
+        const origDelay = webhookController.DEBOUNCE_DELAY_MS;
+        webhookController.DEBOUNCE_DELAY_MS = 10;
+
+        await webhookController.handleWebhook({
+          event: 'messages.upsert',
+          instance: 'warnat-tech',
+          data: {
+            key: { remoteJid: '5531983570001@s.whatsapp.net', fromMe: false, id: `msg_br9_${Date.now()}` },
+            pushName: 'Teste BR',
+            message: { conversation: 'Quero instalar câmeras' }
+          }
+        });
+        await new Promise(r => setTimeout(r, 40));
+        webhookController.dispatchDebouncedTurn = origDispatch;
+        webhookController.DEBOUNCE_DELAY_MS = origDelay;
+
+        assert(capturedBuffer && capturedBuffer.sessionId === sessBr.id, 'Webhook deve reaproveitar a sessão 8/9 dígitos existente');
+        const dupCheck = await query(
+          `SELECT COUNT(*) as c FROM chat_sessions WHERE tenant_id = $1 AND remote_jid IN ('553183570001@s.whatsapp.net', '5531983570001@s.whatsapp.net')`,
+          [WARNAT_TENANT_ID]
+        );
+        assert.strictEqual(Number(dupCheck.rows[0].c), 1, 'Não deve criar sessão duplicada 8 vs 9 dígitos');
+
+        // 3) syncTenantHistory preserva modo_atendimento='automacao' quando preserveAutomation=true
+        const historySync = require('../services/history-sync.service');
+        const origUpdSet = evolutionService.updateSettings;
+        const origFetchM = evolutionService.fetchMessages;
+        const origFetchC = evolutionService.findChats;
+        const origFetchK = evolutionService.findContacts;
+        const origFetchI = evolutionService.fetchInstances;
+        let capturedSyncFull = null;
+        evolutionService.updateSettings = async (inst, s) => { capturedSyncFull = s.syncFullHistory; return { success: true }; };
+        evolutionService.fetchMessages = async () => [];
+        evolutionService.findChats = async () => [];
+        evolutionService.findContacts = async () => [];
+        evolutionService.fetchInstances = async () => [];
+
+        const tidSync = await createTempTenant('WarNat Sync Preserva IA');
+        tempTenants.push(tidSync);
+        await query(`INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, status) VALUES ($1, $2, 'open')`, [tidSync, `inst_sync_${Date.now()}`]);
+        try {
+          const syncOut = await historySync.syncTenantHistory(tidSync, { preserveAutomation: true });
+          assert.strictEqual(syncOut.modoAtendimento, 'automacao');
+          assert.strictEqual(capturedSyncFull, false, 'syncFullHistory deve permanecer false por padrão');
+        } finally {
+          evolutionService.updateSettings = origUpdSet;
+          evolutionService.fetchMessages = origFetchM;
+          evolutionService.findChats = origFetchC;
+          evolutionService.findContacts = origFetchK;
+          evolutionService.fetchInstances = origFetchI;
+        }
+        const modeCheck = await query(`SELECT modo_atendimento FROM tenant_ai_configs WHERE tenant_id = $1`, [tidSync]);
+        assert.strictEqual(modeCheck.rows[0].modo_atendimento, 'automacao');
+      }
     }
   ];
 
@@ -952,6 +1032,7 @@ if (require.main === module) {
   runTests()
     .then(async (summary) => {
       await pool.end();
+      await new Promise(r => setTimeout(r, 50));
       process.exit(summary.failed > 0 ? 1 : 0);
     })
     .catch(async (err) => {

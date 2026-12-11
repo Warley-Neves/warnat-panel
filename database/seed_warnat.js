@@ -64,9 +64,12 @@ async function seedWarNatTech() {
     if (tenantRes.rowCount === 0) {
       const canonicalWarNatId = 'd30b3dfc-a653-41b4-b0ff-158c58278c6f';
       const newTenant = await client.query(
-        `INSERT INTO tenants (id, nome_empresa, documento, plano, limite_conversas_mes, ativo, status)
-         VALUES ($1, 'WarNat Tech', '45.123.789/0001-10', 'enterprise', 5000, true, 'ACTIVE')
-         ON CONFLICT (id) DO UPDATE SET nome_empresa = EXCLUDED.nome_empresa
+        `INSERT INTO tenants (id, nome_empresa, documento, plano, limite_conversas_mes, ativo, status, courtesy_plan)
+         VALUES ($1, 'WarNat Tech', '45.123.789/0001-10', 'enterprise', 5000, true, 'ACTIVE', 'pro')
+         ON CONFLICT (id) DO UPDATE SET
+           nome_empresa = EXCLUDED.nome_empresa,
+           courtesy_plan = COALESCE(tenants.courtesy_plan, 'pro'),
+           status = 'ACTIVE'
          RETURNING id, nome_empresa`,
         [canonicalWarNatId]
       );
@@ -74,6 +77,14 @@ async function seedWarNatTech() {
       console.log(`✅ Tenant Cliente criado: WarNat Tech (ID: ${tenantId})`);
     } else {
       tenantId = tenantRes.rows[0].id;
+      await client.query(
+        `UPDATE tenants
+         SET courtesy_plan = COALESCE(courtesy_plan, 'pro'),
+             status = COALESCE(NULLIF(status, ''), 'ACTIVE'),
+             ativo = true
+         WHERE id = $1`,
+        [tenantId]
+      );
       console.log(`ℹ️ Tenant Cliente WarNat Tech já existe (ID: ${tenantId})`);
     }
 

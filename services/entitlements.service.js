@@ -38,7 +38,9 @@ class EntitlementsService {
     const courtesy = (tenant.courtesy_plan || '').toUpperCase();
     const storedPlan = (tenant.plano || '').toUpperCase();
 
-    if (courtesy === 'PRO') {
+    const isProTier = (p) => ['PRO', 'ENTERPRISE'].includes(String(p || '').toUpperCase());
+
+    if (isProTier(courtesy)) {
       effectivePlan = 'PRO';
     } else if (currentStatus === 'TRIALING') {
       // 7 Dias de Free Trial com acesso Pro liberado sem cartão
@@ -51,15 +53,15 @@ class EntitlementsService {
          ORDER BY current_period_end DESC LIMIT 1`,
         [tenantId]
       );
-      if (subRes.rowCount > 0 && subRes.rows[0].plan_id.toUpperCase() === 'PRO') {
+      if (subRes.rowCount > 0 && isProTier(subRes.rows[0].plan_id)) {
         effectivePlan = 'PRO';
-      } else if (storedPlan === 'PRO') {
+      } else if (isProTier(storedPlan)) {
         effectivePlan = 'PRO';
       } else {
         effectivePlan = 'BASIC';
       }
     } else {
-      effectivePlan = storedPlan === 'PRO' ? 'PRO' : 'BASIC';
+      effectivePlan = isProTier(storedPlan) ? 'PRO' : 'BASIC';
     }
 
     // Cálculo do Grace Period de 3 dias para PAST_DUE
