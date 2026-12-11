@@ -827,36 +827,45 @@ class HistorySyncService {
         is_lid: isLid
       };
 
-      // Atualiza chat_sessions
-      await query(
-        `UPDATE chat_sessions 
-         SET client_name = $1, dados_lead = $2
-         WHERE id = $3 AND tenant_id = $4`,
-        [finalName, JSON.stringify(updatedLeadData), s.id, tenantId]
-      ).catch(() => {});
+      // Atualiza chat_sessions e customer_profiles apenas se houve alteração relevante
+      const nextJson = JSON.stringify(updatedLeadData);
+      const hasSessionChange = (
+        finalName !== s.client_name ||
+        (updatedLeadData.nome || null) !== (currentData.nome || null) ||
+        (updatedLeadData.telefone || null) !== (currentData.telefone || null) ||
+        (updatedLeadData.servico || null) !== (currentData.servico || null) ||
+        (updatedLeadData.bairro_cidade || null) !== (currentData.bairro_cidade || null) ||
+        (updatedLeadData.data_evento || null) !== (currentData.data_evento || null)
+      );
 
-      // Atualiza customer_profiles
-      await query(
-        `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, telefone, endereco_completo, metadados)
-         VALUES ($1, $2, $3, $4, $5, $6)
-         ON CONFLICT (tenant_id, remote_jid)
-         DO UPDATE SET
-           nome = COALESCE(NULLIF(customer_profiles.nome, 'Você'), EXCLUDED.nome),
-           telefone = COALESCE(EXCLUDED.telefone, NULLIF(customer_profiles.telefone, '')) ,
-           endereco_completo = COALESCE(EXCLUDED.endereco_completo, customer_profiles.endereco_completo),
-           metadados = customer_profiles.metadados || EXCLUDED.metadados,
-           updated_at = now()`,
-        [
-          tenantId,
-          s.remote_jid,
-          finalName,
-          finalPhone,
-          extractedAddress || null,
-          JSON.stringify({ servico: updatedLeadData.servico, data_evento: updatedLeadData.data_evento })
-        ]
-      ).catch(() => {});
+      if (hasSessionChange) {
+        await query(
+          `UPDATE chat_sessions 
+           SET client_name = $1, dados_lead = $2
+           WHERE id = $3 AND tenant_id = $4`,
+          [finalName, nextJson, s.id, tenantId]
+        ).catch(() => {});
 
-      if (extractedName || finalPhone || extractedAddress || extractedService) {
+        await query(
+          `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, telefone, endereco_completo, metadados)
+           VALUES ($1, $2, $3, $4, $5, $6)
+           ON CONFLICT (tenant_id, remote_jid)
+           DO UPDATE SET
+             nome = COALESCE(NULLIF(customer_profiles.nome, 'Você'), EXCLUDED.nome),
+             telefone = COALESCE(EXCLUDED.telefone, NULLIF(customer_profiles.telefone, '')) ,
+             endereco_completo = COALESCE(EXCLUDED.endereco_completo, customer_profiles.endereco_completo),
+             metadados = customer_profiles.metadados || EXCLUDED.metadados,
+             updated_at = now()`,
+          [
+            tenantId,
+            s.remote_jid,
+            finalName,
+            finalPhone,
+            extractedAddress || null,
+            JSON.stringify({ servico: updatedLeadData.servico, data_evento: updatedLeadData.data_evento })
+          ]
+        ).catch(() => {});
+
         enrichedCount++;
       }
     }
