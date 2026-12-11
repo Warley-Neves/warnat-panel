@@ -25,9 +25,16 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY || envMap['OPENAI_API_KEY'];
 
 class TextToSpeechService {
   constructor(apiKey = null) {
-    this.openai = new OpenAI({
-      apiKey: apiKey || OPENAI_API_KEY
-    });
+    const resolvedKey = apiKey || OPENAI_API_KEY;
+    this.openai = resolvedKey ? new OpenAI({ apiKey: resolvedKey }) : null;
+  }
+
+  _getClient() {
+    if (this.openai) return this.openai;
+    const key = process.env.OPENAI_API_KEY || OPENAI_API_KEY;
+    if (!key) return null;
+    this.openai = new OpenAI({ apiKey: key });
+    return this.openai;
   }
 
   /**
@@ -39,6 +46,10 @@ class TextToSpeechService {
   async generateSpeech(text, options = {}) {
     if (!text || !text.trim()) {
       throw new Error('Texto para síntese de voz é obrigatório.');
+    }
+    const client = this._getClient();
+    if (!client) {
+      throw new Error('OPENAI_API_KEY ausente para síntese de voz (TTS).');
     }
 
     // Limpa marcações de markdown e emojis exagerados que possam atrapalhar a dicção
@@ -54,7 +65,7 @@ class TextToSpeechService {
     const responseFormat = options.format || 'mp3';
 
     try {
-      const response = await this.openai.audio.speech.create({
+      const response = await client.audio.speech.create({
         model,
         voice,
         input: cleanText,

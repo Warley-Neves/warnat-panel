@@ -25,9 +25,16 @@ const OPENAI_API_KEY = process.env.OPENAI_API_KEY || envMap['OPENAI_API_KEY'];
 
 class AudioTranscriptionService {
   constructor(apiKey = null) {
-    this.openai = new OpenAI({
-      apiKey: apiKey || OPENAI_API_KEY
-    });
+    const resolvedKey = apiKey || OPENAI_API_KEY;
+    this.openai = resolvedKey ? new OpenAI({ apiKey: resolvedKey }) : null;
+  }
+
+  _getClient() {
+    if (this.openai) return this.openai;
+    const key = process.env.OPENAI_API_KEY || OPENAI_API_KEY;
+    if (!key) return null;
+    this.openai = new OpenAI({ apiKey: key });
+    return this.openai;
   }
 
   /**
@@ -38,6 +45,11 @@ class AudioTranscriptionService {
    */
   async transcribeAudio(audioData, options = {}) {
     if (!audioData) return null;
+    const client = this._getClient();
+    if (!client) {
+      console.warn('[AudioTranscriptionService] OPENAI_API_KEY ausente; transcrição ignorada.');
+      return null;
+    }
 
     try {
       let buffer;
@@ -60,7 +72,7 @@ class AudioTranscriptionService {
 
       const file = await OpenAI.toFile(buffer, filename, { type: fileType });
 
-      const transcription = await this.openai.audio.transcriptions.create({
+      const transcription = await client.audio.transcriptions.create({
         file,
         model: 'whisper-1',
         language: options.language || 'pt',

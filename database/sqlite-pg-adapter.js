@@ -565,6 +565,11 @@ function translatePgToSqlite(rawSql) {
   // Remove casts de tipo PostgreSQL (::jsonb, ::timestamptz, ::uuid, ::int, ::numeric, ::text[], etc.)
   sql = sql.replace(/::(?:jsonb|json|timestamptz|timestamp|date|uuid|text\[\]|text|varchar(?:\(\d+\))?|numeric|int(?:eger)?|boolean|bool|real)\b/gi, '');
 
+  // Em DDL CREATE TABLE no SQLite, DEFAULT now() precisa de parênteses DEFAULT (now())
+  sql = sql.replace(/\bDEFAULT\s+now\(\)/gi, 'DEFAULT (now())');
+  sql = sql.replace(/\bjsonb\b/gi, 'TEXT');
+  sql = sql.replace(/\btimestamptz\b/gi, 'TEXT');
+
   // Converte EXTRACT(EPOCH FROM (a - b)) e EXTRACT(HOUR FROM x)
   sql = rewriteExtractEpoch(sql);
   sql = sql.replace(/\bEXTRACT\s*\(\s*HOUR\s+FROM\s+([^)]+)\)/gi, 'pg_extract_hour($1)');

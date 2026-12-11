@@ -226,12 +226,18 @@ function containsOffensiveWords(text) {
   return offensiveList.some(w => lower.includes(w));
 }
 
-const openai = new OpenAI({ apiKey: OPENAI_API_KEY });
+let _openaiClient = null;
+function getOpenAiClient() {
+  if (_openaiClient) return _openaiClient;
+  const key = process.env.OPENAI_API_KEY || OPENAI_API_KEY;
+  if (!key) {
+    throw new Error('OPENAI_API_KEY não configurada no ambiente.');
+  }
+  _openaiClient = new OpenAI({ apiKey: key });
+  return _openaiClient;
+}
 
-// Inicializar Google Calendar
-calendarService.init(GOOGLE_CALENDAR_ID).catch(err => {
-  console.error('[SchedulerAgent] Erro ao conectar Google Calendar:', err.message);
-});
+// Agenda gerenciada 100% no calendário interno do painel (Google Calendar removido do boot)
 
 // Armazenamento em memória do histórico de conversas (com persistência simples)
 const conversationStore = new Map();
@@ -1534,7 +1540,7 @@ async function processIncomingMessage(remoteJid, pushName, incomingText) {
 
     // Loop de chamada de ferramentas (até no máximo 4 iterações)
     while (toolCallCount < 4) {
-      const response = await openai.chat.completions.create({
+      const response = await getOpenAiClient().chat.completions.create({
         model: 'gpt-4o-mini',
         messages: messagesToSend,
         tools: TOOLS_DEFINITIONS,
