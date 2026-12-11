@@ -347,7 +347,7 @@ export const AI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'get_available_calendar_slots',
-      description: 'Consulta a agenda do Google Calendar / Sistema e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO: Use SOMENTE depois que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados.',
+      description: 'Consulta a agenda interna do painel da automação (respeitando dias, horários, bloqueios e liberações) e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO: Use SOMENTE depois que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados.',
       parameters: {
         type: 'object',
         properties: {
@@ -377,7 +377,7 @@ export const AI_TOOLS: OpenAI.Chat.Completions.ChatCompletionTool[] = [
     type: 'function',
     function: {
       name: 'book_appointment',
-      description: 'Bloqueia e grava um agendamento na agenda do Google Calendar e no sistema. Use appointmentType: "VISITA_TECNICA" para diagnóstico prévio ou "INSTALACAO_CFTV" após orçamento aprovado.',
+      description: 'Grava e reserva um agendamento diretamente na agenda interna do painel da automação e no sistema. Use appointmentType: "VISITA_TECNICA" para diagnóstico prévio ou "INSTALACAO_CFTV" após orçamento aprovado.',
       parameters: {
         type: 'object',
         properties: {
@@ -1330,20 +1330,22 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       console.warn('[AIEngine] Aviso ao verificar bloqueio de horário no painel:', lockErr.message);
     }
 
-    // 1. Trava de dia da semana permitido (verificando se não há liberação explícita)
-    let hasExplicitDayRelease = false;
+    // 1. Trava de dia da semana permitido (verificando se não há liberação explícita do dia ou horário)
+    let hasExplicitRelease = false;
     try {
       const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
       const relRes = await query(
         `SELECT id FROM agenda_bloqueios 
-         WHERE tenant_id = $1 AND tipo_acao = 'liberar' AND (
-           (tipo_recorrencia = 'unica' AND data = $2) OR
-           (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
-           (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
-         ) LIMIT 1`,
-        [tenantId, info.isoDate, daySlug, JSON.stringify([daySlug])]
+         WHERE tenant_id = $1 AND tipo_acao = 'liberar'
+           AND (horario IS NULL OR horario = $5)
+           AND (
+             ((tipo_recorrencia = 'unica' OR tipo_recorrencia IS NULL) AND data = $2) OR
+             (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
+             (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
+           ) LIMIT 1`,
+        [tenantId, info.isoDate, daySlug, JSON.stringify([daySlug]), cleanTime]
       );
-      hasExplicitDayRelease = (relRes?.rowCount ?? 0) > 0;
+      hasExplicitRelease = (relRes?.rowCount ?? 0) > 0;
     } catch (relErr) {
       // Ignora erro
     }
@@ -1366,7 +1368,7 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
     const allowedDaysNames = allowedIndices.map((idx: number) => DIAS_SEMANA_NOMES[idx]);
 
     // 1. Trava de dia da semana permitido
-    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitDayRelease) {
+    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
@@ -1617,20 +1619,22 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       console.warn('[AIEngine] Aviso ao verificar bloqueio de agendamento no painel:', lockErr.message);
     }
 
-    // 1. Validação de Dias Permitidos do Tenant (verificando se não há liberação explícita)
-    let hasExplicitDayRelease = false;
+    // 1. Validação de Dias Permitidos do Tenant (verificando se não há liberação explícita do dia ou horário)
+    let hasExplicitRelease = false;
     try {
       const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
       const relRes = await query(
         `SELECT id FROM agenda_bloqueios 
-         WHERE tenant_id = $1 AND tipo_acao = 'liberar' AND (
-           (tipo_recorrencia = 'unica' AND data = $2) OR
-           (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
-           (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
-         ) LIMIT 1`,
-        [tenantId, cleanDate, daySlug, JSON.stringify([daySlug])]
+         WHERE tenant_id = $1 AND tipo_acao = 'liberar'
+           AND (horario IS NULL OR horario = $5)
+           AND (
+             ((tipo_recorrencia = 'unica' OR tipo_recorrencia IS NULL) AND data = $2) OR
+             (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
+             (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
+           ) LIMIT 1`,
+        [tenantId, cleanDate, daySlug, JSON.stringify([daySlug]), cleanTime]
       );
-      hasExplicitDayRelease = (relRes?.rowCount ?? 0) > 0;
+      hasExplicitRelease = (relRes?.rowCount ?? 0) > 0;
     } catch (relErr) {
       // Ignora erro
     }
@@ -1652,7 +1656,7 @@ _Lead gravado no banco de dados e sincronizado no CRM Multi-Tenant._`;
       .filter((idx: number | undefined) => idx !== undefined);
     const allowedDaysNames = allowedIndices.map((idx: number) => DIAS_SEMANA_NOMES[idx]);
 
-    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitDayRelease) {
+    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
       console.warn(`[AIEngine] Bloqueio book_appointment: ${info.dayOfWeek} (${cleanDate}) não é permitido para este tenant.`);
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,

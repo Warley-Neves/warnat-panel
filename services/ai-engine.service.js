@@ -1,6 +1,6 @@
 // ==============================================================================
 // AI Engine & Tool Calling Especialista - Multi-Tenant SaaS
-// Prompt Compiler Dinâmico, 6 Ferramentas Comerciais, Google Calendar e GPT-4o mini
+// Prompt Compiler Dinâmico, Ferramentas Comerciais, Agenda Interna e GPT-4o mini
 // ==============================================================================
 
 const OpenAI = require('openai');
@@ -10,7 +10,6 @@ const { query, getClient } = require('../database/db');
 const evolutionService = require('./evolution.service');
 const messageCache = require('./message-cache.service');
 const promptCompiler = require('./prompt-compiler.service');
-const calendarService = require('../calendar/google-calendar');
 const leadsCrm = require('../crm/leads-crm');
 const ttsService = require('./tts.service');
 
@@ -328,7 +327,7 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'get_available_calendar_slots',
-      description: 'Consulta a agenda do Google Calendar / Sistema em tempo real e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados (bairro/cidade, tipo de imóvel, principal preocupação e faixa de investimento). NUNCA chame em saudações iniciais.',
+      description: 'Consulta a agenda interna do painel da automação em tempo real (respeitando dias, horários, bloqueios e liberações) e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados (bairro/cidade, tipo de imóvel, principal preocupação e faixa de investimento). NUNCA chame em saudações iniciais.',
       parameters: {
         type: 'object',
         properties: {
@@ -354,7 +353,7 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'check_specific_slot_availability',
-      description: 'Verifica se uma data e horário específicos solicitados pelo cliente estão LIVRES na agenda do Google Calendar / Sistema. Se estiver ocupado, retorna os horários livres alternativos.',
+      description: 'Verifica se uma data e horário específicos solicitados pelo cliente estão LIVRES na agenda interna do painel da automação. Se estiver ocupado ou bloqueado, retorna os horários livres alternativos.',
       parameters: {
         type: 'object',
         properties: {
@@ -375,7 +374,7 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'book_appointment',
-      description: 'Grava e bloqueia um agendamento na agenda do Google Calendar e no banco de dados. ANALISE O CONTEXTO: use appointmentType: "VISITA_TECNICA" para diagnóstico e orçamento prévio, OU appointmentType: "INSTALACAO_CFTV" quando o cliente já aprovou o orçamento e está agendando a instalação definitiva das câmeras.',
+      description: 'Grava e reserva um agendamento diretamente no calendário interno do painel da automação e no banco de dados. ANALISE O CONTEXTO: use appointmentType: "VISITA_TECNICA" para diagnóstico e orçamento prévio, OU appointmentType: "INSTALACAO_CFTV" quando o cliente já aprovou o orçamento e está agendando a instalação definitiva das câmeras.',
       parameters: {
         type: 'object',
         properties: {
@@ -1184,22 +1183,9 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       cursorDate.setDate(cursorDate.getDate() + 1);
     }
 
-    // Consulta intervalos ocupados no Google Calendar uma única vez para a janela de busca (sem restringir dias/horários legados)
-    let googleBusyIntervals = [];
-    if (isWarNatTech && calendarService.isConfigured && calendarService.isConfigured() && typeof calendarService.getBusyIntervals === 'function') {
-      try {
-        const rangeStart = new Date(`${getDayOfWeekInfo(cursorDate).isoDate}T00:00:00-03:00`);
-        const rangeEnd = new Date(rangeStart.getTime() + 61 * 24 * 60 * 60 * 1000);
-        googleBusyIntervals = await calendarService.getBusyIntervals(rangeStart, rangeEnd);
-      } catch (calErr) {
-        console.warn('[AIEngine] Aviso ao consultar intervalos do Google Calendar (seguindo via PostgreSQL):', calErr.message);
-      }
-    }
-
     const freeSlots = [];
     let daysChecked = 0;
     const minLeadMs = 2 * 60 * 60 * 1000;
-    const slotDurationMs = 90 * 60 * 1000;
 
     while (freeSlots.length < 2 && daysChecked < 60) {
       const info = getDayOfWeekInfo(cursorDate);
@@ -1237,12 +1223,6 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
 
           const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
           if (slotTimestamp.getTime() < Date.now() + minLeadMs) {
-            continue;
-          }
-
-          const slotEndMs = slotTimestamp.getTime() + slotDurationMs;
-          const isGoogleBusy = googleBusyIntervals.some(b => slotTimestamp.getTime() < b.end.getTime() && slotEndMs > b.start.getTime());
-          if (isGoogleBusy) {
             continue;
           }
 
@@ -1377,25 +1357,27 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       console.warn('[AIEngine] Aviso ao verificar bloqueio de horário no painel:', lockErr.message);
     }
 
-    // 1. Trava de dia da semana permitido (verificando se não há liberação explícita)
-    let hasExplicitDayRelease = false;
+    // 1. Trava de dia da semana permitido (verificando se não há liberação explícita do dia ou deste horário)
+    let hasExplicitRelease = false;
     try {
       const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
       const relRes = await query(
         `SELECT id FROM agenda_bloqueios 
-         WHERE tenant_id = $1 AND tipo_acao = 'liberar' AND (
-           (tipo_recorrencia = 'unica' AND data = $2) OR
-           (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
-           (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
-         ) LIMIT 1`,
-        [tenantId, info.isoDate, daySlug, JSON.stringify([daySlug])]
+         WHERE tenant_id = $1 AND tipo_acao = 'liberar'
+           AND (horario IS NULL OR horario = $5)
+           AND (
+             ((tipo_recorrencia = 'unica' OR tipo_recorrencia IS NULL) AND data = $2) OR
+             (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
+             (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
+           ) LIMIT 1`,
+        [tenantId, info.isoDate, daySlug, JSON.stringify([daySlug]), cleanTime]
       );
-      hasExplicitDayRelease = relRes.rowCount > 0;
+      hasExplicitRelease = relRes.rowCount > 0;
     } catch (relErr) {
       // Ignora erro e mantém false
     }
 
-    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitDayRelease) {
+    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
@@ -1446,36 +1428,6 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
        LIMIT 1`,
       [tenantId, slotTimestamp]
     );
-
-    // 2.5. Verifica também conflito direto no Google Calendar para a WarNat Tech
-    if (busyCheck.rowCount === 0 && calendarService.isConfigured && calendarService.isConfigured() && typeof calendarService.isSlotAvailable === 'function') {
-      try {
-        const tenantMeta = await query(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
-        if (isWarNatTechTenant(tenantId, tenantMeta.rows[0]?.nome_empresa)) {
-          const isGoogleFree = await calendarService.isSlotAvailable(slotTimestamp, new Date(slotTimestamp.getTime() + 90 * 60 * 1000));
-          if (!isGoogleFree) {
-            const nextSlots = await this.executeGetSlotsTool({
-              tenantId,
-              historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-              args: { excludeSlots: [`${info.isoDate} ${cleanTime}`, cleanTime] }
-            });
-            return {
-              available: false,
-              date: info.isoDate,
-              dayOfWeek: info.dayOfWeek,
-              formattedBr: info.formattedBr,
-              time: cleanTime,
-              reason: 'horario_ocupado_google_calendar',
-              message: `O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) já está ocupado na agenda técnica.`,
-              suggestedSlots: nextSlots.slots || [],
-              instruction: `O horário das ${cleanTime} de ${info.dayOfWeek} (${info.formattedBr}) já possui um compromisso no Google Calendar. Ofereça os horários livres em suggestedSlots!`
-            };
-          }
-        }
-      } catch (calErr) {
-        console.warn('[AIEngine] Aviso ao checar Google Calendar em executeCheckSlotTool:', calErr.message);
-      }
-    }
 
     if (busyCheck.rowCount > 0) {
       const nextSlots = await this.executeGetSlotsTool({
@@ -1664,20 +1616,22 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       console.warn('[AIEngine] Aviso ao verificar bloqueio de agendamento no painel:', lockErr.message);
     }
 
-    // 1. Validação de Dias Permitidos do Tenant (verificando se não há liberação explícita)
-    let hasExplicitDayRelease = false;
+    // 1. Validação de Dias Permitidos do Tenant (verificando se não há liberação explícita do dia ou horário)
+    let hasExplicitRelease = false;
     try {
       const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
       const relRes = await query(
         `SELECT id FROM agenda_bloqueios 
-         WHERE tenant_id = $1 AND tipo_acao = 'liberar' AND (
-           (tipo_recorrencia = 'unica' AND data = $2) OR
-           (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
-           (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
-         ) LIMIT 1`,
-        [tenantId, cleanDate, daySlug, JSON.stringify([daySlug])]
+         WHERE tenant_id = $1 AND tipo_acao = 'liberar'
+           AND (horario IS NULL OR horario = $5)
+           AND (
+             ((tipo_recorrencia = 'unica' OR tipo_recorrencia IS NULL) AND data = $2) OR
+             (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
+             (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
+           ) LIMIT 1`,
+        [tenantId, cleanDate, daySlug, JSON.stringify([daySlug]), cleanTime]
       );
-      hasExplicitDayRelease = relRes.rowCount > 0;
+      hasExplicitRelease = relRes.rowCount > 0;
     } catch (relErr) {
       // Ignora erro
     }
@@ -1696,7 +1650,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       .filter(idx => idx !== undefined);
     const allowedDaysNames = allowedIndices.map(idx => DIAS_SEMANA_NOMES[idx]);
 
-    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitDayRelease) {
+    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
       console.warn(`[AIEngine] Bloqueio book_appointment: ${info.dayOfWeek} (${cleanDate}) não é permitido para este tenant.`);
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,
@@ -1817,37 +1771,10 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       };
     }
 
-    let calendarSynced = false;
-    if (calendarService.isConfigured && calendarService.isConfigured()) {
-      try {
-        const phone = (remoteJid || '').replace(/@.*$/, '').replace(/\D/g, '');
-        const calRes = await calendarService.bookAppointment({
-          date: cleanDate,
-          time: cleanTime,
-          clientName: finalClientName,
-          phone,
-          address,
-          serviceType: finalServiceType,
-          appointmentType,
-          notes,
-          skipWindowCheck: true
-        });
-        calendarSynced = Boolean(calRes && calRes.success);
-        if (calendarSynced && calRes.eventId && apptId) {
-          await query(
-            `UPDATE appointments SET google_event_id = $1, google_event_link = $2 WHERE id = $3 AND tenant_id = $4`,
-            [calRes.eventId, calRes.eventLink || null, apptId, tenantId]
-          ).catch(() => {});
-        }
-      } catch (calErr) {
-        console.warn('[AIEngine] Falha na sincronização externa Google Calendar (compromisso local preservado):', calErr.message);
-      }
-    }
-
     return {
       success: true,
       appointmentId: apptId,
-      calendarSynced,
+      internalCalendar: true,
       date: cleanDate,
       dayOfWeek: info.dayOfWeek,
       formattedBr: `${info.dayOfWeek} (${info.formattedBr})`,
@@ -1917,17 +1844,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   async executeCancelAppointmentTool({ tenantId, sessionId, remoteJid, args }) {
     const { clientName, date } = args;
 
-    console.log(`[AIEngine] Cancelando agendamento para ${remoteJid}...`);
-
-    // Cancela no Google Calendar se configurado
-    if (calendarService.isConfigured && calendarService.isConfigured()) {
-      try {
-        const phone = remoteJid.replace(/@.*$/, '').replace(/\D/g, '');
-        await calendarService.cancelAppointment({ phone, clientName, date });
-      } catch (err) {
-        console.warn('[AIEngine] Aviso ao cancelar no Google Calendar:', err.message);
-      }
-    }
+    console.log(`[AIEngine] Cancelando agendamento na agenda interna para ${remoteJid}...`);
 
     // Atualiza no banco
     await query(

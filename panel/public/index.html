@@ -2938,17 +2938,14 @@
           <p id="apptModalNotes" class="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">Nenhuma observação registrada.</p>
         </div>
 
-        <!-- GOOGLE CALENDAR -->
+        <!-- AGENDA INTERNA DA AUTOMAÇÃO -->
         <div id="apptModalGoogleCalendarBox" class="p-3 bg-dark-800/80 rounded-xl border border-slate-700/80 flex items-center justify-between">
           <div class="flex items-center space-x-2 text-slate-300">
-            <i data-lucide="calendar" class="w-4 h-4 text-brand-400"></i>
-            <span>Google Calendar:</span>
-            <span id="apptModalGoogleStatus" class="text-slate-400 font-mono text-[11px]">Sincronizado</span>
+            <i data-lucide="calendar-check" class="w-4 h-4 text-emerald-400"></i>
+            <span>Agenda da Automação:</span>
+            <span id="apptModalGoogleStatus" class="text-emerald-300 font-mono text-[11px]">Gerenciado no Painel Interno</span>
           </div>
-          <a id="apptModalGoogleLink" href="#" target="_blank" class="hidden px-2.5 py-1 rounded bg-dark-700 hover:bg-dark-600 text-brand-300 text-[11px] font-semibold border border-slate-600 inline-flex items-center space-x-1">
-            <span>Ver no Google</span>
-            <i data-lucide="external-link" class="w-3 h-3"></i>
-          </a>
+          <a id="apptModalGoogleLink" href="#" target="_blank" class="hidden"></a>
         </div>
       </div>
 
@@ -7266,12 +7263,10 @@
 
       const googleStatus = document.getElementById('apptModalGoogleStatus');
       const googleLink = document.getElementById('apptModalGoogleLink');
-      if (a.google_event_link) {
-        googleStatus.textContent = 'Sincronizado';
-        googleLink.href = a.google_event_link;
-        googleLink.classList.remove('hidden');
-      } else {
-        googleStatus.textContent = a.google_event_id ? `ID: ${a.google_event_id}` : 'Registrado localmente no PostgreSQL';
+      if (googleStatus) {
+        googleStatus.textContent = 'Confirmado no calendário interno do painel';
+      }
+      if (googleLink) {
         googleLink.classList.add('hidden');
       }
 

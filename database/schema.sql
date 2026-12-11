@@ -3,9 +3,7 @@
 -- Strict tenant_id isolation, cumulative customer memory & authentication
 -- ==============================================================================
 
--- Habilita extensão para UUID se necessário
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-CREATE EXTENSION IF NOT EXISTS "pgcrypto";
+-- gen_random_uuid() é nativo no PostgreSQL 13+ e no PostgreSQL embutido (PGlite), sem exigir extensões externas.
 
 -- ------------------------------------------------------------------------------
 -- 1. Empresas Assinantes (Tenants)

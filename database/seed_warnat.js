@@ -62,10 +62,13 @@ async function seedWarNatTech() {
 
     let tenantId;
     if (tenantRes.rowCount === 0) {
+      const canonicalWarNatId = 'd30b3dfc-a653-41b4-b0ff-158c58278c6f';
       const newTenant = await client.query(
-        `INSERT INTO tenants (nome_empresa, documento, plano, limite_conversas_mes, ativo, status)
-         VALUES ('WarNat Tech', '45.123.789/0001-10', 'enterprise', 5000, true, 'ACTIVE')
-         RETURNING id, nome_empresa`
+        `INSERT INTO tenants (id, nome_empresa, documento, plano, limite_conversas_mes, ativo, status)
+         VALUES ($1, 'WarNat Tech', '45.123.789/0001-10', 'enterprise', 5000, true, 'ACTIVE')
+         ON CONFLICT (id) DO UPDATE SET nome_empresa = EXCLUDED.nome_empresa
+         RETURNING id, nome_empresa`,
+        [canonicalWarNatId]
       );
       tenantId = newTenant.rows[0].id;
       console.log(`✅ Tenant Cliente criado: WarNat Tech (ID: ${tenantId})`);

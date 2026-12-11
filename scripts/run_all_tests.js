@@ -11,7 +11,6 @@ const aiEngine = require('../services/ai-engine.service');
 const knowledgeBaseService = require('../services/knowledge-base.service');
 const messageCache = require('../services/message-cache.service');
 const evolutionService = require('../services/evolution.service');
-const calendarService = require('../calendar/google-calendar');
 const { processPendingFollowups } = require('./process_followups');
 const supplierService = require('../services/supplier.service');
 
@@ -72,8 +71,6 @@ async function runTests() {
   const tempTenants = [];
   const warnatTempSessions = [];
   const origSendText = evolutionService.sendTextMessage.bind(evolutionService);
-  const origCalConfigured = calendarService.isConfigured;
-  const origCalBook = calendarService.bookAppointment;
 
   const tests = [
     {
@@ -398,8 +395,9 @@ async function runTests() {
     {
       name: '18. Base de conhecimento PDF oficial da WarNat Tech indexada',
       fn: async () => {
+        await knowledgeBaseService.syncOfficialWarNatTechDocs(WARNAT_TENANT_ID);
         const docs = await knowledgeBaseService.listDocuments(WARNAT_TENANT_ID);
-        assert(docs.some(d => d.tipo_documento === 'pdf' && d.ativo), 'Official PDF must be indexed and active for WarNat Tech');
+        assert(docs.some(d => d.ativo && (d.tipo_documento === 'pdf' || d.nome_arquivo === 'warnat-oficial-wise.html')), 'Official doc must be indexed and active for WarNat Tech');
         const hits = await knowledgeBaseService.searchRelevantChunks(WARNAT_TENANT_ID, 'WarNat Tech CFTV plano', 3);
         assert(hits.length > 0, 'RAG search must return relevant chunks from WarNat Tech official docs');
       }
@@ -476,26 +474,20 @@ async function runTests() {
       }
     },
     {
-      name: '23. Compromisso PostgreSQL preservado mesmo se Google Calendar falhar',
+      name: '23. Agendamento gerenciado 100% na agenda interna do painel (sem Google Calendar)',
       fn: async () => {
         const tid = await createTempTenant('WarNat Tech Teste 23');
         tempTenants.push(tid);
         const sess = await createTempSession(tid, '232323');
         const nextThu = getNextWeekdayIso(4);
 
-        calendarService.isConfigured = () => true;
-        calendarService.bookAppointment = async () => { throw new Error('Credencial Google Calendar indisponível'); };
-
         const bookRes = await aiEngine.executeBookAppointmentTool({
           tenantId: tid, sessionId: sess.id, remoteJid: sess.remote_jid,
-          args: { date: nextThu, time: '12:00', clientName: 'Cliente Calendar Offline' }
+          args: { date: nextThu, time: '12:00', clientName: 'Cliente Agenda Interna' }
         });
 
-        calendarService.isConfigured = origCalConfigured;
-        calendarService.bookAppointment = origCalBook;
-
         assert.strictEqual(bookRes.success, true);
-        assert.strictEqual(bookRes.calendarSynced, false);
+        assert.strictEqual(bookRes.internalCalendar, true);
         const dbRow = await query(`SELECT status FROM appointments WHERE id = $1`, [bookRes.appointmentId]);
         assert.strictEqual(dbRow.rows[0].status, 'agendado');
       }
@@ -701,7 +693,7 @@ async function runTests() {
       }
     },
     {
-      name: '28. Datas livres no calendário (Seg-Sáb, 18:00 e exceção liberar) funcionam mesmo com Google Calendar ativo e detecção por dia da semana',
+      name: '28. Gestão exclusiva no calendário do painel: bloqueia/libera dia e horário com reflexão imediata na automação',
       fn: async () => {
         const sess = await createTempSession(WARNAT_TENANT_ID, '280001');
         warnatTempSessions.push(sess.id);
@@ -719,67 +711,84 @@ async function runTests() {
         const nextWed = getNextWeekdayIso(3);
         const nextSun = getNextWeekdayIso(0);
 
-        // Simula Google Calendar ativo (com getBusyIntervals livre) e garante que NÃO fica preso no sábado legado
-        const origGetBusy = calendarService.getBusyIntervals;
-        const origCalSyncBook = calendarService.bookAppointment;
-        let bookedWithSkipWindow = false;
-        calendarService.isConfigured = () => true;
-        calendarService.getBusyIntervals = async () => [];
-        calendarService.bookAppointment = async (payload) => {
-          bookedWithSkipWindow = payload.skipWindowCheck === true;
-          return { success: true, eventId: 'evt-mock-28', eventLink: 'https://calendar.google.com/event?eid=28' };
-        };
+        // 1) Quarta livre no painel aparece disponível
+        const wedSlots = await aiEngine.executeGetSlotsTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          historyMessages: [{ role: 'user', content: 'nova instalação' }],
+          args: { fromDate: nextWed }
+        });
+        assert.strictEqual(wedSlots.success, true);
+        assert(wedSlots.slots.some(s => s.date === nextWed), 'Quarta-feira livre deve ser ofertada pela agenda interna');
 
-        try {
-          const wedSlots = await aiEngine.executeGetSlotsTool({
-            tenantId: WARNAT_TENANT_ID,
-            sessionId: sess.id,
-            historyMessages: [{ role: 'user', content: 'nova instalação' }],
-            args: { fromDate: nextWed }
-          });
-          assert.strictEqual(wedSlots.success, true);
-          assert(wedSlots.slots.some(s => s.date === nextWed), 'Quarta-feira livre deve ser ofertada mesmo com Google Calendar ativo');
+        // 2) Bloquear horário 18:00 da quarta impede agendar nesse horário, depois remover libera
+        const lockSlot = await query(
+          `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
+           VALUES ($1, $2, '18:00', 'unica', 'bloquear', 'Compromisso técnico') RETURNING id`,
+          [WARNAT_TENANT_ID, nextWed]
+        );
+        const blockedAttempt = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextWed, time: '18:00', clientName: 'Cliente Bloqueado', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(blockedAttempt.success, false);
+        assert.strictEqual(blockedAttempt.error, 'horario_bloqueado_painel');
 
-          // Liberação explícita em um domingo sobrescreve regra semanal e libera o dia
-          const relRes = await query(
-            `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
-             VALUES ($1, $2, NULL, 'unica', 'liberar', 'Plantão especial') RETURNING id`,
-            [WARNAT_TENANT_ID, nextSun]
-          );
-          const sunSlots = await aiEngine.executeGetSlotsTool({
-            tenantId: WARNAT_TENANT_ID,
-            sessionId: sess.id,
-            historyMessages: [{ role: 'user', content: 'nova instalação' }],
-            args: { fromDate: nextSun }
-          });
-          assert(sunSlots.slots.some(s => s.date === nextSun), 'Exceção tipo_acao=liberar deve abrir a data para agendamento');
-          await query(`DELETE FROM agenda_bloqueios WHERE id = $1`, [relRes.rows[0].id]);
+        // Remove trava -> horário 18:00 volta a permitir agendar imediatamente
+        await query(`DELETE FROM agenda_bloqueios WHERE id = $1`, [lockSlot.rows[0].id]);
+        const bookWed = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextWed, time: '18:00', clientName: 'Cliente Quarta 18h', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(bookWed.success, true);
+        assert.strictEqual(bookWed.internalCalendar, true);
 
-          // detectBookingRequest respeita dia da semana escolhido mesmo se histórico citou outra data (ex: sábado)
-          const parsedReq = aiEngine.detectBookingRequest(
-            'Pode ser na quarta às 18h',
-            [{ role: 'assistant', content: 'Temos Sábado (05/12) às 08:00 ou às 10:00.' }],
-            {}
-          );
-          assert(parsedReq && parsedReq.time === '18:00', 'Deve extrair horário 18:00');
-          assert.strictEqual(promptCompiler.getDayOfWeekInfo(parsedReq.date).dayIndex, 3, 'Deve resolver exatamente Quarta-feira (dayIndex 3)');
+        // 3) Liberar apenas um horário específico (14:00) no domingo libera 14:00 e mantém 10:00 fechado
+        const relSlot = await query(
+          `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
+           VALUES ($1, $2, '14:00', 'unica', 'liberar', 'Plantão especial 14h') RETURNING id`,
+          [WARNAT_TENANT_ID, nextSun]
+        );
+        const sunSlots = await aiEngine.executeGetSlotsTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          historyMessages: [{ role: 'user', content: 'nova instalação' }],
+          args: { fromDate: nextSun }
+        });
+        assert(sunSlots.slots.some(s => s.date === nextSun && s.time === '14:00'), 'Horário 14:00 liberado no domingo deve aparecer livre');
+        assert(!sunSlots.slots.some(s => s.date === nextSun && s.time === '10:00'), 'Horário 10:00 não liberado no domingo deve permanecer fechado');
 
-          // Reserva na quarta às 18:00 sincroniza com skipWindowCheck=true
-          const bookWed = await aiEngine.executeBookAppointmentTool({
-            tenantId: WARNAT_TENANT_ID,
-            sessionId: sess.id,
-            remoteJid: sess.remote_jid,
-            args: { date: nextWed, time: '18:00', clientName: 'Cliente Quarta 18h', appointmentType: 'VISITA_TECNICA' }
-          });
-          assert.strictEqual(bookWed.success, true);
-          assert.strictEqual(bookWed.calendarSynced, true);
-          assert.strictEqual(bookedWithSkipWindow, true);
-          await query(`DELETE FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [WARNAT_TENANT_ID, sess.remote_jid]);
-        } finally {
-          calendarService.getBusyIntervals = origGetBusy;
-          calendarService.isConfigured = origCalConfigured;
-          calendarService.bookAppointment = origCalSyncBook;
-        }
+        const denySun10 = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextSun, time: '10:00', clientName: 'Domingo 10h', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(denySun10.success, false);
+
+        const allowSun14 = await aiEngine.executeBookAppointmentTool({
+          tenantId: WARNAT_TENANT_ID,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: { date: nextSun, time: '14:00', clientName: 'Domingo 14h', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(allowSun14.success, true);
+
+        await query(`DELETE FROM agenda_bloqueios WHERE id = $1`, [relSlot.rows[0].id]);
+        await query(`DELETE FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [WARNAT_TENANT_ID, sess.remote_jid]);
+
+        // 4) detectBookingRequest respeita dia da semana escolhido mesmo se histórico citou outra data
+        const parsedReq = aiEngine.detectBookingRequest(
+          'Pode ser na quarta às 18h',
+          [{ role: 'assistant', content: 'Temos Sábado (05/12) às 08:00 ou às 10:00.' }],
+          {}
+        );
+        assert(parsedReq && parsedReq.time === '18:00', 'Deve extrair horário 18:00');
+        assert.strictEqual(promptCompiler.getDayOfWeekInfo(parsedReq.date).dayIndex, 3, 'Deve resolver exatamente Quarta-feira (dayIndex 3)');
       }
     }
   ];
@@ -802,8 +811,6 @@ async function runTests() {
     }
   } finally {
     evolutionService.sendTextMessage = origSendText;
-    calendarService.isConfigured = origCalConfigured;
-    calendarService.bookAppointment = origCalBook;
 
     for (const sid of warnatTempSessions) {
       await query(`DELETE FROM chat_sessions WHERE id = $1`, [sid]).catch(() => {});

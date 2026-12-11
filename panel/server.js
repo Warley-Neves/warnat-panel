@@ -8,7 +8,6 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { exec } = require('child_process');
-const calendarService = require('../calendar/google-calendar');
 const schedulerAgent = require('../agent/whatsapp-scheduler');
 const leadsCrm = require('../crm/leads-crm');
 const settingsStore = require('../config/settings-store');
@@ -36,11 +35,6 @@ const EVOLUTION_FALLBACK_URL = 'https://warnat-api.onrender.com';
 const EVOLUTION_API_KEY = process.env.AUTHENTICATION_API_KEY || envMap['AUTHENTICATION_API_KEY'] || 'SUA_CHAVE_GLOBAL_AQUI_123456';
 const CHATWOOT_PORT = process.env.CHATWOOT_PORT || 3000;
 const CHATWOOT_URL = process.env.CHATWOOT_URL || `http://localhost:${CHATWOOT_PORT}`;
-
-// Inicializa serviço do Google Calendar em background
-calendarService.init(process.env.GOOGLE_CALENDAR_ID || envMap['GOOGLE_CALENDAR_ID']).catch(err => {
-  console.warn('[GoogleCalendar] Aviso ao inicializar:', err.message);
-});
 
 // ------------------------------------------------------------------------------
 // Funções de Autenticação Segura (HMAC SHA-256)
@@ -262,11 +256,12 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/health/ready' && method === 'GET') {
       try {
-        const { query } = require('../database/db');
+        const { query, getMode } = require('../database/db');
         await query('SELECT 1');
         return sendJson(200, {
           status: 'ready',
           database: 'connected',
+          databaseMode: getMode(),
           uptime: process.uptime(),
           timestamp: new Date().toISOString()
         });

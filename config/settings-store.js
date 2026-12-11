@@ -353,6 +353,19 @@ class SettingsStore {
       this.pool.on('error', e => { this.dbOk = false; this.lastError = e.message; });
 
       try {
+        await Promise.race([
+          this.pool.query('SELECT 1'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout PG externo')), 4000))
+        ]);
+      } catch (pingErr) {
+        await this.pool.end().catch(() => {});
+        const sharedDb = require('../database/db');
+        await sharedDb.ensureReady();
+        this.pool = sharedDb.pool;
+        this._usingSharedDb = true;
+      }
+
+      try {
         await this.pool.query('CREATE SCHEMA IF NOT EXISTS warnat_panel');
       } catch (schemaErr) {
         if (!/unique constraint|already exists/i.test(schemaErr.message)) throw schemaErr;
@@ -479,7 +492,7 @@ class SettingsStore {
 
   /** Encerra o pool de conexões (usado em testes). */
   async close() {
-    if (this.pool) {
+    if (this.pool && !this._usingSharedDb) {
       await this.pool.end().catch(() => {});
     }
   }
