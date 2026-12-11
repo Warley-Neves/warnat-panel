@@ -26,6 +26,23 @@ class EvolutionApiService {
     this.fallbackUrl = (process.env.FALLBACK_SERVER_URL || envMap['FALLBACK_SERVER_URL'] || '').replace(/\/+$/, '') || null;
     this.baseUrl = this.primaryUrl;
     this.apiKey = apiKey || process.env.AUTHENTICATION_API_KEY || envMap['AUTHENTICATION_API_KEY'] || 'SUA_CHAVE_GLOBAL_AQUI_123456';
+    this._qrInFlight = new Map();
+  }
+
+  _extractErrorDetail(data) {
+    if (!data) return 'Erro desconhecido';
+    if (typeof data === 'string') return data;
+    const nested = data?.response?.message;
+    if (Array.isArray(nested)) return nested.map(x => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join('; ');
+    if (nested) return typeof nested === 'object' ? JSON.stringify(nested) : String(nested);
+    return data.message || data.error || JSON.stringify(data);
+  }
+
+  _getBrAlternateNumber(digits) {
+    const m = String(digits || '').match(/^55(\d{2})(9?)(\d{8})$/);
+    if (!m) return null;
+    const [, ddd, nine, core] = m;
+    return nine ? `55${ddd}${core}` : `55${ddd}9${core}`;
   }
 
   /**
@@ -170,7 +187,7 @@ class EvolutionApiService {
     if (!instanceName) throw new Error('Nome da instância é obrigatório.');
     try {
       const res = await this.request(`/instance/restart/${instanceName}`, {
-        method: 'PUT',
+        method: 'POST',
         timeout: 30000
       });
       return { success: res.ok, data: res.data };
@@ -181,24 +198,37 @@ class EvolutionApiService {
   }
 
   /**
-   * Recria a instância do WhatsApp do zero (útil quando Baileys trava com count: 0)
+   * Recria a instância do WhatsApp do zero (útil quando Baileys trava com 401/440)
+   * Aguarda a remoção efetiva antes de recriar para evitar corrida 403/404.
    * @param {string} instanceName
    */
   async recreateInstance(instanceName) {
     if (!instanceName) throw new Error('Nome da instância é obrigatório.');
     try {
-      // 1. Deleta instância antiga com socket corrompido
+      await this.request(`/instance/logout/${instanceName}`, {
+        method: 'DELETE',
+        timeout: 15000
+      }).catch(() => {});
+
       await this.request(`/instance/delete/${instanceName}`, {
         method: 'DELETE',
         timeout: 20000
       }).catch(() => {});
 
-      // Pequena pausa para garantir que o processo Baileys liberou a porta/socket
-      await new Promise(r => setTimeout(r, 1500));
-
-      // 2. Cria instância nova limpa com QR Code ativado
-      const createRes = await this.createInstance(instanceName, { qrcode: true });
-      return { success: true, data: createRes.data };
+      let lastErr = null;
+      for (let attempt = 1; attempt <= 5; attempt++) {
+        await new Promise(r => setTimeout(r, attempt === 1 ? 1800 : 2000));
+        try {
+          const createRes = await this.createInstance(instanceName, { qrcode: true, syncFullHistory: false });
+          return { success: true, data: createRes.data };
+        } catch (crErr) {
+          lastErr = crErr;
+          if (!/already in use|403/i.test(crErr.message || '')) {
+            throw crErr;
+          }
+        }
+      }
+      throw lastErr || new Error('Tempo limite ao recriar instância WhatsApp.');
     } catch (e) {
       console.warn(`[EvolutionAPI] Erro ao recriar instância ${instanceName}:`, e.message);
       return { success: false, error: e.message };
@@ -206,16 +236,77 @@ class EvolutionApiService {
   }
 
   /**
-   * Obtém o QR Code ou status de pareamento da instância com auto-provisionamento e auto-recuperação
+   * Obtém o QR Code ou status de pareamento da instância com proteção contra concorrência.
+   * Nunca destrói uma sessão já pareada nem dispara sockets duplicados em paralelo.
    * @param {string} instanceName
    */
   async getQRCode(instanceName) {
     if (!instanceName) throw new Error('Nome da instância é obrigatório.');
+    if (this._qrInFlight.has(instanceName)) {
+      return this._qrInFlight.get(instanceName);
+    }
 
-    // 1. Verifica se a instância já está com conexão 'open' (já conectada)
-    try {
-      const statusCheck = await this.getInstanceStatus(instanceName);
-      if (statusCheck && statusCheck.state === 'open') {
+    const promise = (async () => {
+      // 1. Verifica se a instância já está com conexão 'open' (já conectada)
+      try {
+        const statusCheck = await this.getInstanceStatus(instanceName);
+        if (statusCheck && statusCheck.state === 'open') {
+          return {
+            success: true,
+            instanceName,
+            state: 'open',
+            qrcode: null,
+            base64: null,
+            code: null,
+            pairingCode: null
+          };
+        }
+      } catch (stErr) {
+        // Continua para tentativa de connect
+      }
+
+      // 2. Tenta obter QR Code da instância atual
+      let res = await this.request(`/instance/connect/${instanceName}`, {
+        method: 'GET',
+        timeout: 35000
+      });
+
+      const resString = JSON.stringify(res.data || {});
+      const isNotFound = !res.ok && (
+        res.status === 404 ||
+        resString.includes('not found') ||
+        resString.includes('não encontrada') ||
+        resString.includes('does not exist')
+      );
+
+      if (isNotFound) {
+        console.log(`[EvolutionAPI] Instância ${instanceName} não encontrada na API. Criando automaticamente...`);
+        try {
+          const createRes = await this.createInstance(instanceName, { qrcode: true, syncFullHistory: false });
+          const createQr = createRes.data?.qrcode;
+          if (createQr?.base64 || createRes.data?.base64) {
+            const base64Raw = createQr?.base64 || createRes.data?.base64;
+            const formattedBase64 = base64Raw.startsWith('data:') ? base64Raw : `data:image/png;base64,${base64Raw}`;
+            return {
+              success: true,
+              instanceName,
+              state: 'connecting',
+              pairingCode: createQr?.pairingCode || null,
+              code: createQr?.code || null,
+              base64: formattedBase64,
+              raw: createRes.data
+            };
+          }
+        } catch (crErr) {
+          console.warn(`[EvolutionAPI] Erro ao auto-criar ${instanceName}:`, crErr.message);
+        }
+        res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
+      }
+
+      // 3. Verifica se já conectou
+      let qrRaw = res.data;
+      const isAlreadyOpen = qrRaw?.instance?.state === 'open' || qrRaw?.state === 'open' || qrRaw?.connectionStatus === 'open';
+      if (isAlreadyOpen) {
         return {
           success: true,
           instanceName,
@@ -226,118 +317,55 @@ class EvolutionApiService {
           pairingCode: null
         };
       }
-    } catch (stErr) {
-      // Continua para tentativa de connect
-    }
 
-    // 2. Tenta conectar na instância
-    let res = await this.request(`/instance/connect/${instanceName}`, {
-      method: 'GET',
-      timeout: 35000
-    });
-
-    // Se a instância não existe na Evolution API, cria automaticamente
-    const resString = JSON.stringify(res.data || {});
-    const isNotFound = !res.ok && (
-      res.status === 404 ||
-      resString.includes('not found') ||
-      resString.includes('não encontrada') ||
-      resString.includes('does not exist')
-    );
-
-    if (isNotFound) {
-      console.log(`[EvolutionAPI] Instância ${instanceName} não encontrada na API. Criando automaticamente...`);
-      try {
-        const createRes = await this.createInstance(instanceName, { qrcode: true });
-        const createQr = createRes.data?.qrcode;
-        if (createQr?.base64 || createRes.data?.base64) {
-          const base64Raw = createQr?.base64 || createRes.data?.base64;
-          const formattedBase64 = base64Raw.startsWith('data:') ? base64Raw : `data:image/png;base64,${base64Raw}`;
-          return {
-            success: true,
-            instanceName,
-            state: 'connecting',
-            pairingCode: createQr?.pairingCode || null,
-            code: createQr?.code || null,
-            base64: formattedBase64,
-            raw: createRes.data
-          };
-        }
-      } catch (crErr) {
-        console.warn(`[EvolutionAPI] Erro ao auto-criar ${instanceName}:`, crErr.message);
-      }
-      res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
-    }
-
-    // 3. Verifica se a instância já está conectada (state === 'open')
-    let qrRaw = res.data;
-    const isAlreadyOpen = qrRaw?.instance?.state === 'open' || qrRaw?.state === 'open' || qrRaw?.connectionStatus === 'open';
-    if (isAlreadyOpen) {
-      return {
-        success: true,
-        instanceName,
-        state: 'open',
-        qrcode: null,
-        base64: null,
-        code: null,
-        pairingCode: null
-      };
-    }
-
-    // 4. Verifica se veio QR Code ou se Baileys ainda está inicializando (ex: { count: 0 })
-    let base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
-    let code = qrRaw?.code || qrRaw?.qrcode?.code || null;
-    let pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
-
-    // Se Baileys retornou { count: 0 }, dá uma pausa de 2.5s para o socket emitir o primeiro QR code e tenta novamente
-    if (!base64Raw && !code) {
-      await new Promise(r => setTimeout(r, 2500));
-      res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
-      qrRaw = res.data;
-      base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
-      code = qrRaw?.code || qrRaw?.qrcode?.code || null;
-      pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
-    }
-
-    // Se persistir sem QR code, tenta reiniciar o socket Baileys ou limpar sessão 401
-    if (!base64Raw && !code) {
-      console.log(`[EvolutionAPI] Instância ${instanceName} sem QR Code (${JSON.stringify(qrRaw)}). Reiniciando socket Baileys...`);
-      await this.restartInstance(instanceName);
-      await new Promise(r => setTimeout(r, 2500));
-      res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
-      qrRaw = res.data;
-      base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
-      code = qrRaw?.code || qrRaw?.qrcode?.code || null;
-      pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
+      // 4. Verifica se veio QR Code; se vier { count: 0 }, aguarda brevemente antes de um único restart
+      let base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
+      let code = qrRaw?.code || qrRaw?.qrcode?.code || null;
+      let pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
 
       if (!base64Raw && !code) {
-        console.log(`[EvolutionAPI] Instância ${instanceName} ainda sem QR Code após restart. Recriando sessão limpa...`);
-        await this.recreateInstance(instanceName);
-        await new Promise(r => setTimeout(r, 2000));
+        await new Promise(r => setTimeout(r, 2500));
         res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
         qrRaw = res.data;
         base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
         code = qrRaw?.code || qrRaw?.qrcode?.code || null;
         pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
       }
+
+      if (!base64Raw && !code) {
+        console.log(`[EvolutionAPI] Instância ${instanceName} sem QR Code (${JSON.stringify(qrRaw)}). Reiniciando socket Baileys...`);
+        await this.restartInstance(instanceName);
+        await new Promise(r => setTimeout(r, 2500));
+        res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
+        qrRaw = res.data;
+        base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
+        code = qrRaw?.code || qrRaw?.qrcode?.code || null;
+        pairingCode = qrRaw?.pairingCode || qrRaw?.qrcode?.pairingCode || null;
+      }
+
+      const formattedBase64 = base64Raw ? (base64Raw.startsWith('data:') ? base64Raw : `data:image/png;base64,${base64Raw}`) : null;
+      const state = qrRaw?.instance?.state || (formattedBase64 ? 'connecting' : 'close');
+
+      const defaultWebhook = this.getDefaultWebhookUrl();
+      this.setWebhook(instanceName, defaultWebhook).catch(() => {});
+
+      return {
+        success: true,
+        instanceName,
+        state,
+        pairingCode,
+        code,
+        base64: formattedBase64,
+        raw: qrRaw
+      };
+    })();
+
+    this._qrInFlight.set(instanceName, promise);
+    try {
+      return await promise;
+    } finally {
+      this._qrInFlight.delete(instanceName);
     }
-
-    const formattedBase64 = base64Raw ? (base64Raw.startsWith('data:') ? base64Raw : `data:image/png;base64,${base64Raw}`) : null;
-    const state = qrRaw?.instance?.state || (formattedBase64 ? 'connecting' : 'close');
-
-    // Garante que o webhook está configurado para esta instância
-    const defaultWebhook = this.getDefaultWebhookUrl();
-    this.setWebhook(instanceName, defaultWebhook).catch(() => {});
-
-    return {
-      success: true,
-      instanceName,
-      state,
-      pairingCode,
-      code,
-      base64: formattedBase64,
-      raw: qrRaw
-    };
   }
 
   /**
@@ -426,13 +454,25 @@ class EvolutionApiService {
       payload.quoted = options.quoted;
     }
 
-    const res = await this.request(`/message/sendText/${instanceName}`, {
+    let res = await this.request(`/message/sendText/${instanceName}`, {
       method: 'POST',
       body: JSON.stringify(payload)
     });
 
+    // Se falhou por divergência de 8/9 dígitos brasileiros (exists: false), tenta automaticamente a variante BR
+    if (!res.ok && res.status === 400) {
+      const detail = this._extractErrorDetail(res.data);
+      const altNumber = this._getBrAlternateNumber(cleanNumber);
+      if (altNumber && /exists"?\s*:\s*false|not registered/i.test(detail)) {
+        res = await this.request(`/message/sendText/${instanceName}`, {
+          method: 'POST',
+          body: JSON.stringify({ ...payload, number: altNumber })
+        });
+      }
+    }
+
     if (!res.ok) {
-      console.warn(`[EvolutionService] Aviso ao enviar mensagem para ${cleanNumber}:`, res.data?.error || res.data);
+      console.warn(`[EvolutionService] Aviso ao enviar mensagem para ${cleanNumber}: ${this._extractErrorDetail(res.data)}`);
       const fallbackId = `SIM_MSG_${Date.now()}_${Math.random().toString(36).substring(7)}`;
       return {
         success: false,
@@ -702,7 +742,7 @@ class EvolutionApiService {
       alwaysOnline: settings.alwaysOnline !== undefined ? settings.alwaysOnline : false,
       readMessages: settings.readMessages || false,
       readStatus: settings.readStatus || false,
-      syncFullHistory: settings.syncFullHistory !== undefined ? settings.syncFullHistory : true,
+      syncFullHistory: settings.syncFullHistory !== undefined ? settings.syncFullHistory : false,
       wavoipToken: settings.wavoipToken || ''
     };
     const res = await this.request(`/settings/set/${instanceName}`, {

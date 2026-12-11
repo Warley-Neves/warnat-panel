@@ -19,6 +19,7 @@ class WebhookController {
     // Key: `${tenantId}:${remoteJid}` -> { timer, messages: [], tenant, session }
     this.debounceBuffers = new Map();
     this.DEBOUNCE_DELAY_MS = 3000;
+    this.seenIncomingMessageIds = new Map();
 
     // Callback para processamento da LLM (injetado pela Engine de IA ou padrão)
     try {
@@ -562,6 +563,29 @@ class WebhookController {
     // Proteção contra payload vazio: não deixa quebrar a LLM
     if (!text || !text.trim()) {
       return { handled: true, action: 'empty_payload_ignored' };
+    }
+
+    // Deduplicação atômica de webhook (impede processamento dobrado se webhook global + instância dispararem juntos)
+    if (messageId) {
+      const dedupKey = `${tenantId}:${messageId}`;
+      const nowMs = Date.now();
+      const prevTs = this.seenIncomingMessageIds.get(dedupKey);
+      if (prevTs && (nowMs - prevTs) < 120000) {
+        return { handled: true, action: 'duplicate_webhook_ignored', messageId };
+      }
+      this.seenIncomingMessageIds.set(dedupKey, nowMs);
+      if (this.seenIncomingMessageIds.size > 2000) {
+        for (const [k, ts] of this.seenIncomingMessageIds.entries()) {
+          if (nowMs - ts > 120000) this.seenIncomingMessageIds.delete(k);
+        }
+      }
+      const dupDb = await query(
+        `SELECT id FROM chat_messages WHERE tenant_id = $1 AND message_id = $2 LIMIT 1`,
+        [tenantId, messageId]
+      ).catch(() => ({ rowCount: 0 }));
+      if (dupDb.rowCount > 0) {
+        return { handled: true, action: 'duplicate_message_ignored', messageId };
+      }
     }
 
     // Determina o tipo de mídia exato para persistência

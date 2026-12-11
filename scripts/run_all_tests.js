@@ -993,6 +993,76 @@ async function runTests() {
         const modeCheck = await query(`SELECT modo_atendimento FROM tenant_ai_configs WHERE tenant_id = $1`, [tidSync]);
         assert.strictEqual(modeCheck.rows[0].modo_atendimento, 'automacao');
       }
+    },
+    {
+      name: '32. Deduplicação de webhook duplo, retry BR 8/9 dígitos no envio e POST em restartInstance',
+      fn: async () => {
+        const { EvolutionApiService } = require('../services/evolution.service');
+        const ev = new EvolutionApiService('https://warnat-api-6xdo.onrender.com', 'test-key');
+
+        // 1) restartInstance usa POST (não PUT)
+        const origFetch = global.fetch;
+        let seenMethod = null;
+        global.fetch = async (url, opts) => {
+          seenMethod = opts?.method;
+          return { ok: true, status: 200, text: async () => JSON.stringify({ instance: { state: 'open' } }) };
+        };
+        await ev.restartInstance('warnat-tech');
+        assert.strictEqual(seenMethod, 'POST', 'restartInstance deve usar método POST na Evolution v2.3.7');
+
+        // 2) sendTextMessage faz retry automático 8/9 dígitos BR quando Evolution retorna 400 exists: false
+        const triedNumbers = [];
+        global.fetch = async (url, opts) => {
+          const body = JSON.parse(opts.body);
+          triedNumbers.push(body.number);
+          if (triedNumbers.length === 1) {
+            return {
+              ok: false,
+              status: 400,
+              text: async () => JSON.stringify({ status: 400, error: 'Bad Request', response: { message: [{ jid: '553183579692@s.whatsapp.net', exists: false }] } })
+            };
+          }
+          return { ok: true, status: 201, text: async () => JSON.stringify({ key: { id: 'MSG_RETRY_BR_OK' } }) };
+        };
+        const sendOut = await ev.sendTextMessage('warnat-tech', '553183579692@s.whatsapp.net', 'Olá teste!');
+        global.fetch = origFetch;
+        assert.strictEqual(sendOut.success, true);
+        assert.deepStrictEqual(triedNumbers, ['553183579692', '5531983579692']);
+
+        // 3) WebhookController deduplica dois webhooks gêmeos com mesmo messageId
+        const webhookController = require('../controllers/webhook.controller');
+        const sessDup = await createTempSession(WARNAT_TENANT_ID, '323232');
+        warnatTempSessions.push(sessDup.id);
+        const origDispatch = webhookController.dispatchDebouncedTurn;
+        let dispatchCount = 0;
+        webhookController.dispatchDebouncedTurn = async () => { dispatchCount++; };
+        const origDelay = webhookController.DEBOUNCE_DELAY_MS;
+        webhookController.DEBOUNCE_DELAY_MS = 10;
+
+        const dupMsgId = `DUP_MSG_${Date.now()}`;
+        const makePayload = () => ({
+          event: 'messages.upsert',
+          instance: 'warnat-tech',
+          data: {
+            key: { remoteJid: sessDup.remote_jid, fromMe: false, id: dupMsgId },
+            pushName: 'Cliente Duplicado',
+            message: { conversation: 'Boa noite' }
+          }
+        });
+        const [r1, r2] = await Promise.all([
+          webhookController.handleWebhook(makePayload()),
+          webhookController.handleWebhook(makePayload())
+        ]);
+        await new Promise(r => setTimeout(r, 40));
+        webhookController.dispatchDebouncedTurn = origDispatch;
+        webhookController.DEBOUNCE_DELAY_MS = origDelay;
+
+        const actions = [r1.action, r2.action];
+        assert(actions.includes('buffered_in_debounce'), 'Primeira entrega deve entrar no debounce');
+        assert(actions.includes('duplicate_webhook_ignored') || actions.includes('duplicate_message_ignored'), 'Segunda entrega gêmea deve ser ignorada');
+        const msgRows = await query(`SELECT COUNT(*) as c FROM chat_messages WHERE session_id = $1 AND message_id = $2`, [sessDup.id, dupMsgId]);
+        assert.strictEqual(Number(msgRows.rows[0].c), 1, 'Deve persistir apenas 1 mensagem no banco');
+      }
     }
   ];
 

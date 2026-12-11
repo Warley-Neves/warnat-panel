@@ -5206,11 +5206,8 @@
       }
       if (tab === 'ai') loadAiConfig();
       if (tab === 'whatsapp') {
+        hasAutoFetchedQrOnTab = false;
         checkWhatsAppStatus();
-        const qrImg = document.getElementById('qrImage');
-        if (!qrImg || qrImg.classList.contains('hidden') || !qrImg.getAttribute('src')) {
-          refreshQRCode();
-        }
       }
       if (tab === 'billing') loadBillingInfo();
       if (tab === 'superadmin') loadSuperAdminData();
@@ -7897,6 +7894,7 @@
     // --------------------------------------------------------------------------
     let isRefreshingQr = false;
     let isRestartingInstance = false;
+    let hasAutoFetchedQrOnTab = false;
 
     async function checkWhatsAppStatus() {
       try {
@@ -7927,6 +7925,7 @@
           }
           if (qrLoading) qrLoading.classList.add('hidden');
           if (qrImg) qrImg.classList.add('hidden');
+          hasAutoFetchedQrOnTab = false;
           if (qrStatusMessage) {
             qrStatusMessage.innerHTML = '<span class="text-emerald-400 font-medium">✅ WhatsApp conectado e pronto para receber mensagens!</span>';
           }
@@ -7937,9 +7936,10 @@
             badge.className = 'text-xs px-2.5 py-1 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/20';
             badge.textContent = '🟡 Conectando';
           }
-          // Só busca QR code se não tiver uma imagem já exibida e se não estiver em progresso
+          // Busca QR Code automaticamente no máximo 1x ao abrir a aba, evitando conflito de sockets durante a leitura
           const isTabActive = !document.getElementById('tab-whatsapp')?.classList.contains('hidden');
-          if (isTabActive && (!qrImg || qrImg.classList.contains('hidden') || !qrImg.getAttribute('src')) && !isRefreshingQr) {
+          if (isTabActive && !hasAutoFetchedQrOnTab && (!qrImg || qrImg.classList.contains('hidden') || !qrImg.getAttribute('src')) && !isRefreshingQr) {
+            hasAutoFetchedQrOnTab = true;
             refreshQRCode();
           }
         } else {
@@ -7949,9 +7949,9 @@
             badge.className = 'text-xs px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20';
             badge.textContent = '🔴 Desconectado';
           }
-          // Só busca QR code se a aba WhatsApp estiver aberta e não tiver imagem
           const isTabActive = !document.getElementById('tab-whatsapp')?.classList.contains('hidden');
-          if (isTabActive && (!qrImg || qrImg.classList.contains('hidden') || !qrImg.getAttribute('src')) && !isRefreshingQr) {
+          if (isTabActive && !hasAutoFetchedQrOnTab && (!qrImg || qrImg.classList.contains('hidden') || !qrImg.getAttribute('src')) && !isRefreshingQr) {
+            hasAutoFetchedQrOnTab = true;
             refreshQRCode();
           }
         }
@@ -7961,6 +7961,7 @@
     async function refreshQRCode(force = false) {
       if (isRefreshingQr) return;
       isRefreshingQr = true;
+      hasAutoFetchedQrOnTab = true;
 
       const qrLoading = document.getElementById('qrLoading');
       const qrImg = document.getElementById('qrImage');
