@@ -346,7 +346,7 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'get_available_calendar_slots',
-      description: 'Consulta a agenda interna do painel da automação em tempo real (respeitando dias, horários, bloqueios e liberações) e retorna EXATAMENTE 2 horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados (bairro/cidade, tipo de imóvel, principal preocupação e faixa de investimento). NUNCA chame em saudações iniciais.',
+      description: 'Consulta a agenda interna do painel da automação em tempo real (respeitando dias, horários, bloqueios, liberações e compromissos já marcados) e retorna SEMPRE 2 opções de dias livres e horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados (bairro/cidade, tipo de imóvel, principal preocupação e faixa de investimento). NUNCA chame em saudações iniciais.',
       parameters: {
         type: 'object',
         properties: {
@@ -372,20 +372,20 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'check_specific_slot_availability',
-      description: 'Verifica se uma data e horário específicos solicitados pelo cliente estão LIVRES na agenda interna do painel da automação. Se estiver ocupado ou bloqueado, retorna os horários livres alternativos.',
+      description: 'Consulta se uma data (e opcionalmente um horário específico) sugerida pelo cliente está LIVRE no calendário do sistema. Se estiver livre, permite marcar; se estiver bloqueado ou já tiver compromisso marcado, informa indisponibilidade na data em questão e retorna 2 opções de datas e horários livres alternativos.',
       parameters: {
         type: 'object',
         properties: {
           date: {
             type: 'string',
-            description: 'Data no formato YYYY-MM-DD (ex: "2026-11-07")'
+            description: 'Data no formato YYYY-MM-DD (ex: "2026-12-16")'
           },
           time: {
             type: 'string',
-            description: 'Horário no formato HH:mm (ex: "10:00" ou "14:00")'
+            description: 'Horário opcional no formato HH:mm (ex: "10:00" ou "14:00"). Se omitido, verifica todos os horários livres da data informada.'
           }
         },
-        required: ['date', 'time']
+        required: ['date']
       }
     }
   },
@@ -1007,6 +1007,180 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   }
 
   /**
+   * Verifica o gate de qualificação obrigatória da WarNat Tech (4 dados essenciais)
+   */
+  async checkWarNatQualificationGate({ tenantId, sessionId, skipQualificationGate = false }) {
+    let isWarNatTech = false;
+    try {
+      const tenantRes = await query(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
+      isWarNatTech = isWarNatTechTenant(tenantId, tenantRes.rows[0]?.nome_empresa);
+
+      if (isWarNatTech && sessionId && !skipQualificationGate) {
+        const sessRes = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+        const dl = sessRes.rows[0]?.dados_lead || {};
+        const hasBairro = Boolean(dl.bairro_cidade && String(dl.bairro_cidade).trim());
+        const hasImovel = Boolean(dl.tipo_imovel && String(dl.tipo_imovel).trim());
+        const hasPreocupacao = Boolean((dl.principal_preocupacao || dl.preocupacao) && String(dl.principal_preocupacao || dl.preocupacao).trim());
+        const hasInvestimento = Boolean((dl.faixa_investimento || dl.investimento) && String(dl.faixa_investimento || dl.investimento).trim());
+
+        if (!(hasBairro && hasImovel && hasPreocupacao && hasInvestimento)) {
+          const missingFields = [];
+          if (!hasBairro) missingFields.push('bairro/cidade em BH ou RMBH');
+          if (!hasImovel) missingFields.push('tipo de imóvel (casa, apartamento, comércio, condomínio ou escritório)');
+          if (!hasPreocupacao) missingFields.push('principal preocupação (roubos, visão noturna, acesso pelo celular, pontos cegos)');
+          if (!hasInvestimento) missingFields.push('faixa de investimento pretendida');
+          return { blocked: true, isWarNatTech, missingFields };
+        }
+      }
+    } catch (qualErr) {
+      console.warn('[AIEngine] Aviso ao verificar qualificação:', qualErr.message);
+    }
+    return { blocked: false, isWarNatTech, missingFields: [] };
+  }
+
+  /**
+   * Carrega regras únicas de calendário do tenant (dias permitidos, slots fixos, antecedência)
+   */
+  async getTenantScheduleRules(tenantId) {
+    const cfgRes = await query(`SELECT regras_agendamento FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId]);
+    const aiCfg = cfgRes.rows[0]?.regras_agendamento || {};
+
+    const configuredSlots = (Array.isArray(aiCfg.slots_agendamento) && aiCfg.slots_agendamento.length > 0)
+      ? aiCfg.slots_agendamento
+      : ((Array.isArray(aiCfg.slots_disponiveis) && aiCfg.slots_disponiveis.length > 0)
+          ? aiCfg.slots_disponiveis
+          : ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00']);
+
+    const allowedDaysList = (Array.isArray(aiCfg.dias_atendimento) && aiCfg.dias_atendimento.length > 0)
+      ? aiCfg.dias_atendimento
+      : ((Array.isArray(aiCfg.dias) && aiCfg.dias.length > 0)
+          ? aiCfg.dias
+          : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
+
+    const allowedIndices = allowedDaysList
+      .map(k => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()])
+      .filter(idx => idx !== undefined);
+
+    const minHoursRaw = Number(aiCfg.antecedencia_minima_horas);
+    const minLeadHours = Number.isFinite(minHoursRaw) && minHoursRaw >= 0 ? minHoursRaw : 2;
+    const minLeadMs = minLeadHours * 60 * 60 * 1000;
+
+    return {
+      configuredSlots: configuredSlots.map(s => String(s).substring(0, 5)),
+      allowedDaysList,
+      allowedIndices,
+      allowedDaysNames: allowedIndices.map(idx => DIAS_SEMANA_NOMES[idx]),
+      minLeadMs
+    };
+  }
+
+  /**
+   * Carrega bloqueios e liberações ativos em agenda_bloqueios para o tenant
+   */
+  async getActiveScheduleLocks(tenantId) {
+    try {
+      const panelLocksRes = await query(
+        `SELECT id,
+                TO_CHAR(data, 'YYYY-MM-DD') as data,
+                TO_CHAR(data_fim, 'YYYY-MM-DD') as data_fim,
+                horario,
+                COALESCE(tipo_recorrencia, 'unica') as tipo_recorrencia,
+                dia_semana,
+                dias_semana,
+                COALESCE(tipo_acao, 'bloquear') as tipo_acao,
+                motivo 
+         FROM agenda_bloqueios 
+         WHERE tenant_id = $1
+           AND (
+             tipo_recorrencia = 'semanal'
+             OR (tipo_recorrencia = 'intervalo' AND (data_fim >= CURRENT_DATE - INTERVAL '1 day' OR data_fim IS NULL))
+             OR (data IS NOT NULL AND data >= CURRENT_DATE - INTERVAL '1 day')
+           )`,
+        [tenantId]
+      );
+      return panelLocksRes.rows || [];
+    } catch (lockErr) {
+      console.warn('[AIEngine] Aviso ao consultar agenda_bloqueios:', lockErr.message);
+      return [];
+    }
+  }
+
+  /**
+   * Avalia os horários livres e eventuais bloqueios/compromissos de uma data específica
+   */
+  async evaluateDateAvailability({ tenantId, dateInfo, rules, activeLocks, normExcludeSlots = [] }) {
+    const daySlug = DIAS_SEMANA_SLUGS[dateInfo.dayIndex];
+    const dayLevelLock = resolveLockFromList(activeLocks, dateInfo.isoDate, daySlug, null);
+
+    const hasAnySlotRelease = activeLocks.some(l => l.tipo_acao === 'liberar' && l.horario && (
+      (l.tipo_recorrencia === 'intervalo' && l.data && dateInfo.isoDate >= l.data && (!l.data_fim || dateInfo.isoDate <= l.data_fim)) ||
+      (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug)))) ||
+      ((!l.tipo_recorrencia || l.tipo_recorrencia === 'unica') && l.data === dateInfo.isoDate)
+    ));
+
+    if (dayLevelLock && dayLevelLock.tipo_acao === 'bloquear') {
+      return { isDayOpen: false, blockReason: 'dia_bloqueado_painel', blockMotivo: dayLevelLock.motivo, freeSlots: [], occupiedSlots: [] };
+    }
+
+    const dayAllowed = rules.allowedIndices.includes(dateInfo.dayIndex) || (dayLevelLock && dayLevelLock.tipo_acao === 'liberar') || hasAnySlotRelease;
+    if (!dayAllowed) {
+      return { isDayOpen: false, blockReason: 'dia_nao_permitido', blockMotivo: null, freeSlots: [], occupiedSlots: [] };
+    }
+
+    const freeSlots = [];
+    const occupiedSlots = [];
+    let blockedSlotsCount = 0;
+
+    for (const cleanTime of rules.configuredSlots) {
+      const slotKey = `${dateInfo.isoDate} ${cleanTime}`;
+      const slotLock = resolveLockFromList(activeLocks, dateInfo.isoDate, daySlug, cleanTime);
+
+      if (!rules.allowedIndices.includes(dateInfo.dayIndex) && (!slotLock || slotLock.tipo_acao !== 'liberar')) {
+        continue;
+      }
+      if (slotLock && slotLock.tipo_acao === 'bloquear') {
+        blockedSlotsCount++;
+        continue;
+      }
+      if (normExcludeSlots.includes(slotKey) || normExcludeSlots.includes(cleanTime)) {
+        continue;
+      }
+
+      const slotTimestamp = new Date(`${dateInfo.isoDate}T${cleanTime}:00-03:00`);
+      if (slotTimestamp.getTime() < Date.now() + rules.minLeadMs) {
+        continue;
+      }
+
+      const busyCheck = await query(
+        `SELECT id FROM appointments 
+         WHERE tenant_id = $1 AND status = 'agendado'
+           AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+           AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+         LIMIT 1`,
+        [tenantId, slotTimestamp]
+      );
+
+      if (busyCheck.rowCount === 0) {
+        freeSlots.push({
+          date: dateInfo.isoDate,
+          formattedBr: dateInfo.formattedBr,
+          dayOfWeek: dateInfo.dayOfWeek,
+          time: cleanTime,
+          description: `${dateInfo.dayOfWeek} (${dateInfo.formattedBr}) às ${cleanTime}`
+        });
+      } else {
+        occupiedSlots.push(cleanTime);
+      }
+    }
+
+    const blockReason = freeSlots.length === 0
+      ? (occupiedSlots.length > 0 ? 'data_ocupada_compromisso' : (blockedSlotsCount > 0 ? 'dia_bloqueado_painel' : 'horario_passado'))
+      : null;
+
+    return { isDayOpen: true, blockReason, blockMotivo: null, freeSlots, occupiedSlots };
+  }
+
+  /**
    * Executa Tool: get_available_calendar_slots
    */
   async executeGetSlotsTool({ tenantId, sessionId, historyMessages = [], args = {} }) {
@@ -1043,37 +1217,20 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     }
 
     // Regra Crítica WarNat Tech: Bloquear consulta de agenda se os 4 dados de qualificação não foram coletados
-    let isWarNatTech = false;
-    try {
-      const tenantRes = await query(`SELECT nome_empresa FROM tenants WHERE id = $1`, [tenantId]);
-      isWarNatTech = isWarNatTechTenant(tenantId, tenantRes.rows[0]?.nome_empresa);
-
-      if (isWarNatTech && sessionId && !args?.skipQualificationGate) {
-        const sessRes = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
-        const dl = sessRes.rows[0]?.dados_lead || {};
-        const hasBairro = Boolean(dl.bairro_cidade && String(dl.bairro_cidade).trim());
-        const hasImovel = Boolean(dl.tipo_imovel && String(dl.tipo_imovel).trim());
-        const hasPreocupacao = Boolean((dl.principal_preocupacao || dl.preocupacao) && String(dl.principal_preocupacao || dl.preocupacao).trim());
-        const hasInvestimento = Boolean((dl.faixa_investimento || dl.investimento) && String(dl.faixa_investimento || dl.investimento).trim());
-        const isQualified = hasBairro && hasImovel && hasPreocupacao && hasInvestimento;
-
-        if (!isQualified) {
-          const missingFields = [];
-          if (!hasBairro) missingFields.push('bairro/cidade em BH ou RMBH');
-          if (!hasImovel) missingFields.push('tipo de imóvel (casa, apartamento, comércio, condomínio ou escritório)');
-          if (!hasPreocupacao) missingFields.push('principal preocupação (roubos, visão noturna, acesso pelo celular, pontos cegos)');
-          if (!hasInvestimento) missingFields.push('faixa de investimento pretendida');
-          console.log(`[AIEngine] Bloqueio get_available_calendar_slots: dados pendentes na WarNat Tech (${missingFields.join(', ')}).`);
-          return {
-            success: false,
-            requiresQualification: true,
-            missingFields,
-            instruction: `ATENÇÃO CRÍTICA WARNAT TECH: Agenda BLOQUEADA porque faltam os dados essenciais de qualificação (${missingFields.join('; ')}). NÃO passe horários ainda! Pergunte UMA informação por vez (sem repetir o que já foi respondido) e salve com "salvar_lead_qualificado".`
-          };
-        }
-      }
-    } catch (qualErr) {
-      console.warn('[AIEngine] Aviso ao verificar qualificação:', qualErr.message);
+    const qualGate = await this.checkWarNatQualificationGate({
+      tenantId,
+      sessionId,
+      skipQualificationGate: Boolean(args?.skipQualificationGate)
+    });
+    const isWarNatTech = qualGate.isWarNatTech;
+    if (qualGate.blocked) {
+      console.log(`[AIEngine] Bloqueio get_available_calendar_slots: dados pendentes na WarNat Tech (${qualGate.missingFields.join(', ')}).`);
+      return {
+        success: false,
+        requiresQualification: true,
+        missingFields: qualGate.missingFields,
+        instruction: `ATENÇÃO CRÍTICA WARNAT TECH: Agenda BLOQUEADA porque faltam os dados essenciais de qualificação (${qualGate.missingFields.join('; ')}). NÃO passe horários ainda! Pergunte UMA informação por vez (sem repetir o que já foi respondido) e salve com "salvar_lead_qualificado".`
+      };
     }
 
     // 1. Extrai todas as datas previamente sugeridas pelo assistente no histórico da conversa
@@ -1087,7 +1244,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       }
     }
 
-    // 2. Analisa as mensagens recentes do cliente para detectar se pediu outro dia / outro sábado / recusou a data anterior
+    // 2. Analisa as mensagens recentes do cliente para detectar se pediu outro dia / recusou a data anterior
     const recentUserMsgs = historyMessages
       .filter(m => m.role === 'user')
       .slice(-2)
@@ -1098,7 +1255,6 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     const userMentionedDates = extractDatesFromText(recentUserMsgs);
 
     if (isAskingAnotherDate || excludeDates.length > 0) {
-      // Exclui todas as datas já oferecidas ao cliente para não insistir
       for (const d of previouslyOfferedDates) {
         if (!excludeDates.includes(d)) excludeDates.push(d);
       }
@@ -1106,7 +1262,6 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         if (!excludeDates.includes(d)) excludeDates.push(d);
       }
 
-      // Se não veio fromDate explícito nos args, calcula o fromDate avançando para o dia seguinte da data recusada
       if (!fromDate && excludeDates.length > 0) {
         const sortedDates = [...excludeDates].sort();
         const latestDateStr = sortedDates[sortedDates.length - 1];
@@ -1116,78 +1271,24 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       }
     }
 
-    // Se o cliente pediu especificamente uma data futura sem intenção de recusa genérica
     if (!isAskingAnotherDate && userMentionedDates.length > 0 && !fromDate) {
       fromDate = userMentionedDates[0];
     }
 
-    // Se o cliente pediu "mês que vem" ou "próximo mês"
     if ((recentUserMsgs.toLowerCase().includes('mês que vem') || recentUserMsgs.toLowerCase().includes('mes que vem') || recentUserMsgs.toLowerCase().includes('próximo mês') || recentUserMsgs.toLowerCase().includes('proximo mes')) && !fromDate) {
       const now = new Date();
       const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 1, 12, 0, 0);
       fromDate = getDayOfWeekInfo(nextMonth).isoDate;
     }
 
-    // 3. Lê bloqueios e regras de disponibilidade manuais cadastrados pelo painel (pontual, semanal e intervalo)
-    let activeLocks = [];
-    try {
-      const panelLocksRes = await query(
-        `SELECT id,
-                TO_CHAR(data, 'YYYY-MM-DD') as data,
-                TO_CHAR(data_fim, 'YYYY-MM-DD') as data_fim,
-                horario,
-                COALESCE(tipo_recorrencia, 'unica') as tipo_recorrencia,
-                dia_semana,
-                dias_semana,
-                COALESCE(tipo_acao, 'bloquear') as tipo_acao,
-                motivo 
-         FROM agenda_bloqueios 
-         WHERE tenant_id = $1
-           AND (
-             tipo_recorrencia = 'semanal'
-             OR (tipo_recorrencia = 'intervalo' AND (data_fim >= CURRENT_DATE - INTERVAL '1 day' OR data_fim IS NULL))
-             OR (data IS NOT NULL AND data >= CURRENT_DATE - INTERVAL '1 day')
-           )`,
-        [tenantId]
-      );
-      activeLocks = panelLocksRes.rows || [];
-    } catch (lockErr) {
-      console.warn('[AIEngine] Aviso ao consultar agenda_bloqueios:', lockErr.message);
-    }
+    // 3. Lê bloqueios/liberações e regras de calendário do tenant
+    const [activeLocks, rules] = await Promise.all([
+      this.getActiveScheduleLocks(tenantId),
+      this.getTenantScheduleRules(tenantId)
+    ]);
 
     const normExcludeDates = (excludeDates || []).map(d => String(d).trim());
     const normExcludeSlots = (excludeSlots || []).map(s => String(s).trim());
-
-    let instructionMsg;
-    if (isAskingAnotherDate) {
-      instructionMsg = 'O cliente pediu outra data ou não pode na data anterior. NUNCA insista nem repita a data já recusada! Apresente com simpatia e acolhimento os NOVOS horários livres encontrados para o PRÓXIMO dia disponível na agenda. Pergunte se algum desses novos horários fica bom para ele.';
-    } else if (isClearlyMaintenance) {
-      instructionMsg = 'Atenção obrigatória para MANUTENÇÃO: informe com clareza a taxa de visita técnica de R$ 140,00 e que esse valor é 100% aproveitado e abatido no conserto, além de oferecer os 2 horários livres abaixo!';
-    } else if (isWarNatTech) {
-      instructionMsg = 'Para NOVA INSTALAÇÃO na WarNat Tech: deixe 100% claro que JAMAIS instalamos no mesmo dia — primeiro fazemos a visita técnica gratuita e sem compromisso para avaliação e orçamento, e somente após a aprovação do cliente para o orçamento marcamos a instalação! Em seguida, apresente os 2 horários livres abaixo para a VISITA TÉCNICA.';
-    } else {
-      instructionMsg = 'Para NOVA INSTALAÇÃO: informe que a visita técnica de avaliação de pontos cegos e cabeamento é 100% gratuita e sem compromisso, além de oferecer os 2 horários livres abaixo!';
-    }
-
-    // Fonte única de verdade: regras de dias e horários configuradas para o tenant em tenant_ai_configs
-    const cfgRes = await query(`SELECT regras_agendamento FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId]);
-    const aiCfg = cfgRes.rows[0]?.regras_agendamento || {};
-
-    const configuredSlots = (Array.isArray(aiCfg.slots_agendamento) && aiCfg.slots_agendamento.length > 0)
-      ? aiCfg.slots_agendamento
-      : ((Array.isArray(aiCfg.slots_disponiveis) && aiCfg.slots_disponiveis.length > 0)
-          ? aiCfg.slots_disponiveis
-          : ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00']);
-
-    const allowedDaysList = (Array.isArray(aiCfg.dias_atendimento) && aiCfg.dias_atendimento.length > 0)
-      ? aiCfg.dias_atendimento
-      : ((Array.isArray(aiCfg.dias) && aiCfg.dias.length > 0)
-          ? aiCfg.dias
-          : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
-
-    const allowedIndices = allowedDaysList
-      .map(k => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()])
-      .filter(idx => idx !== undefined);
 
     const todayBrIso = getTodaySaoPauloIso();
     let cursorDate;
@@ -1202,67 +1303,55 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       cursorDate.setDate(cursorDate.getDate() + 1);
     }
 
+    const requestedDateIso = (!isAskingAnotherDate && fromDate) ? getDayOfWeekInfo(parseLocalDate(fromDate)).isoDate : null;
+    let requestedDateStatus = null;
+
     const freeSlots = [];
+    const freeDays = [];
     let daysChecked = 0;
-    const minLeadMs = 2 * 60 * 60 * 1000;
 
-    while (freeSlots.length < 2 && daysChecked < 60) {
+    // Garante sempre até 2 dias livres com até 2 horários livres por dia (mantendo slots[0..1] retrocompatíveis)
+    while ((freeSlots.length < 2 || freeDays.length < 2) && daysChecked < 60) {
       const info = getDayOfWeekInfo(cursorDate);
-      const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
-      const dayLevelLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, null);
-
       const isDayManuallyExcluded = normExcludeDates.some(ex => ex === info.isoDate || ex === info.formattedBr || info.isoDate.endsWith(ex));
-      const hasAnySlotRelease = activeLocks.some(l => l.tipo_acao === 'liberar' && l.horario && (
-        (l.tipo_recorrencia === 'intervalo' && l.data && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
-        (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug)))) ||
-        ((!l.tipo_recorrencia || l.tipo_recorrencia === 'unica') && l.data === info.isoDate)
-      ));
 
-      const isDayOpen = (
-        !isDayManuallyExcluded &&
-        (!dayLevelLock || dayLevelLock.tipo_acao !== 'bloquear') &&
-        (allowedIndices.includes(info.dayIndex) || (dayLevelLock && dayLevelLock.tipo_acao === 'liberar') || hasAnySlotRelease)
-      );
+      if (!isDayManuallyExcluded) {
+        const dayEval = await this.evaluateDateAvailability({
+          tenantId,
+          dateInfo: info,
+          rules,
+          activeLocks,
+          normExcludeSlots
+        });
 
-      if (isDayOpen) {
-        for (const slotTime of configuredSlots) {
-          const cleanTime = String(slotTime).substring(0, 5);
-          const slotKey = `${info.isoDate} ${cleanTime}`;
-          const slotLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, cleanTime);
+        if (requestedDateIso && info.isoDate === requestedDateIso && dayEval.freeSlots.length === 0) {
+          requestedDateStatus = {
+            date: info.isoDate,
+            formattedBr: info.formattedBr,
+            dayOfWeek: info.dayOfWeek,
+            available: false,
+            reason: dayEval.blockReason || 'data_ocupada_compromisso',
+            message: `Na data ${info.dayOfWeek} (${info.formattedBr}) já temos compromisso ou indisponibilidade na agenda.`
+          };
+        }
 
-          if (!allowedIndices.includes(info.dayIndex) && (!slotLock || slotLock.tipo_acao !== 'liberar')) {
-            continue;
+        if (dayEval.freeSlots.length > 0) {
+          for (const slot of dayEval.freeSlots) {
+            if (freeSlots.length < 2) {
+              freeSlots.push(slot);
+            }
           }
-          if (slotLock && slotLock.tipo_acao === 'bloquear') {
-            continue;
-          }
-          if (normExcludeSlots.includes(slotKey) || normExcludeSlots.includes(cleanTime)) {
-            continue;
-          }
-
-          const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
-          if (slotTimestamp.getTime() < Date.now() + minLeadMs) {
-            continue;
-          }
-
-          // Trava anti-duplicidade no banco de dados (considera sobreposição de 90 min)
-          const busyCheck = await query(
-            `SELECT id FROM appointments 
-             WHERE tenant_id = $1 AND status = 'agendado'
-               AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
-               AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
-             LIMIT 1`,
-            [tenantId, slotTimestamp]
-          );
-
-          if (busyCheck.rowCount === 0) {
-            freeSlots.push({
+          if (freeDays.length < 2) {
+            const topTwoForDay = dayEval.freeSlots.slice(0, 2);
+            freeDays.push({
               date: info.isoDate,
+              formattedBr: info.formattedBr,
               dayOfWeek: info.dayOfWeek,
-              time: cleanTime,
-              description: `${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime}`
+              times: topTwoForDay.map(s => s.time),
+              allFreeTimes: dayEval.freeSlots.map(s => s.time),
+              slots: topTwoForDay,
+              description: `${info.dayOfWeek} (${info.formattedBr}) às ${topTwoForDay.map(s => s.time).join(' ou ')}`
             });
-            if (freeSlots.length >= 2) break;
           }
         }
       }
@@ -1271,11 +1360,28 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       daysChecked++;
     }
 
+    const daysSummaryText = freeDays.map(d => d.description).join(' | ');
+    let instructionMsg;
+    if (requestedDateStatus) {
+      instructionMsg = `ATENÇÃO: Na data solicitada (${requestedDateStatus.dayOfWeek}, ${requestedDateStatus.formattedBr}) NÃO há disponibilidade (já temos compromisso ou bloqueio no sistema). Informe educadamente que na data em questão já temos compromisso e sugira SEMPRE DUAS opções de dias e horários livres reais conforme \`freeDays\`: ${daysSummaryText}.`;
+    } else if (isAskingAnotherDate) {
+      instructionMsg = `O cliente pediu outra data ou não pode na data anterior. NUNCA insista nem repita a data já recusada! Apresente com simpatia DUAS novas opções de dias e horários livres do calendário conforme \`freeDays\`: ${daysSummaryText}.`;
+    } else if (isClearlyMaintenance) {
+      instructionMsg = `Atenção obrigatória para MANUTENÇÃO: informe com clareza a taxa de visita técnica de R$ 140,00 e que esse valor é 100% aproveitado e abatido no conserto. Ofereça SEMPRE DUAS opções de dias e horários livres reais do calendário conforme \`freeDays\`: ${daysSummaryText}.`;
+    } else if (isWarNatTech) {
+      instructionMsg = `Para NOVA INSTALAÇÃO na WarNat Tech: deixe 100% claro que JAMAIS instalamos no mesmo dia — primeiro fazemos a visita técnica gratuita e sem compromisso para avaliação e orçamento, e somente após a aprovação do cliente para o orçamento marcamos a instalação! Em seguida, apresente SEMPRE DUAS opções de dias livres e horários livres reais para a VISITA TÉCNICA conforme \`freeDays\`: ${daysSummaryText}.`;
+    } else {
+      instructionMsg = `Para NOVA INSTALAÇÃO: informe que a visita técnica de avaliação de pontos cegos e cabeamento é 100% gratuita e sem compromisso. Apresente SEMPRE DUAS opções de dias e horários livres reais do calendário conforme \`freeDays\`: ${daysSummaryText}.`;
+    }
+
     return {
       success: true,
       totalFound: freeSlots.length,
+      totalFreeDays: freeDays.length,
+      requestedDateStatus,
       instruction: instructionMsg,
       slots: freeSlots,
+      freeDays,
       resolvedArgs: {
         fromDate,
         excludeDates: Array.from(new Set(normExcludeDates)),
@@ -1324,84 +1430,136 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   /**
    * Executa Tool: check_specific_slot_availability
    */
-  async executeCheckSlotTool({ tenantId, date, time, historyMessages = [] }) {
+  async executeCheckSlotTool({ tenantId, sessionId = null, date, time = null, historyMessages = [], args = {} }) {
+    const qualGate = await this.checkWarNatQualificationGate({
+      tenantId,
+      sessionId,
+      skipQualificationGate: Boolean(args?.skipQualificationGate)
+    });
+    if (qualGate.blocked) {
+      return {
+        available: false,
+        requiresQualification: true,
+        missingFields: qualGate.missingFields,
+        instruction: `ATENÇÃO CRÍTICA WARNAT TECH: Agenda BLOQUEADA porque faltam os dados essenciais de qualificação (${qualGate.missingFields.join('; ')}). Colete uma informação por vez antes de consultar a agenda.`
+      };
+    }
+
     const info = getDayOfWeekInfo(date);
-    const cleanTime = (time || '08:00').substring(0, 5);
-    const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
+    const [rules, activeLocks] = await Promise.all([
+      this.getTenantScheduleRules(tenantId),
+      this.getActiveScheduleLocks(tenantId)
+    ]);
 
-    const cfgRes = await query(`SELECT regras_agendamento FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId]);
-    const aiCfg = cfgRes.rows[0]?.regras_agendamento || {};
+    const dayEval = await this.evaluateDateAvailability({
+      tenantId,
+      dateInfo: info,
+      rules,
+      activeLocks
+    });
 
-    const allowedDaysList = (Array.isArray(aiCfg.dias_atendimento) && aiCfg.dias_atendimento.length > 0)
-      ? aiCfg.dias_atendimento
-      : ((Array.isArray(aiCfg.dias) && aiCfg.dias.length > 0)
-          ? aiCfg.dias
-          : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
+    const baseHistory = historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }];
 
-    const allowedIndices = allowedDaysList
-      .map(k => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()])
-      .filter(idx => idx !== undefined);
-    const allowedDaysNames = allowedIndices.map(idx => DIAS_SEMANA_NOMES[idx]);
+    // Caso 1: Cliente sugeriu apenas a DATA (sem horário específico)
+    if (!time || !String(time).trim()) {
+      const nextSlots = await this.executeGetSlotsTool({
+        tenantId,
+        sessionId,
+        historyMessages: baseHistory,
+        args: { excludeDates: [info.isoDate], skipQualificationGate: true }
+      });
 
-    // 0. Trava de Bloqueio Manual / Regras de Recorrência pelo Painel
-    try {
-      const lock = await this.getMatchingScheduleLock(tenantId, info.isoDate, cleanTime);
-
-      if (lock && lock.tipo_acao === 'bloquear') {
-        const nextSlots = await this.executeGetSlotsTool({
-          tenantId,
-          historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-          args: {
-            excludeDates: lock.horario ? [] : [info.isoDate],
-            excludeSlots: lock.horario ? [`${info.isoDate} ${cleanTime}`, cleanTime] : []
-          }
-        });
-
+      if (dayEval.freeSlots.length > 0) {
+        const dayTimes = dayEval.freeSlots.slice(0, 2).map(s => s.time);
+        const secondFreeDay = (nextSlots.freeDays || [])[0] || null;
         return {
-          available: false,
+          available: true,
           date: info.isoDate,
           dayOfWeek: info.dayOfWeek,
-          formattedBr: info.formattedBr,
-          time: cleanTime,
-          reason: lock.horario ? 'horario_bloqueado_painel' : 'dia_bloqueado_painel',
-          motivo: lock.motivo,
-          message: lock.horario
-            ? `O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) está temporariamente bloqueado na agenda (${lock.motivo}).`
-            : `O dia ${info.dayOfWeek} (${info.formattedBr}) está temporariamente bloqueado para atendimentos (${lock.motivo}).`,
+          formattedBr: `${info.formattedBr} (${info.dayOfWeek})`,
+          slots: dayEval.freeSlots.slice(0, 2),
+          availableTimesOnDate: dayEval.freeSlots.map(s => s.time),
+          suggestedFreeDays: [
+            {
+              date: info.isoDate,
+              formattedBr: info.formattedBr,
+              dayOfWeek: info.dayOfWeek,
+              times: dayTimes,
+              description: `${info.dayOfWeek} (${info.formattedBr}) às ${dayTimes.join(' ou ')}`
+            },
+            ...(secondFreeDay ? [secondFreeDay] : [])
+          ],
           suggestedSlots: nextSlots.slots || [],
-          instruction: `Atenção: A data/horário solicitada foi BLOQUEADA MANUALMENTE pelo administrador no painel (${lock.motivo})! Não confirme este agendamento. Explique cordialmente e ofereça os horários livres alternativos em suggestedSlots!`
+          message: `A data ${info.dayOfWeek} (${info.formattedBr}) está LIVRE com horários disponíveis: ${dayTimes.join(' ou ')}.`,
+          instruction: `A data solicitada (${info.dayOfWeek}, ${info.formattedBr}) está LIVRE no sistema! Ofereça os horários livres desse dia (${dayTimes.join(' ou ')})${secondFreeDay ? ` e, se quiser dar uma segunda opção de dia livre, mencione também ${secondFreeDay.description}` : ''}. Assim que o cliente escolher o horário (e confirmar nome e endereço), chame "book_appointment".`
         };
       }
-    } catch (lockErr) {
-      console.warn('[AIEngine] Aviso ao verificar bloqueio de horário no painel:', lockErr.message);
+
+      const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
+      return {
+        available: false,
+        date: info.isoDate,
+        dayOfWeek: info.dayOfWeek,
+        formattedBr: info.formattedBr,
+        reason: dayEval.blockReason || 'data_ocupada_compromisso',
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) já temos compromisso ou a agenda está indisponível.`,
+        suggestedSlots: nextSlots.slots || [],
+        suggestedFreeDays: nextSlots.freeDays || [],
+        instruction: `ATENÇÃO: A data solicitada (${info.dayOfWeek}, ${info.formattedBr}) NÃO está livre! Informe com simpatia que na data em questão já temos compromisso e sugira outras duas opções de dias e horários livres: ${altText}.`
+      };
     }
 
-    // 1. Trava de dia da semana permitido (verificando se não há liberação explícita do dia ou deste horário)
-    let hasExplicitRelease = false;
-    try {
-      const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
-      const relRes = await query(
-        `SELECT id FROM agenda_bloqueios 
-         WHERE tenant_id = $1 AND tipo_acao = 'liberar'
-           AND (horario IS NULL OR horario = $5)
-           AND (
-             ((tipo_recorrencia = 'unica' OR tipo_recorrencia IS NULL) AND data = $2) OR
-             (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL)) OR
-             (tipo_recorrencia = 'semanal' AND (dia_semana = $3 OR dias_semana @> $4::jsonb))
-           ) LIMIT 1`,
-        [tenantId, info.isoDate, daySlug, JSON.stringify([daySlug]), cleanTime]
+    // Caso 2: Cliente sugeriu DATA + HORÁRIO específico
+    const cleanTime = String(time).trim().substring(0, 5);
+    const slotTimestamp = new Date(`${info.isoDate}T${cleanTime}:00-03:00`);
+    const lock = await this.getMatchingScheduleLock(tenantId, info.isoDate, cleanTime);
+
+    let unavailableReason = null;
+    let unavailableMotivo = null;
+    if (lock && lock.tipo_acao === 'bloquear') {
+      unavailableReason = lock.horario ? 'horario_bloqueado_painel' : 'dia_bloqueado_painel';
+      unavailableMotivo = lock.motivo;
+    } else if (!rules.allowedIndices.includes(info.dayIndex)) {
+      const hasRelease = lock && lock.tipo_acao === 'liberar';
+      if (!hasRelease) {
+        unavailableReason = 'dia_nao_permitido';
+      }
+    }
+
+    if (!unavailableReason && slotTimestamp.getTime() < Date.now() + rules.minLeadMs) {
+      unavailableReason = 'horario_passado';
+    }
+
+    if (!unavailableReason) {
+      const busyCheck = await query(
+        `SELECT id, servico FROM appointments 
+         WHERE tenant_id = $1 AND status = 'agendado'
+           AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
+           AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
+         LIMIT 1`,
+        [tenantId, slotTimestamp]
       );
-      hasExplicitRelease = relRes.rowCount > 0;
-    } catch (relErr) {
-      // Ignora erro e mantém false
+      if (busyCheck.rowCount > 0) {
+        unavailableReason = 'horario_ocupado';
+      }
     }
 
-    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
+    if (unavailableReason) {
+      const sameDayFree = dayEval.freeSlots.filter(s => s.time !== cleanTime).slice(0, 2);
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,
-        historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: {}
+        sessionId,
+        historyMessages: baseHistory,
+        args: {
+          excludeDates: sameDayFree.length === 0 ? [info.isoDate] : [],
+          excludeSlots: [`${info.isoDate} ${cleanTime}`],
+          skipQualificationGate: true
+        }
       });
+
+      const suggestedFreeDays = nextSlots.freeDays || [];
+      const altText = suggestedFreeDays.map(d => d.description).join(' | ');
+      const sameDayText = sameDayFree.length > 0 ? `No mesmo dia ainda há horário livre (${sameDayFree.map(s => s.time).join(' ou ')}). ` : '';
 
       return {
         available: false,
@@ -1409,62 +1567,14 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         dayOfWeek: info.dayOfWeek,
         formattedBr: info.formattedBr,
         time: cleanTime,
-        reason: 'dia_nao_permitido',
-        allowedDays: allowedDaysNames,
-        message: `Não realizamos visitas técnicas às ${info.dayOfWeek.toLowerCase()}s. Nossos atendimentos são realizados exclusivamente em: ${allowedDaysNames.join(', ')}.`,
+        reason: unavailableReason,
+        motivo: unavailableMotivo,
+        allowedDays: rules.allowedDaysNames,
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} já temos compromisso ou indisponibilidade na agenda.`,
+        sameDayFreeSlots: sameDayFree,
         suggestedSlots: nextSlots.slots || [],
-        instruction: `Atenção obrigatória: O dia solicitado (${info.dayOfWeek}, ${info.formattedBr}) NÃO é um dia de atendimento permitido pelo tenant! Explique com simpatia e clareza que as visitas técnicas ocorrem exclusivamente nos dias autorizados (${allowedDaysNames.join(', ')}). Em seguida, ofereça os horários livres sugeridos em suggestedSlots!`
-      };
-    }
-
-    // 1.5. Trava de horário já encerrado / antecedência mínima insuficiente
-    if (slotTimestamp.getTime() < Date.now() + 30 * 60 * 1000) {
-      const nextSlots = await this.executeGetSlotsTool({
-        tenantId,
-        historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: {}
-      });
-
-      return {
-        available: false,
-        date: info.isoDate,
-        dayOfWeek: info.dayOfWeek,
-        formattedBr: info.formattedBr,
-        time: cleanTime,
-        reason: 'horario_passado',
-        message: `O horário das ${cleanTime} de ${info.dayOfWeek} (${info.formattedBr}) já passou ou está muito em cima da hora.`,
-        suggestedSlots: nextSlots.slots || [],
-        instruction: `Esse horário já passou ou não tem antecedência mínima. Explique com simpatia e ofereça os horários livres em suggestedSlots!`
-      };
-    }
-
-    // 2. Trava de horário ocupado / anti-choque no banco (sobreposição 90 min)
-    const busyCheck = await query(
-      `SELECT id, servico FROM appointments 
-       WHERE tenant_id = $1 AND status = 'agendado'
-         AND data_agendada > $2::timestamptz - INTERVAL '90 minutes'
-         AND data_agendada < $2::timestamptz + INTERVAL '90 minutes'
-       LIMIT 1`,
-      [tenantId, slotTimestamp]
-    );
-
-    if (busyCheck.rowCount > 0) {
-      const nextSlots = await this.executeGetSlotsTool({
-        tenantId,
-        historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: { excludeSlots: [`${info.isoDate} ${cleanTime}`, cleanTime] }
-      });
-
-      return {
-        available: false,
-        date: info.isoDate,
-        dayOfWeek: info.dayOfWeek,
-        formattedBr: info.formattedBr,
-        time: cleanTime,
-        reason: 'horario_ocupado',
-        message: `O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) já está reservado.`,
-        suggestedSlots: nextSlots.slots || [],
-        instruction: `Atenção: O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) já está OCUPADO na agenda! Não confirme este horário. Explique cordialmente que a vaga já foi preenchida e ofereça os horários livres alternativos em suggestedSlots!`
+        suggestedFreeDays,
+        instruction: `ATENÇÃO: A data/horário solicitada (${info.dayOfWeek}, ${info.formattedBr} às ${cleanTime}) NÃO está disponível! Informe com educação que na data/horário em questão já temos compromisso e não podemos agendar nesse horário. ${sameDayText}Sugira imediatamente outras duas opções de datas e horários livres reais: ${altText}.`
       };
     }
 
@@ -1610,12 +1720,15 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         console.warn(`[AIEngine] Bloqueio book_appointment: ${cleanDate} ${cleanTime} bloqueado pelo painel (${lock.motivo}).`);
         const nextSlots = await this.executeGetSlotsTool({
           tenantId,
+          sessionId,
           historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
           args: {
             excludeDates: lock.horario ? [] : [cleanDate],
-            excludeSlots: lock.horario ? [`${cleanDate} ${cleanTime}`, cleanTime] : []
+            excludeSlots: lock.horario ? [`${cleanDate} ${cleanTime}`] : [],
+            skipQualificationGate: true
           }
         });
+        const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
 
         return {
           success: false,
@@ -1625,10 +1738,11 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
           dayOfWeek: info.dayOfWeek,
           time: cleanTime,
           message: lock.horario
-            ? `O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) está temporariamente bloqueado na agenda (${lock.motivo}).`
-            : `O dia ${info.dayOfWeek} (${info.formattedBr}) está temporariamente bloqueado para atendimentos (${lock.motivo}).`,
+            ? `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} já temos compromisso / bloqueio na agenda (${lock.motivo}).`
+            : `Na data ${info.dayOfWeek} (${info.formattedBr}) já temos compromisso / bloqueio para atendimentos (${lock.motivo}).`,
           suggestedSlots: nextSlots.slots || [],
-          instruction: `Atenção: O agendamento foi recusado porque esta data/horário está BLOQUEADA no painel pelo administrador (${lock.motivo})! Explique educadamente ao cliente e ofereça os horários em suggestedSlots!`
+          suggestedFreeDays: nextSlots.freeDays || [],
+          instruction: `Atenção: O agendamento foi recusado porque na data/horário em questão já temos compromisso ou bloqueio (${lock.motivo})! Informe educadamente ao cliente que na data em questão já temos compromisso e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
         };
       }
     } catch (lockErr) {
@@ -1655,27 +1769,17 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       // Ignora erro
     }
 
-    const cfgRes = await query(`SELECT regras_agendamento FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId]);
-    const aiCfg = cfgRes.rows[0]?.regras_agendamento || {};
+    const rules = await this.getTenantScheduleRules(tenantId);
 
-    const allowedDaysList = (Array.isArray(aiCfg.dias_atendimento) && aiCfg.dias_atendimento.length > 0)
-      ? aiCfg.dias_atendimento
-      : ((Array.isArray(aiCfg.dias) && aiCfg.dias.length > 0)
-          ? aiCfg.dias
-          : ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']);
-
-    const allowedIndices = allowedDaysList
-      .map(k => DIA_KEY_TO_INDEX[String(k).toLowerCase().trim()])
-      .filter(idx => idx !== undefined);
-    const allowedDaysNames = allowedIndices.map(idx => DIAS_SEMANA_NOMES[idx]);
-
-    if (!allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
+    if (!rules.allowedIndices.includes(info.dayIndex) && !hasExplicitRelease) {
       console.warn(`[AIEngine] Bloqueio book_appointment: ${info.dayOfWeek} (${cleanDate}) não é permitido para este tenant.`);
       const nextSlots = await this.executeGetSlotsTool({
         tenantId,
+        sessionId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: {}
+        args: { excludeDates: [cleanDate], skipQualificationGate: true }
       });
+      const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
 
       return {
         success: false,
@@ -1683,10 +1787,11 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         date: cleanDate,
         dayOfWeek: info.dayOfWeek,
         formattedBr: `${info.dayOfWeek} (${info.formattedBr})`,
-        allowedDays: allowedDaysNames,
-        message: `Não realizamos visitas técnicas às ${info.dayOfWeek.toLowerCase()}s. Nossos dias de atendimento são: ${allowedDaysNames.join(', ')}.`,
+        allowedDays: rules.allowedDaysNames,
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) não temos expediente disponível. Nossos dias de atendimento são: ${rules.allowedDaysNames.join(', ')}.`,
         suggestedSlots: nextSlots.slots || [],
-        instruction: `Atenção: O agendamento para ${info.dayOfWeek} (${info.formattedBr}) foi recusado pelo sistema porque a equipe só atende em: ${allowedDaysNames.join(', ')}. Explique educadamente ao cliente e ofereça os horários em suggestedSlots!`
+        suggestedFreeDays: nextSlots.freeDays || [],
+        instruction: `Atenção: O agendamento para ${info.dayOfWeek} (${info.formattedBr}) foi recusado porque a data não está disponível no calendário da equipe (${rules.allowedDaysNames.join(', ')}). Explique educadamente ao cliente e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
       };
     }
 
@@ -1775,8 +1880,9 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         tenantId,
         sessionId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: { excludeSlots: [`${cleanDate} ${cleanTime}`, cleanTime], excludeDates: [cleanDate], skipQualificationGate: true }
+        args: { excludeSlots: [`${cleanDate} ${cleanTime}`], excludeDates: [cleanDate], skipQualificationGate: true }
       });
+      const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
 
       return {
         success: false,
@@ -1784,9 +1890,10 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         date: cleanDate,
         dayOfWeek: info.dayOfWeek,
         time: cleanTime,
-        message: `O horário das ${cleanTime} no dia ${info.dayOfWeek} (${info.formattedBr}) já está reservado para outro cliente.`,
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} já temos compromisso marcado.`,
         suggestedSlots: nextSlots.slots || [],
-        instruction: `Atenção: Este horário já está OCUPADO por outro cliente! Não confirme. Informe educadamente que a vaga foi preenchida e ofereça os horários sugeridos em suggestedSlots!`
+        suggestedFreeDays: nextSlots.freeDays || [],
+        instruction: `Atenção: Na data/horário em questão já temos compromisso marcado! Não confirme. Informe educadamente que nessa data já temos compromisso e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
       };
     }
 
@@ -1878,19 +1985,22 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       [sessionId, tenantId]
     );
 
-    // Obtém 2 novos slots de outro dia para reagendamento imediato
+    // Obtém 2 opções de dias e horários livres para reagendamento imediato
     const nextSlotsResult = await this.executeGetSlotsTool({
       tenantId,
+      sessionId,
       historyMessages: [{ role: 'user', content: 'nova instalação' }],
-      args: { excludeDates: date ? [date] : [] }
+      args: { excludeDates: date ? [date] : [], skipQualificationGate: true }
     });
+    const altText = (nextSlotsResult.freeDays || []).map(d => d.description).join(' | ');
 
     return {
       success: true,
       cancelled: true,
       message: 'Agendamento desmarcado com sucesso.',
       suggestedAlternativeSlots: nextSlotsResult.slots || [],
-      instruction: 'Confirme a desmarcação com acolhimento e simpatia. Em seguida, ofereça imediatamente os DOIS novos horários livres retornados em suggestedAlternativeSlots (em outro dia) para que o cliente possa remarcar se desejar.'
+      suggestedFreeDays: nextSlotsResult.freeDays || [],
+      instruction: `Confirme a desmarcação com acolhimento e simpatia. Em seguida, ofereça imediatamente duas novas opções de dias e horários livres retornados em suggestedFreeDays (${altText}) para que o cliente possa remarcar se desejar.`
     };
   }
 
@@ -2209,6 +2319,16 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const bookingReq = this.detectBookingRequest(userMessage, historyMessages, aiConfig);
     const isConsultar = this.detectConsultarHistoricoRequest(userMessage);
 
+    const isWarNatTechTenantCtx = isWarNatTechTenant(tenantId, tenant?.nome_empresa);
+    const dlSess = session?.dados_lead || {};
+    const qualificacaoCompleta = Boolean(
+      dlSess.bairro_cidade &&
+      dlSess.tipo_imovel &&
+      (dlSess.principal_preocupacao || dlSess.preocupacao) &&
+      (dlSess.faixa_investimento || dlSess.investimento)
+    );
+    const canProactiveSchedule = !isWarNatTechTenantCtx || qualificacaoCompleta;
+
     if (isCancel) {
       console.log(`[AIEngine] Gatilho proativo: Intenção de cancelamento detectada para ${remoteJid}.`);
       const cancelResult = await this.executeCancelAppointmentTool({
@@ -2232,7 +2352,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
         tool_call_id: 'call_proactive_cancel',
         content: JSON.stringify(cancelResult)
       });
-    } else if (bookingReq) {
+    } else if (bookingReq && canProactiveSchedule) {
       console.log(`[AIEngine] Gatilho proativo: Confirmação de agendamento detectada (${bookingReq.date} às ${bookingReq.time}).`);
       const allText = historyMessages.map(m => m.content.toLowerCase()).join(' ') + ' ' + userMessage.toLowerCase();
       const isInstallation = allText.includes('instalação das câmeras') || allText.includes('orçamento aprovado');
@@ -2304,20 +2424,12 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const allUserText = historyMessages.map(m => m.content.toLowerCase()).join(' ') + ' ' + userMessage.toLowerCase();
     const isClearlyNew = allUserText.includes('nova instala') || allUserText.includes('instalar do zero') || allUserText.includes('câmeras novas') || allUserText.includes('não tenho câmera') || allUserText.includes('nao tenho camera') || allUserText.includes('instalação nova') || allUserText.includes('projeto novo') || allUserText.includes('quero instalar');
     const isClearlyMaintenance = allUserText.includes('manuten') || allUserText.includes('consert') || allUserText.includes('repar') || allUserText.includes('parou de') || allUserText.includes('câmera queim') || allUserText.includes('arrumar') || allUserText.includes('já tenho câmera') || allUserText.includes('ja tenho');
-    const isAppointmentReq = allUserText.includes('agendar visita') || allUserText.includes('marcar visita') || allUserText.includes('horário livre') || allUserText.includes('horario livre') || allUserText.includes('vaga na agenda') || allUserText.includes('outro dia') || allUserText.includes('outra data') || allUserText.includes('outro sábado') || allUserText.includes('outro sabado') || allUserText.includes('mais pra frente') || allUserText.includes('mais para frente');
+    const hasMentionedDateInCurrentMsg = extractDatesFromText(userMessage).length > 0;
+    const isAppointmentReq = hasMentionedDateInCurrentMsg || allUserText.includes('agendar visita') || allUserText.includes('marcar visita') || allUserText.includes('horário livre') || allUserText.includes('horario livre') || allUserText.includes('vaga na agenda') || allUserText.includes('outro dia') || allUserText.includes('outra data') || allUserText.includes('outro sábado') || allUserText.includes('outro sabado') || allUserText.includes('mais pra frente') || allUserText.includes('mais para frente');
 
     const isSchedulingTenant = aiConfig.objetivo_funil === 'agendamento' || (!aiConfig.objetivo_funil && !String(tenant.nome_empresa).toLowerCase().includes('velas') && aiConfig.tipo_negocio !== 'produtos');
-    // Para WarNat Tech: só dispara slots se os 4 dados essenciais já tiverem sido coletados
-    const isWarNatTechTenant = String(tenant?.nome_empresa || '').toLowerCase().includes('warnat tech');
-    const dlSess = session?.dados_lead || {};
-    const qualificacaoCompleta = Boolean(
-      dlSess.bairro_cidade &&
-      dlSess.tipo_imovel &&
-      (dlSess.principal_preocupacao || dlSess.preocupacao) &&
-      (dlSess.faixa_investimento || dlSess.investimento)
-    );
-    const needsSlots = isSchedulingTenant && (isClearlyNew || isClearlyMaintenance || isAppointmentReq) && !isCancel && !bookingReq && !isConsultar
-      && (!isWarNatTechTenant || qualificacaoCompleta);
+    const needsSlots = isSchedulingTenant && (isClearlyNew || isClearlyMaintenance || isAppointmentReq) && !isCancel && !(bookingReq && canProactiveSchedule) && !isConsultar
+      && canProactiveSchedule;
 
     if (needsSlots) {
       console.log(`[AIEngine] Gatilho proativo: Cliente qualificado para horários. Consultando agenda em tempo real...`);
@@ -2421,6 +2533,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
             toolResult = await this.executeCheckSlotTool({
               ...fnArgs,
               tenantId,
+              sessionId,
               historyMessages: [...historyMessages, { role: 'user', content: userMessage }]
             });
           } else if (fnName === 'book_appointment') {

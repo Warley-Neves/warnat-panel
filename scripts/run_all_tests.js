@@ -937,23 +937,29 @@ async function runTests() {
           [sessBr.id]
         );
         const origDispatch = webhookController.dispatchDebouncedTurn;
+        const origHours = webhookController.checkAutomationOperatingHours;
         let capturedBuffer = null;
         webhookController.dispatchDebouncedTurn = async (buf) => { capturedBuffer = buf; };
+        webhookController.checkAutomationOperatingHours = () => ({ isOpen: true });
         const origDelay = webhookController.DEBOUNCE_DELAY_MS;
         webhookController.DEBOUNCE_DELAY_MS = 10;
 
-        await webhookController.handleWebhook({
-          event: 'messages.upsert',
-          instance: 'warnat-tech',
-          data: {
-            key: { remoteJid: '5531983570001@s.whatsapp.net', fromMe: false, id: `msg_br9_${Date.now()}` },
-            pushName: 'Teste BR',
-            message: { conversation: 'Quero instalar câmeras' }
-          }
-        });
-        await new Promise(r => setTimeout(r, 40));
-        webhookController.dispatchDebouncedTurn = origDispatch;
-        webhookController.DEBOUNCE_DELAY_MS = origDelay;
+        try {
+          await webhookController.handleWebhook({
+            event: 'messages.upsert',
+            instance: 'warnat-tech',
+            data: {
+              key: { remoteJid: '5531983570001@s.whatsapp.net', fromMe: false, id: `msg_br9_${Date.now()}` },
+              pushName: 'Teste BR',
+              message: { conversation: 'Quero instalar câmeras' }
+            }
+          });
+          await new Promise(r => setTimeout(r, 40));
+        } finally {
+          webhookController.dispatchDebouncedTurn = origDispatch;
+          webhookController.checkAutomationOperatingHours = origHours;
+          webhookController.DEBOUNCE_DELAY_MS = origDelay;
+        }
 
         assert(capturedBuffer && capturedBuffer.sessionId === sessBr.id, 'Webhook deve reaproveitar a sessão 8/9 dígitos existente');
         const dupCheck = await query(
@@ -1034,8 +1040,10 @@ async function runTests() {
         const sessDup = await createTempSession(WARNAT_TENANT_ID, '323232');
         warnatTempSessions.push(sessDup.id);
         const origDispatch = webhookController.dispatchDebouncedTurn;
+        const origHours = webhookController.checkAutomationOperatingHours;
         let dispatchCount = 0;
         webhookController.dispatchDebouncedTurn = async () => { dispatchCount++; };
+        webhookController.checkAutomationOperatingHours = () => ({ isOpen: true });
         const origDelay = webhookController.DEBOUNCE_DELAY_MS;
         webhookController.DEBOUNCE_DELAY_MS = 10;
 
@@ -1049,19 +1057,130 @@ async function runTests() {
             message: { conversation: 'Boa noite' }
           }
         });
-        const [r1, r2] = await Promise.all([
-          webhookController.handleWebhook(makePayload()),
-          webhookController.handleWebhook(makePayload())
-        ]);
-        await new Promise(r => setTimeout(r, 40));
-        webhookController.dispatchDebouncedTurn = origDispatch;
-        webhookController.DEBOUNCE_DELAY_MS = origDelay;
+        let r1;
+        let r2;
+        try {
+          [r1, r2] = await Promise.all([
+            webhookController.handleWebhook(makePayload()),
+            webhookController.handleWebhook(makePayload())
+          ]);
+          await new Promise(r => setTimeout(r, 40));
+        } finally {
+          webhookController.dispatchDebouncedTurn = origDispatch;
+          webhookController.checkAutomationOperatingHours = origHours;
+          webhookController.DEBOUNCE_DELAY_MS = origDelay;
+        }
 
         const actions = [r1.action, r2.action];
         assert(actions.includes('buffered_in_debounce'), 'Primeira entrega deve entrar no debounce');
         assert(actions.includes('duplicate_webhook_ignored') || actions.includes('duplicate_message_ignored'), 'Segunda entrega gêmea deve ser ignorada');
         const msgRows = await query(`SELECT COUNT(*) as c FROM chat_messages WHERE session_id = $1 AND message_id = $2`, [sessDup.id, dupMsgId]);
         assert.strictEqual(Number(msgRows.rows[0].c), 1, 'Deve persistir apenas 1 mensagem no banco');
+      }
+    },
+    {
+      name: '33. Calendário estrito: 2 dias e 2 horários livres, recusa avança data e data sugerida ocupada informa compromisso',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 33');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '333301');
+        const sessOther = await createTempSession(tid, '333302');
+
+        await query(
+          `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2`,
+          [JSON.stringify({
+            bairro_cidade: 'Barreiro / BH',
+            tipo_imovel: 'casa',
+            principal_preocupacao: 'roubos',
+            faixa_investimento: 'intermediária'
+          }), sess.id]
+        );
+
+        const nextTue = getNextWeekdayIso(2);
+        const nextWed = getNextWeekdayIso(3);
+
+        // 1) Sem bloqueios, get_available_calendar_slots retorna 2 dias livres e 2 horários por dia
+        const initialSlots = await aiEngine.executeGetSlotsTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          historyMessages: [{ role: 'user', content: 'nova instalação' }],
+          args: { fromDate: nextTue }
+        });
+        assert.strictEqual(initialSlots.success, true);
+        assert.strictEqual(initialSlots.slots.length, 2, 'slots mantém 2 opções primárias');
+        assert(Array.isArray(initialSlots.freeDays) && initialSlots.freeDays.length === 2, 'freeDays deve sempre retornar 2 dias livres');
+        assert.notStrictEqual(initialSlots.freeDays[0].date, initialSlots.freeDays[1].date, 'Os 2 dias livres devem ser datas distintas');
+        assert(initialSlots.freeDays[0].times.length >= 2 && initialSlots.freeDays[1].times.length >= 2, 'Cada dia livre deve ofertar 2 horários livres');
+
+        // 2) Se cliente não aceita o primeiro dia sugerido, exclui o dia e sugere outros 2 dias livres
+        const firstDay = initialSlots.freeDays[0].date;
+        const afterReject = await aiEngine.executeGetSlotsTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          historyMessages: [
+            { role: 'user', content: 'nova instalação' },
+            { role: 'assistant', content: `Temos ${firstDay} às 08:00 ou 10:00.` },
+            { role: 'user', content: 'Não posso nesse dia, tem outro dia livre?' }
+          ],
+          args: {}
+        });
+        assert.strictEqual(afterReject.success, true);
+        assert(afterReject.freeDays.length === 2, 'Após recusa deve devolver 2 novos dias livres');
+        assert(afterReject.freeDays.every(d => d.date !== firstDay), 'Não deve repetir o dia recusado');
+
+        // 3) Se data sugerida pelo contato está LIVRE (com ou sem horário), confirma livre e oferece 2 horários
+        const checkFreeDayOnly = await aiEngine.executeCheckSlotTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          date: nextTue
+        });
+        assert.strictEqual(checkFreeDayOnly.available, true, 'Data livre sem horário informado deve retornar available=true');
+        assert(checkFreeDayOnly.slots.length >= 2, 'Deve listar horários livres do dia sugerido');
+
+        // 4) Bloqueio total do dia no painel -> informa que na data em questão já temos compromisso e sugere outras datas
+        await query(
+          `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
+           VALUES ($1, $2, NULL, 'unica', 'bloquear', 'Dia bloqueado no painel')`,
+          [tid, nextTue]
+        );
+        const checkBlockedDay = await aiEngine.executeCheckSlotTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          date: nextTue
+        });
+        assert.strictEqual(checkBlockedDay.available, false);
+        assert(checkBlockedDay.message.toLowerCase().includes('já temos compromisso'), 'Deve informar que na data em questão já temos compromisso');
+        assert(Array.isArray(checkBlockedDay.suggestedFreeDays) && checkBlockedDay.suggestedFreeDays.length === 2, 'Deve sugerir 2 outras datas livres');
+        assert(checkBlockedDay.suggestedFreeDays.every(d => d.date !== nextTue), 'Não deve sugerir o dia bloqueado');
+
+        // 5) Horário específico já ocupado por compromisso -> informa compromisso e sugere alternativas
+        await aiEngine.executeBookAppointmentTool({
+          tenantId: tid,
+          sessionId: sessOther.id,
+          remoteJid: sessOther.remote_jid,
+          args: { date: nextWed, time: '10:00', clientName: 'Outro Cliente', appointmentType: 'VISITA_TECNICA' }
+        });
+        const checkBusyTime = await aiEngine.executeCheckSlotTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          date: nextWed,
+          time: '10:00'
+        });
+        assert.strictEqual(checkBusyTime.available, false);
+        assert.strictEqual(checkBusyTime.reason, 'horario_ocupado');
+        assert(checkBusyTime.message.toLowerCase().includes('já temos compromisso'), 'Horário ocupado deve informar compromisso');
+        assert(Array.isArray(checkBusyTime.suggestedFreeDays) && checkBusyTime.suggestedFreeDays.length === 2);
+
+        // 6) Prompt compilado reforça todas as diretrizes
+        const prompt = promptCompiler.compileSystemPrompt(
+          { id: WARNAT_TENANT_ID, nome_empresa: 'WarNat Tech' },
+          { nome_assistente: 'Nat', taxa_manutencao_reais: 140 },
+          {},
+          null,
+          []
+        );
+        assert(prompt.includes('DUAS opções de dias livres'), 'Prompt deve exigir sempre 2 dias e 2 horários livres');
+        assert(prompt.includes('na data em questão já temos compromisso'), 'Prompt deve instruir informar compromisso quando data estiver ocupada/bloqueada');
       }
     }
   ];
