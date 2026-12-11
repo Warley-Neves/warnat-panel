@@ -856,6 +856,63 @@ async function runTests() {
         assert.strictEqual(fuSummary.sent, 1);
         assert(sentFollowupText.startsWith('Assistente virtual Clara\nTudo certo por aí?'), 'Follow-up deve aplicar a assinatura configurada do tenant');
       }
+    },
+    {
+      name: '30. Classificação de interesse por solicitação real (remove legado Decoração de Festas & Eventos)',
+      fn: async () => {
+        const historySync = require('../services/history-sync.service');
+        const warnatCtx = {
+          nome_empresa: 'WarNat Tech',
+          nicho_atuacao: 'Segurança Eletrônica, Câmeras de Segurança e CFTV',
+          servicos_oferecidos: [
+            'Nova instalação de sistemas de câmeras de segurança e CFTV HD / IP / Wi-Fi',
+            'Manutenção, reparo, troca de fontes, câmeras queimadas e reconfiguração de DVR/NVR'
+          ]
+        };
+
+        assert.strictEqual(
+          historySync.inferRequestedInterest([{ role: 'user', content: 'Preciso de manutenção em 2 câmeras sem imagem' }], warnatCtx),
+          'Manutenção / Reparo de CFTV'
+        );
+        assert.strictEqual(
+          historySync.inferRequestedInterest([{ role: 'user', content: 'Quero instalar 4 câmeras na minha casa' }], warnatCtx),
+          'Nova Instalação de Câmeras / CFTV'
+        );
+        assert.strictEqual(
+          historySync.inferRequestedInterest([{ role: 'user', content: 'Preciso configurar acesso pelo celular no DVR' }], warnatCtx),
+          'Configuração / Acesso Remoto DVR/NVR'
+        );
+        assert.strictEqual(
+          historySync.inferRequestedInterest([{ role: 'user', content: 'Oi, boa tarde!' }], warnatCtx),
+          null
+        );
+
+        // Sessão legada contaminada com "Decoração de Festas & Eventos" na WarNat Tech deve ser limpa/recategorizada
+        const sess = await createTempSession(WARNAT_TENANT_ID, '303030');
+        warnatTempSessions.push(sess.id);
+        await query(
+          `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2`,
+          [JSON.stringify({ servico: 'Decoração de Festas & Eventos' }), sess.id]
+        );
+        await query(
+          `INSERT INTO chat_messages (session_id, tenant_id, role, content, message_id)
+           VALUES ($1, $2, 'user', 'Boa tarde, preciso de orçamento para instalar câmeras no meu comércio', 'msg_30_cftv')`,
+          [sess.id, WARNAT_TENANT_ID]
+        );
+
+        const origFetchInst = evolutionService.fetchInstances;
+        const origFindContacts = evolutionService.findContacts;
+        evolutionService.fetchInstances = async () => [];
+        evolutionService.findContacts = async () => [];
+        try {
+          await historySync.enrichTenantConversations(WARNAT_TENANT_ID);
+        } finally {
+          evolutionService.fetchInstances = origFetchInst;
+          evolutionService.findContacts = origFindContacts;
+        }
+        const updatedSess = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1`, [sess.id]);
+        assert.strictEqual(updatedSess.rows[0].dados_lead.servico, 'Projeto CFTV (Comercial / Condominial)');
+      }
     }
   ];
 

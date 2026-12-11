@@ -10,6 +10,7 @@ const audioTranscriptionService = require('../services/audio-transcription.servi
 const ttsService = require('../services/tts.service');
 const entitlementsService = require('../services/entitlements.service');
 const supplierService = require('../services/supplier.service');
+const historySyncService = require('../services/history-sync.service');
 const { formatAutomationStartSignature } = require('../services/ai-engine.service');
 
 class WebhookController {
@@ -645,22 +646,46 @@ class WebhookController {
     // A) Busca configurações de IA e horários de atendimento do tenant
     const aiConfigRes = await query(
       `SELECT 
-         modo_atendimento,
-         nome_assistente,
-         incluir_assinatura_inicio,
-         assinatura_inicio_texto,
-         automacao_horario_ativo,
-         automacao_dias_semana,
-         automacao_horario_inicio,
-         automacao_horario_fim,
-         automacao_enviar_msg_fora_expediente,
-         automacao_fora_expediente_msg,
-         regras_agendamento
-       FROM tenant_ai_configs 
-       WHERE tenant_id = $1`,
+         c.modo_atendimento,
+         c.nome_assistente,
+         c.incluir_assinatura_inicio,
+         c.assinatura_inicio_texto,
+         c.nicho_atuacao,
+         c.servicos_oferecidos,
+         c.automacao_horario_ativo,
+         c.automacao_dias_semana,
+         c.automacao_horario_inicio,
+         c.automacao_horario_fim,
+         c.automacao_enviar_msg_fora_expediente,
+         c.automacao_fora_expediente_msg,
+         c.regras_agendamento,
+         t.nome_empresa
+       FROM tenant_ai_configs c
+       JOIN tenants t ON t.id = c.tenant_id
+       WHERE c.tenant_id = $1`,
       [tenantId]
     );
     const aiConfig = aiConfigRes.rows[0] || {};
+
+    // Classifica interesse do contato em tempo real conforme sua solicitação (nunca usa categoria de outro nicho)
+    try {
+      const currentLeadData = typeof session.dados_lead === 'string'
+        ? JSON.parse(session.dados_lead)
+        : (session.dados_lead || {});
+      const curServ = currentLeadData.servico || '';
+      const isLegacyDecor = /^(?:Decoração de Festas & Eventos|Locação de Lustre|Decoração de Pergolado|Decoração com Painel|Decoração de Casamento|Festa de 15 Anos|Aniversário Infantil|Formatura \/ Evento|Decoração de Batizado|Chá Revelação \/ Bebê)$/i.test(curServ);
+      if (!curServ || isLegacyDecor) {
+        const inferred = historySyncService.inferRequestedInterest([{ role: 'user', content: text }], aiConfig);
+        if (inferred || isLegacyDecor) {
+          const mergedLeadData = { ...currentLeadData, servico: inferred || null };
+          await query(
+            `UPDATE chat_sessions SET dados_lead = $1 WHERE id = $2 AND tenant_id = $3`,
+            [JSON.stringify(mergedLeadData), session.id, tenantId]
+          );
+          session.dados_lead = mergedLeadData;
+        }
+      }
+    } catch {}
     const tenantModo = aiConfig.modo_atendimento || 'automacao';
 
     if (tenantModo === 'manual') {

@@ -516,7 +516,17 @@ class HistorySyncService {
       [tenantId]
     ).catch(() => {});
 
-    // 2. Busca instância do WhatsApp
+    // 2. Busca dados do tenant e instância do WhatsApp
+    const tenantCfgRes = await query(
+      `SELECT t.nome_empresa, c.nicho_atuacao, c.tipo_negocio, c.servicos_oferecidos,
+              c.responsavel_tecnico, c.nome_assistente
+       FROM tenants t
+       LEFT JOIN tenant_ai_configs c ON c.tenant_id = t.id
+       WHERE t.id = $1 LIMIT 1`,
+      [tenantId]
+    );
+    const tenantCtx = tenantCfgRes.rows[0] || {};
+
     const instRes = await query(
       `SELECT instance_name, numero_telefone 
        FROM tenant_whatsapp_instances 
@@ -632,9 +642,29 @@ class HistorySyncService {
       let currentData = typeof s.dados_lead === 'string' ? JSON.parse(s.dados_lead) : (s.dados_lead || {});
       const msgs = msgsBySession.get(s.id) || [];
 
+      const LEGACY_DECOR_SERVICES = new Set([
+        'Decoração de Festas & Eventos',
+        'Locação de Lustre',
+        'Decoração de Pergolado',
+        'Decoração com Painel',
+        'Decoração de Casamento',
+        'Festa de 15 Anos',
+        'Aniversário Infantil',
+        'Formatura / Evento',
+        'Decoração de Batizado',
+        'Chá Revelação / Bebê'
+      ]);
+      const isDecorTenant = /decor|festa|evento|cerimonial|buffet/i.test(
+        `${tenantCtx.nome_empresa || ''} ${tenantCtx.nicho_atuacao || ''}`
+      );
+      const rawSavedService = currentData.servico ? String(currentData.servico).trim() : null;
+      const sanitizedSavedService = (!isDecorTenant && rawSavedService && LEGACY_DECOR_SERVICES.has(rawSavedService))
+        ? null
+        : rawSavedService;
+
       let extractedName = null;
       let extractedPhone = null;
-      let extractedService = currentData.servico || null;
+      let extractedService = sanitizedSavedService;
       let extractedAddress = currentData.bairro_cidade || s.profile_endereco || null;
       let extractedDate = currentData.data_evento || null;
 
@@ -670,10 +700,17 @@ class HistorySyncService {
             }
           }
 
-          // Auto-apresentação: Sou a/o... / Me chamo...
-          if (!extractedName) {
+          // Auto-apresentação do próprio cliente: Sou a/o... / Me chamo...
+          if (!extractedName && m.role === 'user') {
             const sMatch = text.match(/(?:Sou a|Sou o|Me chamo|Aqui é a|Aqui é o)\s+([A-Za-zÀ-ÿ]{3,25})/i);
-            if (sMatch) extractedName = sMatch[1].trim();
+            if (sMatch) {
+              const cand = sMatch[1].trim();
+              const ownFirst = String(tenantCtx.responsavel_tecnico || '').trim().split(/\s+/)[0].toLowerCase();
+              const botFirst = String(tenantCtx.nome_assistente || '').trim().split(/\s+/)[0].toLowerCase();
+              if (cand.toLowerCase() !== ownFirst && cand.toLowerCase() !== botFirst) {
+                extractedName = cand;
+              }
+            }
           }
 
           // Saudação do operador: Oi, Maria! / Bom dia Luiza!
@@ -712,24 +749,16 @@ class HistorySyncService {
           }
         }
 
-        // 4. Extração de Data do Evento
+        // 4. Extração de Data mencionada
         if (!extractedDate) {
-          const dMatch = text.match(/(?:Data(?:\s+do\s+evento)?|Dia(?:\s+da\s+festa)?)\s*[:=-]?\s*(\d{1,2}[\/\.-]\d{1,2}(?:[\/\.-]\d{2,4})?)/i);
+          const dMatch = text.match(/(?:Data(?:\s+do\s+evento)?|Dia(?:\s+da\s+visita)?)\s*[:=-]?\s*(\d{1,2}[\/\.-]\d{1,2}(?:[\/\.-]\d{2,4})?)/i);
           if (dMatch) extractedDate = dMatch[1].trim();
         }
+      }
 
-        // 5. Extração de Serviços / Tipo de Festa
-        if (!extractedService) {
-          if (/lustre/i.test(text)) extractedService = 'Locação de Lustre';
-          else if (/pergolado/i.test(text)) extractedService = 'Decoração de Pergolado';
-          else if (/painel/i.test(text)) extractedService = 'Decoração com Painel';
-          else if (/casamento/i.test(text)) extractedService = 'Decoração de Casamento';
-          else if (/15 anos|debutante/i.test(text)) extractedService = 'Festa de 15 Anos';
-          else if (/aniversário|aniversario|infantil/i.test(text)) extractedService = 'Aniversário Infantil';
-          else if (/formatura|colação/i.test(text)) extractedService = 'Formatura / Evento';
-          else if (/batizado/i.test(text)) extractedService = 'Decoração de Batizado';
-          else if (/chá revelação|cha revelacao|chá de bebê/i.test(text)) extractedService = 'Chá Revelação / Bebê';
-        }
+      // 5. Extração da categoria de interesse conforme a solicitação real do contato
+      if (!extractedService) {
+        extractedService = this.inferRequestedInterest(msgs, tenantCtx);
       }
 
       // Cruzamento do Nome com a Agenda de Contatos da Evolution API
@@ -787,12 +816,12 @@ class HistorySyncService {
         }
       }
 
-      // Atualiza dados_lead do chat_sessions
+      // Atualiza dados_lead do chat_sessions (sempre conforme solicitação real do contato)
       const updatedLeadData = {
         ...currentData,
         nome: finalName,
         telefone: finalPhone,
-        servico: extractedService || currentData.servico || 'Decoração de Festas & Eventos',
+        servico: extractedService || null,
         bairro_cidade: extractedAddress || currentData.bairro_cidade || null,
         data_evento: extractedDate || currentData.data_evento || null,
         is_lid: isLid
@@ -838,6 +867,102 @@ class HistorySyncService {
       total: sessions.length,
       enriched: enrichedCount
     };
+  }
+
+  /**
+   * Infere a categoria de interesse conforme a solicitação real do contato nas mensagens.
+   * Nunca aplica fallback genérico de outro nicho ("Decoração de Festas & Eventos").
+   */
+  inferRequestedInterest(msgs = [], tenantCtx = {}) {
+    if (!Array.isArray(msgs) || msgs.length === 0) return null;
+
+    const userTexts = msgs
+      .filter(m => m && m.role === 'user' && typeof m.content === 'string')
+      .map(m => m.content.trim())
+      .filter(t => t && !/^\[(?:foto|áudio|audio|vídeo|video|documento|placeholdermessage)/i.test(t));
+
+    const allTexts = msgs
+      .filter(m => m && typeof m.content === 'string')
+      .map(m => m.content.trim())
+      .filter(Boolean);
+
+    const primaryText = userTexts.join('\n');
+    const combinedText = (primaryText || allTexts.join('\n')).trim();
+    if (!combinedText) return null;
+
+    const tenantBlob = `${tenantCtx.nome_empresa || ''} ${tenantCtx.nicho_atuacao || ''}`.toLowerCase();
+    const isCftvTenant = /warnat tech|cftv|câmera|camera|seguran[çc]a/.test(tenantBlob)
+      || /\b(c[âa]meras?|cftv|dvr|nvr|intelbras|hikvision)\b/i.test(primaryText);
+
+    // 1) Mensagens automáticas / verificações externas
+    if (/infinitepay|whatsapp business|c[óo]digo de verifica[çc][ãa]o|mensagem autom[áa]tica|nao precisa responder|n[ãa]o precisa responder|an[úu]ncio valer a pena/i.test(primaryText)) {
+      return 'Notificação / Mensagem Automática';
+    }
+
+    // 2) Fornecedor / oferta comercial externa
+    if (/\b(fornecedor|distribuidor|tabela de pre[çc]os|cat[áa]logo atacado|revendedor)\b/i.test(primaryText)) {
+      return 'Fornecedor / Parceria';
+    }
+
+    // 3) Classificação específica CFTV / Segurança Eletrônica (pela solicitação do contato)
+    if (isCftvTenant) {
+      const scanText = primaryText || combinedText;
+
+      if (/\b(manuten[çc][ãa]o|reparo|conserto|consertar|arrumar|queimou|queimada|sem imagem|fora do ar|n[ãa]o (?:est[áa]\s+)?gravando|troca de fonte|fonte queimada|cabeamento rompido|parou de funcionar|reiniciando|bipando|sem sinal|defeito|suporte t[ée]cnico|assist[êe]ncia t[ée]cnica)\b/i.test(scanText)) {
+        return 'Manutenção / Reparo de CFTV';
+      }
+
+      if (/\b(visualiza[çc][ãa]o remota|acesso (?:pelo|no) celular|ver (?:as\s+)?c[âa]meras? no celular|reconfigura[çc][ãa]o|configurar (?:dvr|nvr|c[âa]mera|celular|aplicativo|app))\b/i.test(scanText)
+        && !/\b(nova instala[çc][ãa]o|instalar)\b/i.test(scanText)) {
+        return 'Configuração / Acesso Remoto DVR/NVR';
+      }
+
+      if (/\b(condom[íi]nio|s[íi]ndico|pr[ée]dio|com[ée]rcio|loja|empresa|galp[ãa]o|escrit[óo]rio)\b/i.test(scanText)
+        && /\b(c[âa]meras?|cftv|seguran[çc]a|instala[çc][ãa]o|or[çc]amento|monitoramento|projeto)\b/i.test(scanText)) {
+        return 'Projeto CFTV (Comercial / Condominial)';
+      }
+
+      if (/\b(nova instala[çc][ãa]o|instalar|instala[çc][ãa]o|cftv|c[âa]meras?(?:\s+de\s+seguran[çc]a|\s+wi-?fi|\s+ip)?|sistema de c[âa]meras?|ponto cego)\b/i.test(scanText)) {
+        return 'Nova Instalação de Câmeras / CFTV';
+      }
+
+      if (/\b(visita t[ée]cnica|avalia[çc][ãa]o t[ée]cnica|agendar visita|agendamento)\b/i.test(scanText)) {
+        return 'Visita Técnica / Orçamento CFTV';
+      }
+
+      if (/\b(dvr|nvr)\b/i.test(scanText)) {
+        return 'Configuração / Suporte DVR/NVR';
+      }
+    }
+
+    // 4) Correspondência dinâmica com serviços/produtos cadastrados no tenant
+    let offered = tenantCtx.servicos_oferecidos;
+    if (typeof offered === 'string') {
+      try { offered = JSON.parse(offered); } catch { offered = []; }
+    }
+    if (Array.isArray(offered) && primaryText) {
+      const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const userNorm = norm(primaryText);
+      const stop = new Set(['para', 'com', 'dos', 'das', 'que', 'uma', 'sistema', 'sistemas', 'servicos', 'servico', 'nova']);
+      for (const item of offered) {
+        const label = typeof item === 'object' ? (item.nome || '') : String(item || '');
+        const words = norm(label).split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !stop.has(w));
+        const hits = words.filter(w => userNorm.includes(w));
+        if (hits.length >= 2 || (words.length === 1 && hits.length === 1)) {
+          return label.slice(0, 80);
+        }
+      }
+    }
+
+    // 5) Solicitação genérica de orçamento / atendimento ou recusa
+    if (/\b(or[çc]amento|cota[çc][ãa]o|proposta|quanto custa)\b/i.test(primaryText)) {
+      return 'Solicitação de Orçamento';
+    }
+    if (/\b(n[ãa]o tenho interesse|sem interesse|engano)\b/i.test(primaryText)) {
+      return 'Sem Interesse / Encerrado';
+    }
+
+    return null;
   }
 
   /**
