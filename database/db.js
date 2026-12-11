@@ -25,17 +25,43 @@ if (fs.existsSync(envPath)) {
 
 const env = (k, def) => process.env[k] || envMap[k] || def;
 
-const connectionString = env('DATABASE_CONNECTION_URI') || env('DATABASE_URL');
+function normalizeCloudConnectionString(rawUri) {
+  try {
+    const parsed = new URL(rawUri);
+    const isLocal = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+    if (!isLocal) {
+      // Compatibilidade total com Neon/Supabase/pg v8 (evita aviso sslmode e problemas de channel_binding)
+      if (parsed.searchParams.has('channel_binding')) {
+        parsed.searchParams.delete('channel_binding');
+      }
+      if (parsed.searchParams.has('sslmode') && !parsed.searchParams.has('uselibpqcompat')) {
+        parsed.searchParams.set('uselibpqcompat', 'true');
+      }
+    }
+    return parsed.toString();
+  } catch {
+    return rawUri;
+  }
+}
+
+const rawConnectionString = env('DATABASE_CONNECTION_URI') || env('DATABASE_URL');
+const connectionString = rawConnectionString ? normalizeCloudConnectionString(rawConnectionString) : null;
+const isCloudPg = Boolean(
+  connectionString &&
+  !connectionString.includes('localhost') &&
+  !connectionString.includes('127.0.0.1')
+);
 let poolConfig;
 
 if (connectionString) {
-  const isLocal = connectionString.includes('localhost') || connectionString.includes('127.0.0.1');
   poolConfig = {
     connectionString,
-    ssl: isLocal ? false : { rejectUnauthorized: false },
-    max: 10,
-    idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 4500
+    ssl: isCloudPg ? { rejectUnauthorized: false } : false,
+    max: isCloudPg ? 8 : 10,
+    idleTimeoutMillis: 25000,
+    connectionTimeoutMillis: isCloudPg ? 15000 : 3000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10000
   };
 } else {
   poolConfig = {
@@ -46,7 +72,7 @@ if (connectionString) {
     database: env('POSTGRES_DB', 'evolution_db'),
     max: 10,
     idleTimeoutMillis: 30000,
-    connectionTimeoutMillis: 4500
+    connectionTimeoutMillis: 2500
   };
 }
 
@@ -63,6 +89,32 @@ async function initEmbeddedSqlite(reason) {
   sqliteAdapter = adapter;
   activeMode = 'embedded-sqlite';
   console.warn(`⚠️ [Database] ${reason}. Banco Embutido SQLite (sql.js) ATIVO em "${dbPath}"!`);
+}
+
+async function pingPostgresWithColdStartRetry(candidatePool) {
+  const timeoutMs = isCloudPg ? 15000 : 3500;
+  const maxAttempts = isCloudPg ? 2 : 1;
+  let lastErr = null;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      await Promise.race([
+        candidatePool.query('SELECT 1'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout ao conectar ao PostgreSQL externo')), timeoutMs))
+      ]);
+      return;
+    } catch (err) {
+      lastErr = err;
+      const transient = /timeout|ECONNRESET|ETIMEDOUT|Control plane|starting|terminating connection/i.test(err.message || '');
+      if (attempt < maxAttempts && transient) {
+        console.log(`[Database] Aguardando despertar do banco PostgreSQL na nuvem (tentativa ${attempt}/${maxAttempts})...`);
+        await new Promise(r => setTimeout(r, 1500));
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr;
 }
 
 async function ensureReady() {
@@ -82,12 +134,12 @@ async function ensureReady() {
     });
 
     try {
-      await Promise.race([
-        candidatePool.query('SELECT 1'),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout ao conectar ao PostgreSQL externo')), 5000))
-      ]);
+      await pingPostgresWithColdStartRetry(candidatePool);
       pgPool = candidatePool;
       activeMode = 'postgres';
+      if (isCloudPg) {
+        console.log('🐘 [Database] Conectado ao PostgreSQL externo na nuvem com suporte a Scale-to-Zero (Neon/SSL).');
+      }
       return activeMode;
     } catch (err) {
       await candidatePool.end().catch(() => {});

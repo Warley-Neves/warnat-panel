@@ -333,37 +333,10 @@ class SettingsStore {
 
   async init() {
     try {
-      const { Pool } = require('pg');
-      const connUri = env('DATABASE_CONNECTION_URI') || env('DATABASE_URL');
-      const poolConfig = connUri ? {
-        connectionString: connUri,
-        ssl: connUri.includes('localhost') || connUri.includes('127.0.0.1') ? false : { rejectUnauthorized: false },
-        max: 4,
-        connectionTimeoutMillis: 5000
-      } : {
-        host: env('POSTGRES_HOST', '127.0.0.1'),
-        port: Number(env('POSTGRES_PORT', '5432')),
-        user: env('POSTGRES_USER', 'evolution_user'),
-        password: env('POSTGRES_PASSWORD', 'sua_senha_forte_aqui'),
-        database: env('POSTGRES_DB', 'evolution_db'),
-        max: 4,
-        connectionTimeoutMillis: 4000
-      };
-      this.pool = new Pool(poolConfig);
-      this.pool.on('error', e => { this.dbOk = false; this.lastError = e.message; });
-
-      try {
-        await Promise.race([
-          this.pool.query('SELECT 1'),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout PG externo')), 4000))
-        ]);
-      } catch (pingErr) {
-        await this.pool.end().catch(() => {});
-        const sharedDb = require('../database/db');
-        await sharedDb.ensureReady();
-        this.pool = sharedDb.pool;
-        this._usingSharedDb = true;
-      }
+      const sharedDb = require('../database/db');
+      await sharedDb.ensureReady();
+      this.pool = sharedDb.pool;
+      this._usingSharedDb = true;
 
       try {
         await this.pool.query('CREATE SCHEMA IF NOT EXISTS warnat_panel');
