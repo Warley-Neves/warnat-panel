@@ -7,6 +7,7 @@ const { query } = require('../database/db');
 const evolutionService = require('../services/evolution.service');
 const messageCache = require('../services/message-cache.service');
 const supplierService = require('../services/supplier.service');
+const { formatAutomationStartSignature } = require('../services/ai-engine.service');
 
 /**
  * Processa follow-ups com status 'pendente' e data_prevista <= NOW().
@@ -17,6 +18,9 @@ async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = f
     `SELECT f.id, f.tenant_id, f.session_id, f.tipo, f.data_prevista, f.mensagem_planejada,
             s.remote_jid, s.status_atendimento,
             c.modo_atendimento,
+            c.nome_assistente,
+            c.incluir_assinatura_inicio,
+            c.assinatura_inicio_texto,
             (SELECT twi.instance_name
              FROM tenant_whatsapp_instances twi
              WHERE twi.tenant_id = f.tenant_id
@@ -68,10 +72,11 @@ async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = f
     }
 
     try {
+      const finalFollowupMsg = formatAutomationStartSignature(row.mensagem_planejada, row);
       const sendRes = await evolutionService.sendTextMessage(
         row.instance_name,
         row.remote_jid,
-        row.mensagem_planejada
+        finalFollowupMsg
       );
 
       if (sendRes && sendRes.success && !sendRes.simulated) {
@@ -89,7 +94,7 @@ async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = f
         await query(
           `INSERT INTO chat_messages (session_id, tenant_id, role, content, media_type, message_id)
            VALUES ($1, $2, 'assistant', $3, 'text', $4)`,
-          [row.session_id, row.tenant_id, row.mensagem_planejada, sendRes.messageId || null]
+          [row.session_id, row.tenant_id, finalFollowupMsg, sendRes.messageId || null]
         );
 
         summary.sent++;

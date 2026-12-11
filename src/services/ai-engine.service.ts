@@ -54,6 +54,20 @@ if (!fallbackOpenAiKey && fs.existsSync(rootEnv)) {
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || fallbackOpenAiKey;
 
+export function formatAutomationStartSignature(text: string, aiConfig: any): string {
+  const body = String(text || '').trim();
+  if (!body || !aiConfig || !aiConfig.incluir_assinatura_inicio) return text;
+  const customPrefix = String(aiConfig.assinatura_inicio_texto || '').trim();
+  const assistantName = String(aiConfig.nome_assistente || '').trim();
+  const prefix = customPrefix || (assistantName ? `Assistente virtual ${assistantName}` : '');
+  if (!prefix) return text;
+
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const alreadyHasPrefix = new RegExp(`^\\s*\\*?${escaped}\\*?\\s*[:\\-–—]?\\s*(?:\\r?\\n|$|\\s)`, 'i');
+  if (alreadyHasPrefix.test(body)) return body;
+  return `${prefix}\n${body}`;
+}
+
 export const DIAS_SEMANA_NOMES = [
   'Domingo',
   'Segunda-feira',
@@ -2533,6 +2547,8 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     if (!finalAssistantText || !finalAssistantText.trim()) {
       finalAssistantText = 'Opa, com certeza! Só para eu te orientar certinho: a visita técnica seria para uma *nova instalação* de câmeras ou para *manutenção / conserto* de câmeras que você já tem no local?';
     }
+
+    finalAssistantText = formatAutomationStartSignature(finalAssistantText, aiConfig);
 
     // 5. Envia resposta ao WhatsApp via Evolution API (Áudio TTS ou Texto)
     const modoRespostaAudio = (aiConfig as any).responder_com_audio || 'texto';

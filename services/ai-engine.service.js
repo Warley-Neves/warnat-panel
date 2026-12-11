@@ -29,6 +29,25 @@ if (fs.existsSync(envPath)) {
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY || envMap['OPENAI_API_KEY'];
 
+/**
+ * Insere a identificação/assinatura configurada no início das mensagens enviadas pela automação.
+ * Ativo por padrão somente na WarNat Tech ("Assistente virtual Nat") e configurável por tenant no painel.
+ */
+function formatAutomationStartSignature(text, aiConfig) {
+  const raw = String(text || '');
+  const body = raw.trim();
+  if (!body || !aiConfig || !aiConfig.incluir_assinatura_inicio) return text;
+  const customPrefix = String(aiConfig.assinatura_inicio_texto || '').trim();
+  const assistantName = String(aiConfig.nome_assistente || '').trim();
+  const prefix = customPrefix || (assistantName ? `Assistente virtual ${assistantName}` : '');
+  if (!prefix) return text;
+
+  const escaped = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const alreadyHasPrefix = new RegExp(`^\\s*\\*?${escaped}\\*?\\s*[:\\-–—]?\\s*(?:\\r?\\n|$|\\s)`, 'i');
+  if (alreadyHasPrefix.test(body)) return body;
+  return `${prefix}\n${body}`;
+}
+
 // Dias da semana em português (0 = Domingo, 1 = Segunda-feira, ..., 6 = Sábado)
 const DIAS_SEMANA_NOMES = [
   'Domingo',
@@ -2476,6 +2495,8 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       return null;
     }
 
+    finalAssistantText = formatAutomationStartSignature(finalAssistantText, aiConfig);
+
     // 4. Decide se a resposta será enviada em Áudio (TTS) ou Texto
     const modoRespostaAudio = aiConfig.responder_com_audio || 'texto';
     const hasAudioInput = !!isAudio || (typeof userMessage === 'string' && userMessage.startsWith('[audio]'));
@@ -2542,8 +2563,13 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       mediaType: sentMediaType
     };
   }
+
+  formatAutomationStartSignature(text, aiConfig) {
+    return formatAutomationStartSignature(text, aiConfig);
+  }
 }
 
 module.exports = new AiEngineService();
 module.exports.AiEngineService = AiEngineService;
 module.exports.TOOLS_DEFINITIONS = TOOLS_DEFINITIONS;
+module.exports.formatAutomationStartSignature = formatAutomationStartSignature;

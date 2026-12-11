@@ -32,7 +32,8 @@ const BOOL_COLUMNS = new Set([
   'pending_after_hours_followup',
   'is_locked',
   'is_paused',
-  'has_unread'
+  'has_unread',
+  'incluir_assinatura_inicio'
 ]);
 
 const SQLITE_SCHEMA_DDL = `
@@ -135,6 +136,8 @@ CREATE TABLE IF NOT EXISTS tenant_ai_configs (
   automacao_horario_fim TEXT DEFAULT '18:00',
   automacao_enviar_msg_fora_expediente INTEGER DEFAULT 1,
   automacao_fora_expediente_msg TEXT DEFAULT 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 18:00. Registramos sua mensagem e responderemos assim que retornarmos!',
+  incluir_assinatura_inicio INTEGER DEFAULT 0,
+  assinatura_inicio_texto TEXT,
   analytics_reset_at TEXT DEFAULT (now()),
   updated_at TEXT DEFAULT (now())
 );
@@ -688,7 +691,20 @@ class SqlitePgAdapter {
     }
     this._registerFunctions();
     this.db.run(SQLITE_SCHEMA_DDL);
+    this._ensureAdditiveColumns();
     this.persistSync();
+  }
+
+  _ensureAdditiveColumns() {
+    const ensureCol = (table, col, ddlType) => {
+      const info = this.db.exec(`PRAGMA table_info(${table})`);
+      const cols = info[0] ? info[0].values.map(r => r[1]) : [];
+      if (!cols.includes(col)) {
+        this.db.run(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddlType}`);
+      }
+    };
+    ensureCol('tenant_ai_configs', 'incluir_assinatura_inicio', 'INTEGER DEFAULT 0');
+    ensureCol('tenant_ai_configs', 'assinatura_inicio_texto', 'TEXT');
   }
 
   _registerFunctions() {

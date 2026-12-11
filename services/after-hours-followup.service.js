@@ -12,6 +12,7 @@ const defaultEntitlementsService = require('./entitlements.service');
 const defaultWebhookController = require('../controllers/webhook.controller');
 const defaultAiEngine = require('./ai-engine.service');
 const supplierService = require('./supplier.service');
+const { formatAutomationStartSignature } = require('./ai-engine.service');
 
 class AfterHoursFollowupService {
   constructor(deps = {}) {
@@ -151,6 +152,8 @@ class AfterHoursFollowupService {
            c.automacao_fora_expediente_msg,
            c.regras_agendamento,
            c.nome_assistente,
+           c.incluir_assinatura_inicio,
+           c.assinatura_inicio_texto,
            t.nome_empresa,
            w.instance_name
          FROM chat_sessions s
@@ -296,7 +299,7 @@ class AfterHoursFollowupService {
           // Fallback amigável caso a LLM não tenha conseguido responder (mantém garantia de retomada no expediente)
           if (!dispatchedOk) {
             try {
-              const fallbackText = this.buildFallbackResumeMessage(row, referenceDate);
+              const fallbackText = formatAutomationStartSignature(this.buildFallbackResumeMessage(row, referenceDate), row);
               const sendRes = await this.evolutionService.sendTextMessage(row.instance_name, row.remote_jid, fallbackText);
               if (sendRes && sendRes.success === true && !sendRes.simulated) {
                 if (sendRes.messageId) {

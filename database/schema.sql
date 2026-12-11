@@ -112,6 +112,8 @@ ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS automacao_horario_inicio 
 ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS automacao_horario_fim VARCHAR(10) DEFAULT '18:00';
 ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS automacao_enviar_msg_fora_expediente BOOLEAN DEFAULT true;
 ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS automacao_fora_expediente_msg TEXT DEFAULT 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 18:00. Registramos sua mensagem e responderemos assim que retornarmos!';
+ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS incluir_assinatura_inicio BOOLEAN DEFAULT false;
+ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS assinatura_inicio_texto VARCHAR(150);
 
 -- ------------------------------------------------------------------------------
 -- 5. Dossiê Permanente do Cliente Final (Memória de Longo Prazo)

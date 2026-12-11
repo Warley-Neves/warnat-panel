@@ -202,8 +202,10 @@ async function seedWarNatTech() {
          automacao_horario_fim,
          automacao_enviar_msg_fora_expediente,
          automacao_fora_expediente_msg,
+         incluir_assinatura_inicio,
+         assinatura_inicio_texto,
          updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, now())
+       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, now())
        ON CONFLICT (tenant_id)
        DO UPDATE SET
          modo_atendimento = COALESCE(tenant_ai_configs.modo_atendimento, EXCLUDED.modo_atendimento),
@@ -249,6 +251,8 @@ async function seedWarNatTech() {
            THEN EXCLUDED.automacao_fora_expediente_msg
            ELSE tenant_ai_configs.automacao_fora_expediente_msg
          END,
+         incluir_assinatura_inicio = EXCLUDED.incluir_assinatura_inicio,
+         assinatura_inicio_texto = COALESCE(NULLIF(tenant_ai_configs.assinatura_inicio_texto, ''), EXCLUDED.assinatura_inicio_texto),
          updated_at = now()`,
       [
         tenantId,
@@ -281,7 +285,9 @@ async function seedWarNatTech() {
         '08:00',
         '20:00',
         true,
-        foraExpedienteMsgWarNat
+        foraExpedienteMsgWarNat,
+        true,
+        'Assistente virtual Nat'
       ]
     );
     console.log(`✅ Regras da IA e políticas comerciais da WarNat Tech configuradas no banco com notificação em 5531983525816.`);

@@ -790,6 +790,72 @@ async function runTests() {
         assert(parsedReq && parsedReq.time === '18:00', 'Deve extrair horário 18:00');
         assert.strictEqual(promptCompiler.getDayOfWeekInfo(parsedReq.date).dayIndex, 3, 'Deve resolver exatamente Quarta-feira (dayIndex 3)');
       }
+    },
+    {
+      name: '29. Prefixo "Assistente virtual Nat" automático somente na WarNat Tech e configurável por novos tenants',
+      fn: async () => {
+        // 1) WarNat Tech possui assinatura ativa com "Assistente virtual Nat"
+        const wnRes = await query(
+          `SELECT nome_assistente, incluir_assinatura_inicio, assinatura_inicio_texto
+           FROM tenant_ai_configs WHERE tenant_id = $1`,
+          [WARNAT_TENANT_ID]
+        );
+        const wnCfg = wnRes.rows[0];
+        assert.strictEqual(wnCfg.incluir_assinatura_inicio, true);
+        assert.strictEqual(wnCfg.assinatura_inicio_texto, 'Assistente virtual Nat');
+
+        const signedWn = aiEngine.formatAutomationStartSignature('Olá! Como posso ajudar?', wnCfg);
+        assert(signedWn.startsWith('Assistente virtual Nat\n'), 'WarNat Tech deve iniciar com Assistente virtual Nat');
+
+        // Não duplica se já iniciar com o prefixo
+        const noDupWn = aiEngine.formatAutomationStartSignature('Assistente virtual Nat\nBom dia!', wnCfg);
+        assert.strictEqual(noDupWn, 'Assistente virtual Nat\nBom dia!');
+
+        // 2) Novo tenant inicia sem "Assistente virtual Nat" por padrão e permite configurar texto próprio
+        const tid = await createTempTenant('Empresa Nova Teste 29');
+        tempTenants.push(tid);
+        const newCfgRes = await query(
+          `SELECT nome_assistente, incluir_assinatura_inicio, assinatura_inicio_texto
+           FROM tenant_ai_configs WHERE tenant_id = $1`,
+          [tid]
+        );
+        const newCfg = newCfgRes.rows[0];
+        assert.strictEqual(Boolean(newCfg.incluir_assinatura_inicio), false, 'Novo tenant deve vir desativado por padrão');
+
+        const unsignedOther = aiEngine.formatAutomationStartSignature('Olá! Como posso ajudar?', newCfg);
+        assert.strictEqual(unsignedOther, 'Olá! Como posso ajudar?');
+
+        // Ativando e configurando pelo painel no novo tenant
+        await query(
+          `UPDATE tenant_ai_configs
+           SET incluir_assinatura_inicio = true, assinatura_inicio_texto = 'Assistente virtual Clara'
+           WHERE tenant_id = $1`,
+          [tid]
+        );
+        const updatedCfg = (await query(`SELECT * FROM tenant_ai_configs WHERE tenant_id = $1`, [tid])).rows[0];
+        const signedOther = aiEngine.formatAutomationStartSignature('Bom dia!', updatedCfg);
+        assert.strictEqual(signedOther, 'Assistente virtual Clara\nBom dia!');
+
+        // Valida follow-up automático usando a assinatura configurada do tenant
+        const sess = await createTempSession(tid, '292929');
+        await query(`INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, status) VALUES ($1, $2, 'open')`, [tid, `inst_29_${Date.now()}`]);
+        await query(
+          `INSERT INTO crm_followups (tenant_id, session_id, tipo, data_prevista, mensagem_planejada, status)
+           VALUES ($1, $2, 'pos_venda_d7', NOW() - INTERVAL '1 minute', 'Tudo certo por aí?', 'pendente')`,
+          [tid, sess.id]
+        );
+
+        let sentFollowupText = '';
+        evolutionService.sendTextMessage = async (inst, jid, txt) => {
+          sentFollowupText = txt;
+          return { success: true, simulated: false, messageId: 'msg_29_fu' };
+        };
+        const fuSummary = await processPendingFollowups({ tenantId: tid });
+        evolutionService.sendTextMessage = origSendText;
+
+        assert.strictEqual(fuSummary.sent, 1);
+        assert(sentFollowupText.startsWith('Assistente virtual Clara\nTudo certo por aí?'), 'Follow-up deve aplicar a assinatura configurada do tenant');
+      }
     }
   ];
 

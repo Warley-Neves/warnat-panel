@@ -1435,6 +1435,19 @@
               </div>
               <p class="text-xs text-slate-500 mt-1">Este número receberá a notificação estruturada assim que a IA qualificar um novo cliente.</p>
             </div>
+
+            <!-- IDENTIFICAÇÃO / ASSINATURA NO INÍCIO DAS RESPOSTAS DA AUTOMAÇÃO -->
+            <div class="md:col-span-2 p-4 bg-dark-850 rounded-xl border border-slate-700/80 space-y-3">
+              <label class="flex items-center space-x-2.5 cursor-pointer">
+                <input type="checkbox" id="aiIncluirAssinaturaInicio" onchange="toggleAssinaturaInicioField()" class="rounded border-slate-700 text-brand-600 focus:ring-0">
+                <span class="text-xs font-semibold text-white">Inserir identificação da assistente no início de todas as mensagens enviadas pela automação</span>
+              </label>
+              <div id="aiAssinaturaInicioContainer">
+                <label class="block text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-1.5">Texto exibido na primeira linha da mensagem automática</label>
+                <input type="text" id="aiAssinaturaInicioTexto" maxlength="150" placeholder="Ex: Assistente virtual Nat" class="w-full bg-dark-900 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+                <p class="text-[11px] text-slate-500 mt-1">Quando ativado, toda mensagem automática (respostas da IA, fora do expediente, chamadas e follow-ups) iniciará com essa identificação em destaque acima do texto.</p>
+              </div>
+            </div>
           </div>
 
           <!-- BLOCO: DIAS & HORÁRIOS DE ATUAÇÃO DA AUTOMAÇÃO -->
@@ -8294,6 +8307,13 @@
           document.getElementById('aiPausaMinutos').value = c.pausa_automatica_minutos || 45;
           document.getElementById('aiTempoResposta').value = c.tempo_resposta_segundos !== undefined ? c.tempo_resposta_segundos : 3;
           document.getElementById('aiWhatsappNotificacao').value = c.whatsapp_notificacao_humana || '';
+          if (document.getElementById('aiIncluirAssinaturaInicio')) {
+            document.getElementById('aiIncluirAssinaturaInicio').checked = !!c.incluir_assinatura_inicio;
+          }
+          if (document.getElementById('aiAssinaturaInicioTexto')) {
+            document.getElementById('aiAssinaturaInicioTexto').value = c.assinatura_inicio_texto || '';
+          }
+          if (typeof toggleAssinaturaInicioField === 'function') toggleAssinaturaInicioField();
           document.getElementById('aiSobreEmpresa').value = c.sobre_empresa || '';
           if (c.instrucoes_personalizadas !== undefined) document.getElementById('aiInstrucoesPersonalizadas').value = c.instrucoes_personalizadas || '';
           
@@ -8608,6 +8628,15 @@
       }
     }
 
+    function toggleAssinaturaInicioField() {
+      const cb = document.getElementById('aiIncluirAssinaturaInicio');
+      const box = document.getElementById('aiAssinaturaInicioContainer');
+      if (!cb || !box) return;
+      box.style.opacity = cb.checked ? '1' : '0.5';
+      const inp = document.getElementById('aiAssinaturaInicioTexto');
+      if (inp) inp.disabled = !cb.checked;
+    }
+
     async function saveAiConfig(e) {
       if (e) e.preventDefault();
       const saveBtn = document.getElementById('saveAiBtn');
@@ -8647,6 +8676,8 @@
         pausa_automatica_minutos: parseInt(document.getElementById('aiPausaMinutos').value, 10) || 45,
         tempo_resposta_segundos: Math.max(0, parseInt(document.getElementById('aiTempoResposta').value, 10) || 0),
         whatsapp_notificacao_humana: document.getElementById('aiWhatsappNotificacao').value.trim(),
+        incluir_assinatura_inicio: document.getElementById('aiIncluirAssinaturaInicio')?.checked === true,
+        assinatura_inicio_texto: document.getElementById('aiAssinaturaInicioTexto')?.value?.trim() || '',
         sobre_empresa: document.getElementById('aiSobreEmpresa').value.trim(),
         instrucoes_personalizadas: document.getElementById('aiInstrucoesPersonalizadas').value.trim(),
         responder_com_audio: document.getElementById('aiResponderComAudio').value,

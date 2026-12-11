@@ -10,6 +10,7 @@ const audioTranscriptionService = require('../services/audio-transcription.servi
 const ttsService = require('../services/tts.service');
 const entitlementsService = require('../services/entitlements.service');
 const supplierService = require('../services/supplier.service');
+const { formatAutomationStartSignature } = require('../services/ai-engine.service');
 
 class WebhookController {
   constructor() {
@@ -208,7 +209,8 @@ class WebhookController {
 
       // Busca configurações de chamada e IA do tenant
       const aiConfigRes = await query(
-        `SELECT atender_chamadas, mensagem_chamada, responder_com_audio, voz_ia, modo_atendimento 
+        `SELECT atender_chamadas, mensagem_chamada, responder_com_audio, voz_ia, modo_atendimento,
+                nome_assistente, incluir_assinatura_inicio, assinatura_inicio_texto
          FROM tenant_ai_configs WHERE tenant_id = $1`,
         [tenantId]
       );
@@ -267,6 +269,7 @@ class WebhookController {
           `Olá! Vi que você me ligou por chamada de ${callTypeDesc}. 😊 Como sou a Nat, assistente virtual da WarNat Tech, e nossos especialistas costumam estar em atendimentos externos e visitas técnicas em campo, nosso atendimento aqui pelo WhatsApp é realizado com total agilidade por mensagens de áudio e texto!\n\nComo posso te ajudar agora? Pode me mandar um áudio ou escrever por aqui que já te oriento imediatamente!`;
 
         msgChamada = msgChamada.replace(/chamada(\s+de\s+(voz|vídeo))?/i, `chamada de ${callTypeDesc}`);
+        msgChamada = formatAutomationStartSignature(msgChamada, aiConfig);
 
         let sendRes;
         let sentMediaType = 'text';
@@ -643,6 +646,9 @@ class WebhookController {
     const aiConfigRes = await query(
       `SELECT 
          modo_atendimento,
+         nome_assistente,
+         incluir_assinatura_inicio,
+         assinatura_inicio_texto,
          automacao_horario_ativo,
          automacao_dias_semana,
          automacao_horario_inicio,
@@ -706,9 +712,10 @@ class WebhookController {
 
         if (!alreadySent) {
           const defaultOutsideMsg = 'Olá! Nosso atendimento no momento está fora do nosso horário de funcionamento. Registramos sua mensagem e responderemos assim que retornarmos!';
-          const outsideMsg = (aiConfig.automacao_fora_expediente_msg && aiConfig.automacao_fora_expediente_msg.trim())
+          const outsideMsgRaw = (aiConfig.automacao_fora_expediente_msg && aiConfig.automacao_fora_expediente_msg.trim())
             ? aiConfig.automacao_fora_expediente_msg.trim()
             : defaultOutsideMsg;
+          const outsideMsg = formatAutomationStartSignature(outsideMsgRaw, aiConfig);
 
           try {
             const sendRes = await evolutionService.sendTextMessage(instanceName, effectiveJid, outsideMsg);
@@ -793,13 +800,14 @@ class WebhookController {
 
     // Se a mensagem for exclusivamente foto ou áudio não transcrito, responde com o aviso amigável
     if (isMediaAcknowledgmentNeeded && mediaResponseText) {
-      const sendRes = await evolutionService.sendTextMessage(instanceName, effectiveJid, mediaResponseText);
+      const signedMediaText = formatAutomationStartSignature(mediaResponseText, aiConfig);
+      const sendRes = await evolutionService.sendTextMessage(instanceName, effectiveJid, signedMediaText);
       if (sendRes.messageId) {
         await messageCache.setBotSent(sendRes.messageId, 60);
         await query(
           `INSERT INTO chat_messages (session_id, tenant_id, role, content, message_id)
            VALUES ($1, $2, 'assistant', $3, $4)`,
-          [session.id, tenantId, mediaResponseText, sendRes.messageId]
+          [session.id, tenantId, signedMediaText, sendRes.messageId]
         );
       }
       return { handled: true, action: 'media_fallback_dispatched' };

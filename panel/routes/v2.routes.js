@@ -700,6 +700,8 @@ async function handleV2Routes(req, res, pathname, method, body) {
         automacao_horario_fim,
         automacao_enviar_msg_fora_expediente,
         automacao_fora_expediente_msg,
+        incluir_assinatura_inicio,
+        assinatura_inicio_texto,
         reactivate_leads
       } = body;
 
@@ -719,6 +721,10 @@ async function handleV2Routes(req, res, pathname, method, body) {
       const horarioFimVal = automacao_horario_fim || regras_agendamento?.horario_fim || '18:00';
       const enviarForaExpVal = automacao_enviar_msg_fora_expediente !== undefined ? !!automacao_enviar_msg_fora_expediente : true;
       const foraExpMsgVal = automacao_fora_expediente_msg || 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 18:00. Registramos sua mensagem e responderemos assim que retornarmos!';
+      const incluirAssinaturaVal = incluir_assinatura_inicio !== undefined ? !!incluir_assinatura_inicio : null;
+      const assinaturaTextoVal = assinatura_inicio_texto !== undefined
+        ? (String(assinatura_inicio_texto || '').trim().slice(0, 150) || null)
+        : null;
 
       await query(
         `INSERT INTO tenant_ai_configs (
@@ -753,8 +759,10 @@ async function handleV2Routes(req, res, pathname, method, body) {
            automacao_horario_fim,
            automacao_enviar_msg_fora_expediente,
            automacao_fora_expediente_msg,
+           incluir_assinatura_inicio,
+           assinatura_inicio_texto,
            updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::jsonb, $28, $29, $30, $31, now())
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::jsonb, $28, $29, $30, $31, COALESCE($32, false), $33, now())
          ON CONFLICT (tenant_id)
          DO UPDATE SET
            modo_atendimento = COALESCE(EXCLUDED.modo_atendimento, tenant_ai_configs.modo_atendimento),
@@ -787,6 +795,8 @@ async function handleV2Routes(req, res, pathname, method, body) {
            automacao_horario_fim = EXCLUDED.automacao_horario_fim,
            automacao_enviar_msg_fora_expediente = EXCLUDED.automacao_enviar_msg_fora_expediente,
            automacao_fora_expediente_msg = EXCLUDED.automacao_fora_expediente_msg,
+           incluir_assinatura_inicio = CASE WHEN $32::boolean IS NULL THEN tenant_ai_configs.incluir_assinatura_inicio ELSE $32::boolean END,
+           assinatura_inicio_texto = CASE WHEN $34::boolean THEN $33 ELSE tenant_ai_configs.assinatura_inicio_texto END,
            updated_at = now()`,
         [
           tenantId,
@@ -819,7 +829,10 @@ async function handleV2Routes(req, res, pathname, method, body) {
           horarioInicioVal,
           horarioFimVal,
           enviarForaExpVal,
-          foraExpMsgVal
+          foraExpMsgVal,
+          incluirAssinaturaVal,
+          assinaturaTextoVal,
+          assinatura_inicio_texto !== undefined
         ]
       );
 
