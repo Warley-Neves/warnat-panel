@@ -1433,7 +1433,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
             dayOfWeek: info.dayOfWeek,
             available: false,
             reason: dayEval.blockReason || 'data_ocupada_compromisso',
-            message: `Na data ${info.dayOfWeek} (${info.formattedBr}) já temos compromisso ou indisponibilidade na agenda.`
+            message: `Na data ${info.dayOfWeek} (${info.formattedBr}) não temos disponibilidade.`
           };
         }
 
@@ -1465,7 +1465,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     const daysSummaryText = freeDays.map(d => d.description).join(' | ');
     let instructionMsg;
     if (requestedDateStatus) {
-      instructionMsg = `ATENÇÃO: Na data solicitada (${requestedDateStatus.dayOfWeek}, ${requestedDateStatus.formattedBr}) NÃO há disponibilidade (já temos compromisso ou bloqueio no sistema). Informe educadamente que na data em questão já temos compromisso e sugira SEMPRE DUAS opções de dias e horários livres reais conforme \`freeDays\`: ${daysSummaryText}.`;
+      instructionMsg = `ATENÇÃO: Na data solicitada (${requestedDateStatus.dayOfWeek}, ${requestedDateStatus.formattedBr}) não temos disponibilidade. NUNCA diga ao cliente que a data está "bloqueada" ou "travada" — informe educadamente que na data ou horário em questão não temos disponibilidade e sugira SEMPRE DUAS opções de dias e horários livres reais conforme \`freeDays\`: ${daysSummaryText}.`;
     } else if (isAskingAnotherDate) {
       instructionMsg = `O cliente pediu outra data ou não pode na data anterior. NUNCA insista nem repita a data já recusada! Apresente com simpatia DUAS novas opções de dias e horários livres do calendário conforme \`freeDays\`: ${daysSummaryText}.`;
     } else if (isClearlyMaintenance) {
@@ -1604,10 +1604,10 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         dayOfWeek: info.dayOfWeek,
         formattedBr: info.formattedBr,
         reason: dayEval.blockReason || 'data_ocupada_compromisso',
-        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) já temos compromisso ou a agenda está indisponível.`,
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) não temos disponibilidade.`,
         suggestedSlots: nextSlots.slots || [],
         suggestedFreeDays: nextSlots.freeDays || [],
-        instruction: `ATENÇÃO: A data solicitada (${info.dayOfWeek}, ${info.formattedBr}) NÃO está livre! Informe com simpatia que na data em questão já temos compromisso e sugira outras duas opções de dias e horários livres: ${altText}.`
+        instruction: `ATENÇÃO: Na data solicitada (${info.dayOfWeek}, ${info.formattedBr}) não temos disponibilidade! NUNCA diga ao cliente que a data está "bloqueada" ou "travada". Informe com simpatia que na data em questão não temos disponibilidade e sugira outras duas opções de dias e horários livres: ${altText}.`
       };
     }
 
@@ -1673,11 +1673,11 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         reason: unavailableReason,
         motivo: unavailableMotivo,
         allowedDays: rules.allowedDaysNames,
-        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} já temos compromisso ou indisponibilidade na agenda.`,
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} não temos disponibilidade.`,
         sameDayFreeSlots: sameDayFree,
         suggestedSlots: nextSlots.slots || [],
         suggestedFreeDays,
-        instruction: `ATENÇÃO: A data/horário solicitada (${info.dayOfWeek}, ${info.formattedBr} às ${cleanTime}) NÃO está disponível! Informe com educação que na data/horário em questão já temos compromisso e não podemos agendar nesse horário. ${sameDayText}Sugira imediatamente outras duas opções de datas e horários livres reais: ${altText}.`
+        instruction: `ATENÇÃO: Na data/horário solicitado (${info.dayOfWeek}, ${info.formattedBr} às ${cleanTime}) não temos disponibilidade! NUNCA diga que está "bloqueado" ou "travado". Informe com educação que nessa data ou horário não temos disponibilidade. ${sameDayText}Sugira imediatamente outras duas opções de datas e horários livres reais: ${altText}.`
       };
     }
 
@@ -1824,7 +1824,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
           suggestedSlots: nextSlots.slots || [],
           suggestedFreeDays: nextSlots.freeDays || [],
           message: `A data ${info.formattedBr} é ${info.dayOfWeek}, não ${namedWeekdays[0].name}. O agendamento não foi gravado.`,
-          instruction: `ERRO DE CALENDÁRIO BLOQUEADO PELO SISTEMA: você tentou marcar em ${info.formattedBr}, que cai em *${info.dayOfWeek}*, enquanto o cliente pediu *${namedWeekdays[0].name}*! NÃO confirme ${info.formattedBr} como ${namedWeekdays[0].name}. Consulte o calendário oficial, informe se ${namedWeekdays[0].name} está bloqueada/ocupada e ofereça as opções reais de \`suggestedFreeDays\`.`
+          instruction: `ERRO DE CALENDÁRIO BLOQUEADO PELO SISTEMA: você tentou marcar em ${info.formattedBr}, que cai em *${info.dayOfWeek}*, enquanto o cliente pediu *${namedWeekdays[0].name}*! NÃO confirme ${info.formattedBr} como ${namedWeekdays[0].name}. Consulte o calendário oficial, informe se em ${namedWeekdays[0].name} não temos disponibilidade (sem dizer "bloqueado") e ofereça as opções reais de \`suggestedFreeDays\`.`
         };
       }
     }
@@ -1886,11 +1886,11 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
           dayOfWeek: info.dayOfWeek,
           time: cleanTime,
           message: lock.horario
-            ? `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} já temos compromisso / bloqueio na agenda (${lock.motivo}).`
-            : `Na data ${info.dayOfWeek} (${info.formattedBr}) já temos compromisso / bloqueio para atendimentos (${lock.motivo}).`,
+            ? `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} não temos disponibilidade.`
+            : `Na data ${info.dayOfWeek} (${info.formattedBr}) não temos disponibilidade.`,
           suggestedSlots: nextSlots.slots || [],
           suggestedFreeDays: nextSlots.freeDays || [],
-          instruction: `Atenção: O agendamento foi recusado porque na data/horário em questão já temos compromisso ou bloqueio (${lock.motivo})! Informe educadamente ao cliente que na data em questão já temos compromisso e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
+          instruction: `Atenção: O agendamento não pôde ser concluído porque na data ou horário em questão não temos disponibilidade. NUNCA diga ao cliente que está "bloqueado" ou "travado"! Informe educadamente que nessa data ou horário não temos disponibilidade e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
         };
       }
     } catch (lockErr) {
@@ -2038,10 +2038,10 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         date: cleanDate,
         dayOfWeek: info.dayOfWeek,
         time: cleanTime,
-        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} já temos compromisso marcado.`,
+        message: `Na data ${info.dayOfWeek} (${info.formattedBr}) às ${cleanTime} não temos disponibilidade.`,
         suggestedSlots: nextSlots.slots || [],
         suggestedFreeDays: nextSlots.freeDays || [],
-        instruction: `Atenção: Na data/horário em questão já temos compromisso marcado! Não confirme. Informe educadamente que nessa data já temos compromisso e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
+        instruction: `Atenção: Na data ou horário em questão não temos disponibilidade! Não confirme. NUNCA diga que está "bloqueado" ou "travado". Informe educadamente que nessa data ou horário não temos disponibilidade e ofereça duas opções de dias e horários livres de suggestedFreeDays: ${altText}.`
       };
     }
 
@@ -2722,10 +2722,10 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
               toolResult = {
                 success: false,
                 error: 'confirmacao_cliente_obrigatoria',
-                message: 'A data pedida pelo cliente está bloqueada/indisponível no calendário. NÃO é permitido agendar outra data automaticamente sem o cliente aceitar primeiro!',
+                message: 'Na data ou horário pedido pelo cliente não temos disponibilidade. NÃO é permitido agendar outra data automaticamente sem o cliente aceitar primeiro!',
                 suggestedSlots: lastBlockedBookResult?.suggestedSlots || [],
                 suggestedFreeDays: lastBlockedBookResult?.suggestedFreeDays || [],
-                instruction: 'Informe claramente que a data pedida pelo cliente está bloqueada/indisponível no sistema e apresente as 2 opções de dias e horários livres para ele escolher.'
+                instruction: 'Informe claramente que na data ou horário pedido pelo cliente não temos disponibilidade (NUNCA diga "bloqueado" ou "travado") e apresente as 2 opções de dias e horários livres para ele escolher.'
               };
             } else {
               toolResult = await this.executeBookAppointmentTool({

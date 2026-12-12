@@ -1149,11 +1149,12 @@ async function runTests() {
           date: nextTue
         });
         assert.strictEqual(checkBlockedDay.available, false);
-        assert(checkBlockedDay.message.toLowerCase().includes('já temos compromisso'), 'Deve informar que na data em questão já temos compromisso');
+        assert(checkBlockedDay.message.toLowerCase().includes('não temos disponibilidade'), 'Deve informar que na data ou horário não temos disponibilidade');
+        assert(!checkBlockedDay.message.toLowerCase().includes('bloquead'), 'Mensagem ao cliente não deve dizer bloqueado/bloqueada');
         assert(Array.isArray(checkBlockedDay.suggestedFreeDays) && checkBlockedDay.suggestedFreeDays.length === 2, 'Deve sugerir 2 outras datas livres');
         assert(checkBlockedDay.suggestedFreeDays.every(d => d.date !== nextTue), 'Não deve sugerir o dia bloqueado');
 
-        // 5) Horário específico já ocupado por compromisso -> informa compromisso e sugere alternativas
+        // 5) Horário específico já ocupado por compromisso -> informa que não temos disponibilidade e sugere alternativas
         await aiEngine.executeBookAppointmentTool({
           tenantId: tid,
           sessionId: sessOther.id,
@@ -1168,7 +1169,7 @@ async function runTests() {
         });
         assert.strictEqual(checkBusyTime.available, false);
         assert.strictEqual(checkBusyTime.reason, 'horario_ocupado');
-        assert(checkBusyTime.message.toLowerCase().includes('já temos compromisso'), 'Horário ocupado deve informar compromisso');
+        assert(checkBusyTime.message.toLowerCase().includes('não temos disponibilidade'), 'Horário ocupado deve informar que não temos disponibilidade');
         assert(Array.isArray(checkBusyTime.suggestedFreeDays) && checkBusyTime.suggestedFreeDays.length === 2);
 
         // 6) Prompt compilado reforça todas as diretrizes
@@ -1180,7 +1181,7 @@ async function runTests() {
           []
         );
         assert(prompt.includes('DUAS opções de dias livres'), 'Prompt deve exigir sempre 2 dias e 2 horários livres');
-        assert(prompt.includes('na data em questão já temos compromisso'), 'Prompt deve instruir informar compromisso quando data estiver ocupada/bloqueada');
+        assert(prompt.includes('não temos disponibilidade'), 'Prompt deve instruir informar que não temos disponibilidade quando data estiver ocupada/bloqueada');
       }
     },
     {
@@ -1214,7 +1215,7 @@ async function runTests() {
           snapshot
         );
         assert(promptWithCal.includes('CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 14 DIAS)'), 'Prompt deve conter tabela real do banco');
-        assert(promptWithCal.includes('BLOQUEADOS no calendário: Terça-feira'), 'Prompt deve refletir bloqueios semanais do banco');
+        assert(promptWithCal.includes('SEM DISPONIBILIDADE no calendário: Terça-feira'), 'Prompt deve refletir bloqueios semanais do banco');
 
         // 2) Ao salvar os 4 dados essenciais em salvar_lead_qualificado, já retorna calendarSlots (sem terça..sexta!)
         const qRes = await aiEngine.executeQualificationTool({

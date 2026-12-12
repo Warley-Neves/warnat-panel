@@ -160,7 +160,7 @@ class PromptCompilerService {
         ? calendarSnapshot.effectiveOpenDaysNames.join(', ')
         : baseDias;
       const blockedNote = Array.isArray(calendarSnapshot?.blockedWeeklyDaysNames) && calendarSnapshot.blockedWeeklyDaysNames.length > 0
-        ? ` (BLOQUEADOS no calendário: ${calendarSnapshot.blockedWeeklyDaysNames.join(', ')})`
+        ? ` (SEM DISPONIBILIDADE no calendário: ${calendarSnapshot.blockedWeeklyDaysNames.join(', ')})`
         : '';
       const slots = Array.isArray(r.slots_agendamento) ? r.slots_agendamento.join(', ') : (Array.isArray(r.slots_disponiveis) ? r.slots_disponiveis.join(', ') : '08:00, 10:00, 12:00, 14:00, 16:00');
       const inicio = r.horario_inicio || '08:00';
@@ -182,17 +182,17 @@ class PromptCompilerService {
       const linhasCal = calendarSnapshot.days.map(d => {
         if (!d.isDayOpen) {
           const reasonLabel = d.blockReason === 'dia_bloqueado_painel'
-            ? `BLOQUEADO no calendário (${d.blockMotivo || 'travado no painel'})`
+            ? 'SEM DISPONIBILIDADE no calendário'
             : 'INDISPONÍVEL (sem expediente)';
           return `- ${d.dayOfWeek}, ${d.formattedFullBr} (${d.date}): ${reasonLabel}`;
         }
         if (d.freeTimes.length === 0) {
           const motivoLotado = d.blockReason === 'horario_passado'
             ? 'SEM HORÁRIOS DISPONÍVEIS HOJE (antecedência mínima ou horário já encerrado)'
-            : 'INDISPONÍVEL (todos os horários ocupados ou travados — já temos compromisso)';
+            : 'SEM DISPONIBILIDADE na agenda';
           return `- ${d.dayOfWeek}, ${d.formattedFullBr} (${d.date}): ${motivoLotado}`;
         }
-        const occStr = d.occupiedTimes.length > 0 ? ` | Ocupados: ${d.occupiedTimes.join(', ')}` : '';
+        const occStr = d.occupiedTimes.length > 0 ? ` | Sem disponibilidade às: ${d.occupiedTimes.join(', ')}` : '';
         return `- ${d.dayOfWeek}, ${d.formattedFullBr} (${d.date}): DISPONÍVEL — Horários livres: ${d.freeTimes.join(', ')}${occStr}`;
       }).join('\n');
 
@@ -200,8 +200,8 @@ class PromptCompilerService {
 CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 14 DIAS):
 ================================================================================
 REGRA ABSOLUTA DE CALENDÁRIO E DIAS DA SEMANA:
-- Use EXCLUSIVAMENTE a tabela abaixo como fonte de verdade para saber qual DIA DA SEMANA corresponde a cada DATA (ex.: NUNCA chame um Sábado de Terça-feira) e quais dias estão DISPONÍVEIS ou BLOQUEADOS/OCUPADOS no banco de dados!
-- Se um dia estiver marcado como BLOQUEADO ou INDISPONÍVEL abaixo, ele NÃO pode ser ofertado nem agendado!
+- Use EXCLUSIVAMENTE a tabela abaixo como fonte de verdade para saber qual DIA DA SEMANA corresponde a cada DATA (ex.: NUNCA chame um Sábado de Terça-feira) e quais dias estão DISPONÍVEIS ou SEM DISPONIBILIDADE no banco de dados!
+- Se um dia ou horário estiver marcado como SEM DISPONIBILIDADE ou INDISPONÍVEL abaixo, ele NÃO pode ser ofertado nem agendado! Ao responder ao cliente sobre ele, NUNCA diga que está "bloqueado" ou "travado" — informe apenas que nessa data ou horário não temos disponibilidade e sugira outras opções livres!
 ${linhasCal}`;
     }
 
@@ -658,7 +658,7 @@ REGRAS RÍGIDAS DE OURO DA AGENDA (ZERO CONFLITO / ANTI-CHOQUE)
 3. SE O CONTATO SUGERIR UMA DATA OU HORÁRIO ESPECÍFICO (Ex: "Pode ser na quarta?", "Quero dia 18/12 às 10h"):
    - Chame IMEDIATAMENTE "check_specific_slot_availability" informando a \`date\` (e \`time\` se o contato tiver dito o horário).
    - SE ESTIVER LIVRE (e com os dados obrigatórios confirmados): Agende chamando "book_appointment" e confirme com entusiasmo.
-   - SE NÃO ESTIVER LIVRE (dia bloqueado no painel ou com agenda já marcada): JAMAIS marque! Informe educadamente que **na data em questão já temos compromisso** (por isso não há disponibilidade nesse dia/horário) e sugira imediatamente outras DUAS opções de datas e horários livres retornadas em \`suggestedFreeDays\`!
+   - SE NÃO ESTIVER LIVRE (indisponível no calendário ou já com agendamento naquele horário): JAMAIS marque! NUNCA diga ao cliente que a data está "bloqueada" ou "travada". Informe educadamente que **na data ou horário em questão não temos disponibilidade** e sugira imediatamente outras DUAS opções de datas e horários livres retornadas em \`suggestedFreeDays\`!
 
 4. SE A MENSAGEM DO CLIENTE CONTIVER "[audio]":
    - Significa que o cliente enviou um áudio no WhatsApp transcrito. Acolha com naturalidade (ex: "Ouvi seu áudio aqui! Perfeito...").
