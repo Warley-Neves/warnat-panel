@@ -1324,6 +1324,146 @@ async function runTests() {
         const dbCheck = await query(`SELECT status FROM tenant_whatsapp_instances WHERE instance_name = $1`, [instName]);
         assert.strictEqual(dbCheck.rows[0].status, 'open');
       }
+    },
+    {
+      name: '36. Persistência integral de configurações do painel (endereço completo imediato + preservação de regras_agendamento)',
+      fn: async () => {
+        const { handleV2Routes } = require('../panel/routes/v2.routes');
+        const authService = require('../database/auth.service');
+
+        const tid = await createTempTenant('WarNat Tech Teste Config Painel');
+        tempTenants.push(tid);
+
+        // Grava metadados internos em regras_agendamento (como duracao_minutos e buffer_minutos)
+        await query(
+          `UPDATE tenant_ai_configs SET regras_agendamento = $1 WHERE tenant_id = $2`,
+          [
+            JSON.stringify({
+              dias_atendimento: ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'],
+              horario_inicio: '08:00',
+              horario_fim: '20:00',
+              slots_agendamento: ['08:00', '10:00', '12:00', '14:00', '16:00', '18:00'],
+              duracao_minutos: 90,
+              buffer_minutos: 30,
+              antecedencia_minima_horas: 2
+            }),
+            tid
+          ]
+        );
+
+        const userId = crypto.randomUUID();
+        const uniqueEmail = `configtest_${Date.now()}@warnat.local`;
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Tester Admin', $3, 'hash_placeholder', 'admin', true, now(), 'v1.0')`,
+          [userId, tid, uniqueEmail]
+        );
+
+        const token = authService.generateToken({
+          id: userId,
+          tenant_id: tid,
+          email: uniqueEmail,
+          role: 'admin',
+          nome: 'Tester Admin'
+        });
+
+        let responseStatus = 0;
+        let responseBody = '';
+        const mockReq = { headers: { authorization: `Bearer ${token}` }, socket: { remoteAddress: '127.0.0.1' } };
+        const mockRes = {
+          writeHead: (code) => { responseStatus = code; },
+          end: (chunk) => { responseBody = chunk || ''; }
+        };
+
+        // Simula salvamento pelo formulário do painel (sem enviar duracao_minutos / buffer_minutos)
+        await handleV2Routes(mockReq, mockRes, '/api/v2/tenant/ai-config', 'PUT', {
+          modo_atendimento: 'automacao',
+          nome_assistente: 'Nat',
+          responsavel_tecnico: 'Warley Santos',
+          regiao_atendimento: 'Belo Horizonte e RMBH',
+          taxa_manutencao_reais: 140,
+          pergunta_inicial_qualificacao: 'Qual o endereço completo do imóvel e se busca nova instalação ou manutenção?',
+          diretrizes_funil: '1. Solicitar endereço completo, com rua, número, bairro e cidade em BH ou RMBH.\n2. Confirmar imóvel, preocupação e investimento.',
+          politicas_comerciais: 'Garantia total de 24 meses e parcelamento em até 6x sem acréscimo.',
+          regras_agendamento: {
+            horario_inicio: '09:00',
+            horario_fim: '19:00',
+            dias_atendimento: ['segunda', 'terca', 'quarta'],
+            slots_agendamento: ['10:00', '14:00'],
+            politica_agendamento: 'Política customizada salva pelo painel.'
+          }
+        });
+
+        assert.strictEqual(responseStatus, 200, `PUT ai-config deve retornar 200, recebeu ${responseStatus}: ${responseBody}`);
+        const parsedPut = JSON.parse(responseBody);
+        assert.strictEqual(parsedPut.success, true);
+
+        const cfgRes = await query(`SELECT * FROM tenant_ai_configs WHERE tenant_id = $1`, [tid]);
+        const cfg = cfgRes.rows[0];
+        assert(cfg.diretrizes_funil.includes('endereço completo'), 'diretrizes_funil deve ser gravado no banco');
+        assert(cfg.politicas_comerciais.includes('Garantia total de 24 meses'), 'politicas_comerciais deve ser gravado no banco');
+        assert.strictEqual(cfg.regras_agendamento.duracao_minutos, 90, 'duracao_minutos não pode ser apagado ao salvar no painel');
+        assert.strictEqual(cfg.regras_agendamento.buffer_minutos, 30, 'buffer_minutos não pode ser apagado ao salvar no painel');
+        assert.strictEqual(cfg.regras_agendamento.politica_agendamento, 'Política customizada salva pelo painel.');
+
+        // Verifica que o prompt compilado acata imediatamente as configurações do painel (endereço completo + diretrizes)
+        const tenantRow = (await query(`SELECT * FROM tenants WHERE id = $1`, [tid])).rows[0];
+        const compiledPrompt = promptCompiler.compileSystemPrompt(tenantRow, cfg, {}, null, [], [], null);
+        assert(compiledPrompt.includes('Endereço completo (rua, número, bairro e cidade em BH ou RMBH)'), 'Prompt deve exigir endereço completo imediatamente');
+        assert(compiledPrompt.includes('Garantia total de 24 meses'), 'Prompt deve conter politicas_comerciais definidas no painel');
+        assert(compiledPrompt.includes('Política customizada salva pelo painel.'), 'Prompt deve priorizar politica_agendamento do painel');
+        assert(compiledPrompt.includes('Qual o endereço completo do imóvel'), 'Prompt deve incluir pergunta_inicial_qualificacao do painel');
+        assert(!compiledPrompt.includes('1. Bairro e cidade em BH ou RMBH'), 'Prompt não deve mais pedir apenas bairro e cidade quando configurado endereço completo');
+
+        // Verifica que o gate de qualificação bloqueia se o lead informou apenas bairro/cidade sem rua e número
+        const sess = await createTempSession(tid, '9936');
+        await aiEngine.executeQualificationTool({
+          tenantId: tid,
+          instanceName: 'test-inst',
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: {
+            nome: 'Carlos Silva',
+            servico: 'Nova Instalação',
+            bairro_cidade: 'Barreiro / Belo Horizonte',
+            tipo_imovel: 'Casa',
+            principal_preocupacao: 'Roubos',
+            faixa_investimento: 'Intermediária'
+          }
+        });
+
+        const gatePartial = await aiEngine.checkWarNatQualificationGate({ tenantId: tid, sessionId: sess.id });
+        assert.strictEqual(gatePartial.blocked, true, 'Gate deve bloquear agenda quando só houver bairro e cidade sem rua e número');
+        assert(gatePartial.missingFields.some(f => f.includes('endereço completo')), 'missingFields deve informar endereço completo (rua, número, bairro e cidade)');
+
+        const blockedSlots = await aiEngine.executeGetSlotsTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          historyMessages: [{ role: 'user', content: 'nova instalação' }]
+        });
+        assert.strictEqual(blockedSlots.success, false);
+        assert.strictEqual(blockedSlots.requiresQualification, true);
+
+        // Agora informa o endereço completo (rua e número) e verifica liberação + persistência em customer_profiles
+        await aiEngine.executeQualificationTool({
+          tenantId: tid,
+          instanceName: 'test-inst',
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: {
+            endereco_completo: 'Rua dos Pinheiros, 245, Barreiro, Belo Horizonte'
+          }
+        });
+
+        const profRes = await query(
+          `SELECT endereco_completo FROM customer_profiles WHERE tenant_id = $1 AND remote_jid = $2`,
+          [tid, sess.remote_jid]
+        );
+        assert.strictEqual(profRes.rows[0].endereco_completo, 'Rua dos Pinheiros, 245, Barreiro, Belo Horizonte');
+
+        const gateFull = await aiEngine.checkWarNatQualificationGate({ tenantId: tid, sessionId: sess.id });
+        assert.strictEqual(gateFull.blocked, false, 'Gate deve liberar agenda após endereço completo salvo');
+      }
     }
   ];
 

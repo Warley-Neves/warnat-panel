@@ -59,6 +59,40 @@ function getDayOfWeekInfo(dateVal) {
   };
 }
 
+function hasFullStreetAddress(rawVal) {
+  const s = String(rawVal || '').trim();
+  if (!s) return false;
+  const hasStreetKeyword = /\b(rua|r\.|av\.?|avenida|alameda|travessa|tv\.?|rodovia|estrada|pra[cç]a|largo|beco|vila)\b/i.test(s);
+  const hasNumberToken = /\b(n[uú]?m?\.?|n[º°]?)\s*\d+|\b\d{1,5}[a-z]?\b|\bs\/n\b/i.test(s);
+  const commaParts = s.split(',').map(p => p.trim()).filter(Boolean);
+  return (hasStreetKeyword && (hasNumberToken || commaParts.length >= 2)) || (hasNumberToken && commaParts.length >= 2);
+}
+
+function aiConfigRequiresFullAddress(aiConfig = {}) {
+  const regrasText = aiConfig?.regras_agendamento && typeof aiConfig.regras_agendamento === 'object'
+    ? `${aiConfig.regras_agendamento.politica_agendamento || ''} ${aiConfig.regras_agendamento.politica_visita_gratuita || ''}`
+    : '';
+  const combined = [
+    aiConfig?.pergunta_inicial_qualificacao,
+    aiConfig?.diretrizes_funil,
+    aiConfig?.politicas_comerciais,
+    aiConfig?.instrucoes_personalizadas,
+    regrasText
+  ].filter(Boolean).join(' ');
+  return /endere[cç]o\s+completo|rua\s*[,;]?\s*n[uúº°]?m?e?r?o|logradouro|endere[cç]o\s+com\s+rua/i.test(combined);
+}
+
+function isLeadAddressSatisfied(dadosLead = {}, aiConfig = {}, customerProfile = null) {
+  const rawFull = String(dadosLead?.endereco_completo || '').trim();
+  const rawBairro = String(dadosLead?.bairro_cidade || '').trim();
+  const rawProfile = String(customerProfile?.endereco_completo || '').trim();
+
+  if (!aiConfigRequiresFullAddress(aiConfig)) {
+    return Boolean(rawFull || rawBairro || rawProfile);
+  }
+  return hasFullStreetAddress(rawFull) || hasFullStreetAddress(rawBairro) || hasFullStreetAddress(rawProfile);
+}
+
 class PromptCompilerService {
   /**
    * Compila o System Prompt personalizado para um tenant específico
@@ -165,7 +199,7 @@ class PromptCompilerService {
       const slots = Array.isArray(r.slots_agendamento) ? r.slots_agendamento.join(', ') : (Array.isArray(r.slots_disponiveis) ? r.slots_disponiveis.join(', ') : '08:00, 10:00, 12:00, 14:00, 16:00');
       const inicio = r.horario_inicio || '08:00';
       const fim = r.horario_fim || '18:00';
-      const politica = r.politica_visita_gratuita || r.politica_agendamento || r.politica_visita || defaultPolitica;
+      const politica = r.politica_agendamento || r.politica_visita_gratuita || r.politica_visita || defaultPolitica;
       const taxaRegra = r.taxa_manutencao || defaultTaxa;
       const politicaInstalacao = r.politica_instalacao ? `\n- Política de instalação: ${r.politica_instalacao}` : '';
 
@@ -438,12 +472,40 @@ Durante a conversa, identifique com naturalidade:
 VOCÊ DEVE CHAMAR A FERRAMENTA "salvar_lead_qualificado"! Ela registra o cliente no CRM e notifica a equipe imediatamente no WhatsApp.`;
     }
 
+    const requiresFullAddress = aiConfigRequiresFullAddress(aiConfig);
+    const localizacaoLabel = requiresFullAddress
+      ? 'Endereço completo (rua, número, bairro e cidade em BH ou RMBH)'
+      : 'Bairro e cidade em BH ou RMBH';
+    const localizacaoShort = requiresFullAddress
+      ? 'endereço completo (rua, número, bairro e cidade em BH ou RMBH)'
+      : 'bairro/cidade em BH ou RMBH';
+
+    const painelExtrasLines = [];
+    if (aiConfig?.tom_de_voz) painelExtrasLines.push(`- Tom de voz configurado: ${aiConfig.tom_de_voz}`);
+    if (aiConfig?.nicho_atuacao) painelExtrasLines.push(`- Nicho / ramo de atuação: ${aiConfig.nicho_atuacao}`);
+    if (aiConfig?.sobre_empresa) painelExtrasLines.push(`- Sobre a empresa: ${aiConfig.sobre_empresa}`);
+    if (aiConfig?.pergunta_inicial_qualificacao) {
+      painelExtrasLines.push(`- Pergunta inicial / sondagem configurada no painel: ${aiConfig.pergunta_inicial_qualificacao}`);
+    }
+    if (aiConfig?.diretrizes_funil) {
+      painelExtrasLines.push(`- Etapas e diretrizes do funil definidas no painel:\n${aiConfig.diretrizes_funil}`);
+    }
+    if (aiConfig?.politicas_comerciais) {
+      painelExtrasLines.push(`- Políticas comerciais definidas no painel:\n${aiConfig.politicas_comerciais}`);
+    }
+    if (aiConfig?.instrucoes_personalizadas) {
+      painelExtrasLines.push(`- Instruções adicionais definidas no painel:\n${aiConfig.instrucoes_personalizadas}`);
+    }
+    const painelConfigBlock = painelExtrasLines.length > 0
+      ? `\n================================================================================\nCONFIGURAÇÕES DEFINIDAS PELO USUÁRIO NO PAINEL (ACATAR COM PRIORIDADE MÁXIMA):\n================================================================================\nAs instruções abaixo foram configuradas diretamente no painel e DEVEM ser seguidas imediatamente nas respostas (em caso de regra mais específica ou detalhada como exigir endereço completo com rua e número, horários, perguntas ou condições comerciais, prevalece o que está configurado aqui):\n${painelExtrasLines.join('\n')}\n`
+      : '';
+
     const regraQualificacaoTexto = isWarNatTech
       ? `================================================================================
 REGRA CRÍTICA DE QUALIFICAÇÃO OBRIGATÓRIA DA WARNAT TECH (4 DADOS ESSENCIAIS)
 ================================================================================
 Antes do especialista técnico ${responsavelTecnico} aparecer para a visita técnica ou assumir o atendimento, e ANTES de consultar ou mostrar horários na agenda, o fluxo automático DEVE coletar UMA PERGUNTA POR VEZ (nunca repetindo o que o cliente já respondeu):
-1. Bairro e cidade em BH ou RMBH onde será realizada a instalação ou manutenção.
+1. ${localizacaoLabel} onde será realizada a instalação ou manutenção.${requiresFullAddress ? ' (IMPORTANTE: exija rua, número, bairro e cidade; se o cliente informar apenas bairro e cidade sem rua e número, peça educadamente a rua e o número antes de avançar para a agenda e salve no campo "endereco_completo" / "bairro_cidade" de "salvar_lead_qualificado").' : ''}
 2. Tipo de imóvel: casa, apartamento, comércio, condomínio ou escritório.
 3. Principal preocupação com a segurança: prevenção a roubos, visão noturna, acesso pelo celular, pontos cegos ou outra.
 4. Faixa de investimento pretendida (ou preferência entre linha econômica, intermediária ou avançada).
@@ -460,11 +522,11 @@ REGRA CRÍTICA DE QUALIFICAÇÃO OBRIGATÓRIA (TOOL CALLING)
 Durante a conversa, identifique com naturalidade:
 1. O NOME do cliente.
 2. O SERVIÇO exato (Nova Instalação CFTV ou Manutenção de Câmeras).
-3. A LOCALIZAÇÃO (bairro e cidade onde será o serviço).
+3. A LOCALIZAÇÃO (${localizacaoShort} onde será o serviço).
 4. O NÍVEL DE URGÊNCIA (baixa, media, alta ou imediata).
 5. DETALHES relevantes (quantidade de câmeras, defeito relatado, etc.).
 
-👉 Assim que você souber o Nome, o Serviço e o Bairro/Cidade do cliente:
+👉 Assim que você souber o Nome, o Serviço e o Bairro/Cidade (ou Endereço) do cliente:
 VOCÊ DEVE CHAMAR A FERRAMENTA "salvar_lead_qualificado"! Ela registra o cliente no CRM e notifica a equipe técnica imediatamente.`;
 
     let ragTexto = '';
@@ -485,7 +547,7 @@ ${isWarNatTech ? `==============================================================
 REGRA CRÍTICA DO FLUXO AUTOMÁTICO WARNAT TECH: APRESENTAÇÃO E PERGUNTA DOS 4 DADOS ESSENCIAIS
 ================================================================================
 Antes do especialista técnico ${responsavelTecnico} aparecer para a visita ou assumir o atendimento, o fluxo automático DEVE JÁ PERGUNTAR E COLETAR com acolhimento os 4 dados essenciais de qualificação:
-(1) Bairro/cidade em BH ou RMBH onde será realizado o serviço.
+(1) ${localizacaoLabel} onde será realizado o serviço.
 (2) Tipo de imóvel: se é casa, apartamento ou comércio/empresa.
 (3) Principal preocupação com segurança (ex.: prevenção a roubos/invasão, visão noturna colorida, acesso pelo celular, pontos cegos).
 (4) Faixa de investimento pretendida (ou se busca uma linha mais econômica vs intermediária vs alta definição).
@@ -538,8 +600,8 @@ COMO FALAR DE FORMA NATURAL NO WHATSAPP:
 - Fale como um excelente profissional brasileiro: use expressões calorosas como "Opa, tudo bem?", "Com certeza!", "Perfeito!", "Show de bola!", "Tranquilo!".
 - Respostas diretas ao ponto, divididas em parágrafos curtos e objetivos (perfeito para celular).
 - Destaque dias, horários e valores sempre em *negrito* para facilitar a leitura.
-- NUNCA adie ou mande o cliente esperar com "vou verificar a agenda... um momento". Quando o cliente já informou o tipo de visita (nova instalação ou manutenção) E já respondeu os 4 dados essenciais de qualificação (bairro/cidade, tipo de imóvel, principal preocupação e faixa de investimento), então chame a ferramenta "get_available_calendar_slots" NESTA MESMA REQUISIÇÃO e JÁ RESPONDA com DUAS opções de dias e horários livres na ponta da língua!
-${isWarNatTech ? `- ⛔ REGRA ABSOLUTA WARNAT TECH: NUNCA chame "get_available_calendar_slots" sem antes ter coletado os 4 dados essenciais (bairro/cidade, tipo de imóvel, principal preocupação, faixa de investimento). Se algum dado faltar, colete-o antes de consultar a agenda. A ferramenta será bloqueada pelo sistema se os dados essenciais estiverem incompletos.` : ''}
+- NUNCA adie ou mande o cliente esperar com "vou verificar a agenda... um momento". Quando o cliente já informou o tipo de visita (nova instalação ou manutenção) E já respondeu os 4 dados essenciais de qualificação (${localizacaoShort}, tipo de imóvel, principal preocupação e faixa de investimento), então chame a ferramenta "get_available_calendar_slots" NESTA MESMA REQUISIÇÃO e JÁ RESPONDA com DUAS opções de dias e horários livres na ponta da língua!
+${isWarNatTech ? `- ⛔ REGRA ABSOLUTA WARNAT TECH: NUNCA chame "get_available_calendar_slots" sem antes ter coletado os 4 dados essenciais (${localizacaoShort}, tipo de imóvel, principal preocupação, faixa de investimento). Se algum dado faltar, colete-o antes de consultar a agenda. A ferramenta será bloqueada pelo sistema se os dados essenciais estiverem incompletos.` : ''}
 
 ================================================================================
 ESCOPO DE ATUAÇÃO E TRATAMENTO DE SOLICITAÇÕES
@@ -567,7 +629,7 @@ PORTANTO, É TERMINANTEMENTE PROIBIDO:
 - ❌ NUNCA diga que a visita técnica é gratuita antes de ter certeza absoluta que se trata de uma NOVA INSTALAÇÃO!
 - ❌ NUNCA ofereça horários da agenda antes de saber se o cliente quer NOVA INSTALAÇÃO ou MANUTENÇÃO!
 ${isWarNatTech ? `- ❌ REGRA ANTI-PRECIPITAÇÃO WARNAT TECH: JAMAIS ofereça horários da agenda nem mencione a taxa de R$ ${taxaManutencaoStr} em saudações iniciais (ex: "Boa noite", "Olá", "Oi", "Tudo bem?"). Na abertura, apresente-se como Nat (IA), informe opção de atendente humano e pergunte se é nova instalação ou manutenção/reparo.
-- ❌ BLOQUEIO DE AGENDA WARNAT TECH: NUNCA consulte "get_available_calendar_slots" nem mostre horários antes de coletar TODOS os 4 dados essenciais (1. bairro/cidade em BH ou RMBH, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento).
+- ❌ BLOQUEIO DE AGENDA WARNAT TECH: NUNCA consulte "get_available_calendar_slots" nem mostre horários antes de coletar TODOS os 4 dados essenciais (1. ${localizacaoShort}, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento).
 
 ================================================================================
 ⛔ REGRA OBRIGATÓRIA WARNAT TECH: JAMAIS INSTALAMOS NO MESMO DIA!
@@ -596,7 +658,7 @@ PASSO 2: O CLIENTE CONFIRMA QUE É NOVA INSTALAÇÃO (CÂMERAS NOVAS DO ZERO):
 - Explique que a Visita Técnica de avaliação é *100% GRATUITA e sem compromisso* (exclusiva para nova instalação), onde o especialista técnico ${responsavelTecnico} avalia pontos cegos e o cabeamento ideal.
 ${isWarNatTech ? `- VERIFICAÇÃO OBRIGATÓRIA ANTES DA AGENDA (WARNAT TECH):
   * Deixe SEMPRE explícito para o cliente que *jamais instalamos no mesmo dia*: primeiro fazemos a *visita técnica gratuita* de avaliação e orçamento e, somente após a aprovação do orçamento pelo cliente, marcamos a data da *instalação*.
-  * Se ainda faltar QUALQUER UM dos 4 dados essenciais (1. bairro/cidade em BH ou RMBH, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento), NÃO chame "get_available_calendar_slots" ainda! Colete uma pergunta por vez do que falta e salve com "salvar_lead_qualificado".
+  * Se ainda faltar QUALQUER UM dos 4 dados essenciais (1. ${localizacaoShort}, 2. tipo de imóvel, 3. principal preocupação, 4. faixa de investimento), NÃO chame "get_available_calendar_slots" ainda! Colete uma pergunta por vez do que falta e salve com "salvar_lead_qualificado".
   * SOMENTE QUANDO OS 4 DADOS ESSENCIAIS JÁ ESTIVEREM COLETADOS E SALVOS: chame "get_available_calendar_slots" e apresente SEMPRE DUAS opções de dias livres e dois horários livres reais do calendário ("freeDays") para a *visita técnica*:
     "Perfeito! Para *nova instalação*, a nossa visita técnica de avaliação é *100% gratuita e sem compromisso*. Só reforçando: *não realizamos instalação no mesmo dia* — primeiro fazemos a visita técnica para avaliar pontos cegos e passar o orçamento; após você aprovar o orçamento, marcamos a instalação! No momento, temos disponibilidade no nosso calendário para essa *visita técnica* em *[Dia 1] ([Data 1])* às *[Horário 1]* ou *[Horário 2]*, ou em *[Dia 2] ([Data 2])* às *[Horário 3]* ou *[Horário 4]*. Caso prefira outra data ou horário disponível, é só me dizer qual dia você sugere que eu consulto na agenda! Qual dessas opções fica melhor para você?"` : `- Chame IMEDIATAMENTE a ferramenta "get_available_calendar_slots" e apresente SEMPRE DUAS opções de dias e horários livres reais do calendário:
   "Perfeito! Para *nova instalação*, a nossa visita técnica de avaliação é *100% gratuita e sem compromisso*. O especialista técnico ${responsavelTecnico} vai até o seu imóvel para avaliar os pontos cegos e o cabeamento ideal.
@@ -611,7 +673,7 @@ PASSO 3: O CLIENTE CONFIRMA QUE É MANUTENÇÃO / REPARO (CÂMERAS EXISTENTES):
 - Apresente a regra dos R$ ${taxaManutencaoStr} (100% aproveitada e abatida no conserto):
   "Perfeito! Para *manutenção em câmeras que você já tem*, temos uma taxa de visita técnica de *R$ ${taxaManutencaoStr}*, que é 100% aproveitada e abatida no conserto (se o serviço ficar em até R$ ${taxaManutencaoStr}, você não paga nenhum valor adicional)."
 ${isWarNatTech ? `- VERIFICAÇÃO OBRIGATÓRIA ANTES DA AGENDA (WARNAT TECH):
-  * Confirme o interesse e, se ainda faltar QUALQUER UM dos 4 dados essenciais (1. bairro/cidade em BH ou RMBH, 2. tipo de imóvel, 3. defeito/principal preocupação, 4. faixa de investimento), NÃO chame "get_available_calendar_slots" ainda! Colete uma pergunta por vez e salve com "salvar_lead_qualificado".
+  * Confirme o interesse e, se ainda faltar QUALQUER UM dos 4 dados essenciais (1. ${localizacaoShort}, 2. tipo de imóvel, 3. defeito/principal preocupação, 4. faixa de investimento), NÃO chame "get_available_calendar_slots" ainda! Colete uma pergunta por vez e salve com "salvar_lead_qualificado".
   * SOMENTE QUANDO OS 4 DADOS ESSENCIAIS ESTIVEREM COLETADOS E SALVOS: chame "get_available_calendar_slots" e apresente SEMPRE DUAS opções de dias livres e dois horários livres reais do calendário ("freeDays") para o cliente escolher!` : `- Chame "get_available_calendar_slots" e apresente SEMPRE DUAS opções de dias e horários livres reais do calendário:
   "Consultei a agenda da nossa equipe técnica e no momento temos disponibilidade em *[Dia 1] ([Data 1])* às *[Horário 1]* ou *[Horário 2]*, ou em *[Dia 2] ([Data 2])* às *[Horário 3]* ou *[Horário 4]*. Qual dessas opções funciona melhor para você?"`}
 
@@ -675,6 +737,7 @@ REGRAS RÍGIDAS DE OURO DA AGENDA (ZERO CONFLITO / ANTI-CHOQUE)
    - Logo depois de confirmar um agendamento, peça de forma simpática o ENDEREÇO COMPLETO do local (rua, número, bairro e ponto de referência) e o nome completo.
    - Assim que o cliente informar o endereço, chame a ferramenta "save_client_details" para gravar na agenda e no CRM, e confirme que está tudo anotado.
 
+${painelConfigBlock}
 ${regraQualificacaoTexto}
 
 REGRAS DE FUNCIONAMENTO DO TENANT:
@@ -686,9 +749,15 @@ ${instrucoesExtras}${dossieClienteTexto}${agendamentosTexto}${leadSessaoTexto}${
 PromptCompilerService.prototype.getDayOfWeekInfo = getDayOfWeekInfo;
 PromptCompilerService.prototype.parseLocalDate = parseLocalDate;
 PromptCompilerService.prototype.DIAS_SEMANA_NOMES = DIAS_SEMANA_NOMES;
+PromptCompilerService.prototype.aiConfigRequiresFullAddress = aiConfigRequiresFullAddress;
+PromptCompilerService.prototype.hasFullStreetAddress = hasFullStreetAddress;
+PromptCompilerService.prototype.isLeadAddressSatisfied = isLeadAddressSatisfied;
 
 module.exports = new PromptCompilerService();
 module.exports.PromptCompilerService = PromptCompilerService;
 module.exports.getDayOfWeekInfo = getDayOfWeekInfo;
 module.exports.parseLocalDate = parseLocalDate;
 module.exports.DIAS_SEMANA_NOMES = DIAS_SEMANA_NOMES;
+module.exports.aiConfigRequiresFullAddress = aiConfigRequiresFullAddress;
+module.exports.hasFullStreetAddress = hasFullStreetAddress;
+module.exports.isLeadAddressSatisfied = isLeadAddressSatisfied;

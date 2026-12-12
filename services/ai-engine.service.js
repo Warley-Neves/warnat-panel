@@ -313,7 +313,7 @@ const TOOLS_DEFINITIONS = [
     type: 'function',
     function: {
       name: 'salvar_lead_qualificado',
-      description: 'Salva os dados do lead após qualificação comercial (nome, serviço de interesse, bairro/cidade em BH ou RMBH, tipo de imóvel, principal preocupação, faixa de investimento pretendida, urgência e observações). Dispara alerta estruturado para o WhatsApp da equipe técnica.',
+      description: 'Salva os dados do lead após qualificação comercial (nome, serviço de interesse, localização/endereço completo em BH ou RMBH, tipo de imóvel, principal preocupação, faixa de investimento pretendida, urgência e observações). Dispara alerta estruturado para o WhatsApp da equipe técnica.',
       parameters: {
         type: 'object',
         properties: {
@@ -327,7 +327,11 @@ const TOOLS_DEFINITIONS = [
           },
           bairro_cidade: {
             type: 'string',
-            description: 'Bairro e cidade onde o serviço será realizado (ex: Barreiro / Belo Horizonte)'
+            description: 'Bairro e cidade (ou endereço completo com rua, número, bairro e cidade quando configurado/informado)'
+          },
+          endereco_completo: {
+            type: 'string',
+            description: 'Endereço completo do imóvel (rua, número, bairro e cidade) quando informado pelo cliente ou exigido na configuração'
           },
           tipo_imovel: {
             type: 'string',
@@ -862,6 +866,7 @@ class AiEngineService {
       nome,
       servico,
       bairro_cidade,
+      endereco_completo = '',
       tipo_imovel = '',
       principal_preocupacao = '',
       faixa_investimento = '',
@@ -895,11 +900,20 @@ class AiEngineService {
       return previous !== undefined && previous !== null ? String(previous).trim() : '';
     };
 
+    const incomingFullAddr = pickVal(endereco_completo, '');
+    const incomingBairro = pickVal(bairro_cidade, '');
+    const resolvedFullAddr = pickVal(
+      incomingFullAddr || (promptCompiler.hasFullStreetAddress(incomingBairro) ? incomingBairro : ''),
+      existingDadosLead.endereco_completo
+    );
+    const resolvedBairro = pickVal(incomingBairro || resolvedFullAddr, existingDadosLead.bairro_cidade);
+
     const dadosLead = {
       ...existingDadosLead,
       nome: pickVal(nome, existingDadosLead.nome || existingClientName),
       servico: pickVal(servico, existingDadosLead.servico),
-      bairro_cidade: pickVal(bairro_cidade, existingDadosLead.bairro_cidade),
+      bairro_cidade: resolvedBairro,
+      endereco_completo: resolvedFullAddr,
       tipo_imovel: pickVal(tipo_imovel, existingDadosLead.tipo_imovel),
       principal_preocupacao: pickVal(principal_preocupacao, existingDadosLead.principal_preocupacao || existingDadosLead.preocupacao),
       faixa_investimento: pickVal(faixa_investimento, existingDadosLead.faixa_investimento || existingDadosLead.investimento),
@@ -909,7 +923,7 @@ class AiEngineService {
     };
 
     let leadScore = 0;
-    if (dadosLead.bairro_cidade) leadScore += 25;
+    if (dadosLead.endereco_completo || dadosLead.bairro_cidade) leadScore += 25;
     if (dadosLead.tipo_imovel) leadScore += 25;
     if (dadosLead.principal_preocupacao) leadScore += 25;
     if (dadosLead.faixa_investimento) leadScore += 25;
@@ -926,7 +940,7 @@ class AiEngineService {
     // Atualiza ou cria customer_profile
     const resumoPartes = [];
     if (dadosLead.servico) resumoPartes.push(`Interesse: ${dadosLead.servico}`);
-    if (dadosLead.bairro_cidade) resumoPartes.push(`Local: ${dadosLead.bairro_cidade}`);
+    if (dadosLead.endereco_completo || dadosLead.bairro_cidade) resumoPartes.push(`Local: ${dadosLead.endereco_completo || dadosLead.bairro_cidade}`);
     resumoPartes.push(`Urgência: ${dadosLead.urgencia}`);
     if (dadosLead.tipo_imovel) resumoPartes.push(`Imóvel: ${dadosLead.tipo_imovel}`);
     if (dadosLead.principal_preocupacao) resumoPartes.push(`Preocupação: ${dadosLead.principal_preocupacao}`);
@@ -934,17 +948,20 @@ class AiEngineService {
     const perfilResumo = resumoPartes.join(' | ') + '.';
 
     await query(
-      `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, perfil_resumo)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, endereco_completo, perfil_resumo)
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (tenant_id, remote_jid)
        DO UPDATE SET nome = COALESCE(NULLIF(EXCLUDED.nome, ''), customer_profiles.nome),
+                     endereco_completo = COALESCE(NULLIF(EXCLUDED.endereco_completo, ''), customer_profiles.endereco_completo),
                      perfil_resumo = COALESCE(customer_profiles.perfil_resumo || E'\n', '') || EXCLUDED.perfil_resumo,
                      updated_at = now()`,
-      [tenantId, remoteJid, dadosLead.nome || 'Cliente WhatsApp', perfilResumo]
+      [tenantId, remoteJid, dadosLead.nome || 'Cliente WhatsApp', dadosLead.endereco_completo || null, perfilResumo]
     );
 
     const configRes = await query(
-      `SELECT t.nome_empresa, c.whatsapp_notificacao_humana, c.objetivo_funil, c.tipo_negocio
+      `SELECT t.nome_empresa, c.whatsapp_notificacao_humana, c.objetivo_funil, c.tipo_negocio,
+              c.pergunta_inicial_qualificacao, c.diretrizes_funil, c.politicas_comerciais,
+              c.instrucoes_personalizadas, c.regras_agendamento
        FROM tenants t
        LEFT JOIN tenant_ai_configs c ON c.tenant_id = t.id
        WHERE t.id = $1`,
@@ -953,15 +970,16 @@ class AiEngineService {
 
     const tenantInfo = configRes.rows[0];
     const isWarNatTech = String(tenantInfo?.nome_empresa || '').toLowerCase().includes('warnat tech');
+    const hasLocation = promptCompiler.isLeadAddressSatisfied(dadosLead, tenantInfo);
     const has4Essential = Boolean(
-      dadosLead.bairro_cidade &&
+      hasLocation &&
       dadosLead.tipo_imovel &&
       dadosLead.principal_preocupacao &&
       dadosLead.faixa_investimento
     );
     const readyToNotify = isWarNatTech
       ? has4Essential
-      : Boolean(dadosLead.servico && dadosLead.bairro_cidade);
+      : Boolean(dadosLead.servico && (dadosLead.endereco_completo || dadosLead.bairro_cidade));
 
     const notifPhone = tenantInfo?.whatsapp_notificacao_humana;
     let notifSent = false;
@@ -1055,16 +1073,35 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       isWarNatTech = isWarNatTechTenant(tenantId, tenantRes.rows[0]?.nome_empresa);
 
       if (isWarNatTech && sessionId && !skipQualificationGate) {
-        const sessRes = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+        const [sessRes, cfgRes] = await Promise.all([
+          query(`SELECT dados_lead, remote_jid FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]),
+          query(`SELECT pergunta_inicial_qualificacao, diretrizes_funil, politicas_comerciais, instrucoes_personalizadas, regras_agendamento FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId])
+        ]);
         const dl = sessRes.rows[0]?.dados_lead || {};
-        const hasBairro = Boolean(dl.bairro_cidade && String(dl.bairro_cidade).trim());
+        const aiCfgRow = cfgRes.rows[0] || {};
+        const requiresFull = promptCompiler.aiConfigRequiresFullAddress(aiCfgRow);
+
+        let profileRow = null;
+        if (sessRes.rows[0]?.remote_jid && !promptCompiler.isLeadAddressSatisfied(dl, aiCfgRow)) {
+          const profRes = await query(
+            `SELECT endereco_completo FROM customer_profiles WHERE tenant_id = $1 AND remote_jid = $2`,
+            [tenantId, sessRes.rows[0].remote_jid]
+          );
+          profileRow = profRes.rows[0] || null;
+        }
+
+        const hasLocation = promptCompiler.isLeadAddressSatisfied(dl, aiCfgRow, profileRow);
         const hasImovel = Boolean(dl.tipo_imovel && String(dl.tipo_imovel).trim());
         const hasPreocupacao = Boolean((dl.principal_preocupacao || dl.preocupacao) && String(dl.principal_preocupacao || dl.preocupacao).trim());
         const hasInvestimento = Boolean((dl.faixa_investimento || dl.investimento) && String(dl.faixa_investimento || dl.investimento).trim());
 
-        if (!(hasBairro && hasImovel && hasPreocupacao && hasInvestimento)) {
+        if (!(hasLocation && hasImovel && hasPreocupacao && hasInvestimento)) {
           const missingFields = [];
-          if (!hasBairro) missingFields.push('bairro/cidade em BH ou RMBH');
+          if (!hasLocation) {
+            missingFields.push(requiresFull
+              ? 'endereço completo (rua, número, bairro e cidade em BH ou RMBH)'
+              : 'bairro/cidade em BH ou RMBH');
+          }
           if (!hasImovel) missingFields.push('tipo de imóvel (casa, apartamento, comércio, condomínio ou escritório)');
           if (!hasPreocupacao) missingFields.push('principal preocupação (roubos, visão noturna, acesso pelo celular, pontos cegos)');
           if (!hasInvestimento) missingFields.push('faixa de investimento pretendida');
@@ -2546,7 +2583,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const isWarNatTechTenantCtx = isWarNatTechTenant(tenantId, tenant?.nome_empresa);
     const dlSess = session?.dados_lead || {};
     const qualificacaoCompleta = Boolean(
-      dlSess.bairro_cidade &&
+      promptCompiler.isLeadAddressSatisfied(dlSess, aiConfig, customerProfile) &&
       dlSess.tipo_imovel &&
       (dlSess.principal_preocupacao || dlSess.preocupacao) &&
       (dlSess.faixa_investimento || dlSess.investimento)

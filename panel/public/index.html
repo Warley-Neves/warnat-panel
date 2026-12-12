@@ -8291,10 +8291,17 @@
           }
 
           // Campos da Persona da IA
+          window.currentAiRegrasAgendamento = (c.regras_agendamento && typeof c.regras_agendamento === 'object')
+            ? { ...c.regras_agendamento }
+            : {};
           if (c.nome_assistente !== undefined) document.getElementById('aiNomeAssistente').value = c.nome_assistente || '';
           if (c.responsavel_tecnico !== undefined) document.getElementById('aiResponsavelTecnico').value = c.responsavel_tecnico || '';
           if (c.regiao_atendimento !== undefined) document.getElementById('aiRegiaoAtendimento').value = c.regiao_atendimento || '';
-          if (c.taxa_manutencao_reais !== undefined && c.taxa_manutencao_reais !== null) document.getElementById('aiTaxaManutencao').value = c.taxa_manutencao_reais;
+          if (c.taxa_manutencao_reais !== undefined && c.taxa_manutencao_reais !== null) {
+            document.getElementById('aiTaxaManutencao').value = c.taxa_manutencao_reais;
+          } else {
+            document.getElementById('aiTaxaManutencao').value = '';
+          }
 
           // Campos de Nicho & Funil Personalizado
           if (c.nicho_atuacao !== undefined) document.getElementById('aiNichoAtuacao').value = c.nicho_atuacao || '';
@@ -8688,6 +8695,7 @@
         servicos_oferecidos: servicosRaw,
         servicos_recusados: document.getElementById('aiServicosRecusados').value.trim(),
         regras_agendamento: {
+          ...(window.currentAiRegrasAgendamento || {}),
           horario_inicio: document.getElementById('aiHorarioInicio').value,
           horario_fim: document.getElementById('aiHorarioFim').value,
           dias_atendimento: diasSelecionados,
@@ -8705,8 +8713,12 @@
         if (res.ok) {
           currentTenantMode = selectedModo;
           updateTenantModeUI(selectedModo);
+          if (res.data?.config?.regras_agendamento && typeof res.data.config.regras_agendamento === 'object') {
+            window.currentAiRegrasAgendamento = { ...res.data.config.regras_agendamento };
+          }
+          await loadAiConfig();
           await loadLeads();
-          alert('✅ Configurações, dias e horários da automação salvos com sucesso!');
+          alert('✅ Configurações, dias e horários da automação salvos e aplicados imediatamente!');
         } else {
           alert('❌ Falha ao salvar: ' + (res.data?.error || 'Erro'));
         }

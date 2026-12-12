@@ -708,42 +708,118 @@ async function handleV2Routes(req, res, pathname, method, body) {
         reactivate_leads
       } = body;
 
-      const taxaManutencaoVal = (taxa_manutencao_reais !== undefined && taxa_manutencao_reais !== null && taxa_manutencao_reais !== '')
-        ? Number(taxa_manutencao_reais)
-        : null;
+      const existingCfgRes = await query(`SELECT * FROM tenant_ai_configs WHERE tenant_id = $1`, [tenantId]);
+      const existingCfg = existingCfgRes.rows[0] || {};
+      let existingRegras = existingCfg.regras_agendamento;
+      if (typeof existingRegras === 'string') {
+        try { existingRegras = JSON.parse(existingRegras); } catch (e) { existingRegras = {}; }
+      }
+      if (!existingRegras || typeof existingRegras !== 'object') existingRegras = {};
 
-      const tempoRespostaVal = (tempo_resposta_segundos !== undefined && tempo_resposta_segundos !== null)
+      const mergedRegras = regras_agendamento !== undefined
+        ? {
+            ...existingRegras,
+            ...(typeof regras_agendamento === 'object' && regras_agendamento !== null ? regras_agendamento : {})
+          }
+        : existingRegras;
+
+      const pickStr = (incoming, fallback, allowNull = false) => {
+        if (incoming === undefined) return fallback !== undefined ? fallback : (allowNull ? null : '');
+        const trimmed = incoming === null ? '' : String(incoming).trim();
+        if (allowNull) return trimmed || null;
+        return trimmed;
+      };
+
+      const taxaManutencaoVal = taxa_manutencao_reais !== undefined
+        ? ((taxa_manutencao_reais !== null && taxa_manutencao_reais !== '') ? Number(taxa_manutencao_reais) : null)
+        : (existingCfg.taxa_manutencao_reais !== undefined ? existingCfg.taxa_manutencao_reais : null);
+
+      const tempoRespostaVal = tempo_resposta_segundos !== undefined && tempo_resposta_segundos !== null
         ? Math.max(0, parseInt(tempo_resposta_segundos, 10) || 0)
-        : 3;
+        : (existingCfg.tempo_resposta_segundos !== undefined && existingCfg.tempo_resposta_segundos !== null ? existingCfg.tempo_resposta_segundos : 3);
 
-      const horarioAtivoVal = automacao_horario_ativo !== undefined ? !!automacao_horario_ativo : true;
+      const horarioAtivoVal = automacao_horario_ativo !== undefined
+        ? !!automacao_horario_ativo
+        : (existingCfg.automacao_horario_ativo !== undefined ? !!existingCfg.automacao_horario_ativo : true);
+
+      const existingDias = existingCfg.automacao_dias_semana
+        ? (typeof existingCfg.automacao_dias_semana === 'string' ? existingCfg.automacao_dias_semana : JSON.stringify(existingCfg.automacao_dias_semana))
+        : null;
       const diasSemanaVal = Array.isArray(automacao_dias_semana)
         ? JSON.stringify(automacao_dias_semana)
-        : (regras_agendamento?.dias_atendimento ? JSON.stringify(regras_agendamento.dias_atendimento) : '["segunda","terca","quarta","quinta","sexta","sabado"]');
-      const horarioInicioVal = automacao_horario_inicio || regras_agendamento?.horario_inicio || '08:00';
-      const horarioFimVal = automacao_horario_fim || regras_agendamento?.horario_fim || '18:00';
-      const enviarForaExpVal = automacao_enviar_msg_fora_expediente !== undefined ? !!automacao_enviar_msg_fora_expediente : true;
-      const foraExpMsgVal = automacao_fora_expediente_msg || 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 18:00. Registramos sua mensagem e responderemos assim que retornarmos!';
-      const incluirAssinaturaVal = incluir_assinatura_inicio !== undefined ? !!incluir_assinatura_inicio : null;
+        : (regras_agendamento?.dias_atendimento
+            ? JSON.stringify(regras_agendamento.dias_atendimento)
+            : (existingDias || '["segunda","terca","quarta","quinta","sexta","sabado"]'));
+
+      const horarioInicioVal = automacao_horario_inicio !== undefined
+        ? (automacao_horario_inicio || '08:00')
+        : (regras_agendamento?.horario_inicio || existingCfg.automacao_horario_inicio || '08:00');
+      const horarioFimVal = automacao_horario_fim !== undefined
+        ? (automacao_horario_fim || '18:00')
+        : (regras_agendamento?.horario_fim || existingCfg.automacao_horario_fim || '18:00');
+      const enviarForaExpVal = automacao_enviar_msg_fora_expediente !== undefined
+        ? !!automacao_enviar_msg_fora_expediente
+        : (existingCfg.automacao_enviar_msg_fora_expediente !== undefined ? !!existingCfg.automacao_enviar_msg_fora_expediente : true);
+      const foraExpMsgVal = automacao_fora_expediente_msg !== undefined
+        ? (String(automacao_fora_expediente_msg || '').trim() || null)
+        : (existingCfg.automacao_fora_expediente_msg || 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 18:00. Registramos sua mensagem e responderemos assim que retornarmos!');
+      const incluirAssinaturaVal = incluir_assinatura_inicio !== undefined
+        ? !!incluir_assinatura_inicio
+        : (existingCfg.incluir_assinatura_inicio !== undefined ? !!existingCfg.incluir_assinatura_inicio : false);
       const assinaturaTextoVal = assinatura_inicio_texto !== undefined
         ? (String(assinatura_inicio_texto || '').trim().slice(0, 150) || null)
-        : null;
+        : (existingCfg.assinatura_inicio_texto || null);
 
-      await query(
+      const servicosOferecidosVal = servicos_oferecidos !== undefined
+        ? JSON.stringify(Array.isArray(servicos_oferecidos) ? servicos_oferecidos : [])
+        : (existingCfg.servicos_oferecidos
+            ? (typeof existingCfg.servicos_oferecidos === 'string' ? existingCfg.servicos_oferecidos : JSON.stringify(existingCfg.servicos_oferecidos))
+            : '[]');
+
+      const modoAtendimentoVal = modo_atendimento !== undefined
+        ? (modo_atendimento || 'automacao')
+        : (existingCfg.modo_atendimento || 'automacao');
+      const nomeAssistenteVal = pickStr(nome_assistente, existingCfg.nome_assistente || 'Nat');
+      const responsavelTecnicoVal = pickStr(responsavel_tecnico, existingCfg.responsavel_tecnico || 'Warley Santos');
+      const regiaoAtendimentoVal = pickStr(regiao_atendimento, existingCfg.regiao_atendimento || 'Belo Horizonte, Barreiro e Grande BH');
+      const tomDeVozVal = tom_de_voz !== undefined ? (tom_de_voz || 'profissional_humanizado') : (existingCfg.tom_de_voz || 'profissional_humanizado');
+      const sobreEmpresaVal = pickStr(sobre_empresa, existingCfg.sobre_empresa || '');
+      const servicosRecusadosVal = pickStr(servicos_recusados, existingCfg.servicos_recusados || '');
+      const instrucoesPersonalizadasVal = pickStr(instrucoes_personalizadas, existingCfg.instrucoes_personalizadas, true);
+      const whatsappNotifVal = pickStr(whatsapp_notificacao_humana, existingCfg.whatsapp_notificacao_humana, true);
+      const pausaMinutosVal = pausa_automatica_minutos !== undefined
+        ? (parseInt(pausa_automatica_minutos, 10) || 45)
+        : (existingCfg.pausa_automatica_minutos || 45);
+      const atenderChamadasVal = atender_chamadas !== undefined
+        ? !!atender_chamadas
+        : (existingCfg.atender_chamadas !== undefined ? !!existingCfg.atender_chamadas : true);
+      const mensagemChamadaVal = pickStr(mensagem_chamada, existingCfg.mensagem_chamada, true);
+      const responderAudioVal = responder_com_audio !== undefined
+        ? (responder_com_audio || 'quando_receber_audio')
+        : (existingCfg.responder_com_audio || 'quando_receber_audio');
+      const vozIaVal = voz_ia !== undefined ? (voz_ia || 'nova') : (existingCfg.voz_ia || 'nova');
+      const nichoAtuacaoVal = pickStr(nicho_atuacao, existingCfg.nicho_atuacao, true);
+      const tipoNegocioVal = tipo_negocio !== undefined ? (tipo_negocio || 'servicos') : (existingCfg.tipo_negocio || 'servicos');
+      const objetivoFunilVal = objetivo_funil !== undefined ? (objetivo_funil || 'agendamento') : (existingCfg.objetivo_funil || 'agendamento');
+      const perguntaInicialVal = pickStr(pergunta_inicial_qualificacao, existingCfg.pergunta_inicial_qualificacao, true);
+      const diretrizesFunilVal = pickStr(diretrizes_funil, existingCfg.diretrizes_funil, true);
+      const politicasComerciaisVal = pickStr(politicas_comerciais, existingCfg.politicas_comerciais, true);
+
+      const savedCfgRes = await query(
         `INSERT INTO tenant_ai_configs (
-           tenant_id, 
+           tenant_id,
            modo_atendimento,
            nome_assistente,
            responsavel_tecnico,
            regiao_atendimento,
            taxa_manutencao_reais,
-           tom_de_voz, 
-           sobre_empresa, 
-           servicos_oferecidos, 
-           servicos_recusados, 
-           regras_agendamento, 
+           tom_de_voz,
+           sobre_empresa,
+           servicos_oferecidos,
+           servicos_recusados,
+           regras_agendamento,
            instrucoes_personalizadas,
-           whatsapp_notificacao_humana, 
+           whatsapp_notificacao_humana,
            pausa_automatica_minutos,
            atender_chamadas,
            mensagem_chamada,
@@ -765,13 +841,13 @@ async function handleV2Routes(req, res, pathname, method, body) {
            incluir_assinatura_inicio,
            assinatura_inicio_texto,
            updated_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::jsonb, $28, $29, $30, $31, COALESCE($32, false), $33, now())
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27::jsonb, $28, $29, $30, $31, $32, $33, now())
          ON CONFLICT (tenant_id)
          DO UPDATE SET
-           modo_atendimento = COALESCE(EXCLUDED.modo_atendimento, tenant_ai_configs.modo_atendimento),
-           nome_assistente = COALESCE(EXCLUDED.nome_assistente, tenant_ai_configs.nome_assistente),
-           responsavel_tecnico = COALESCE(EXCLUDED.responsavel_tecnico, tenant_ai_configs.responsavel_tecnico),
-           regiao_atendimento = COALESCE(EXCLUDED.regiao_atendimento, tenant_ai_configs.regiao_atendimento),
+           modo_atendimento = EXCLUDED.modo_atendimento,
+           nome_assistente = EXCLUDED.nome_assistente,
+           responsavel_tecnico = EXCLUDED.responsavel_tecnico,
+           regiao_atendimento = EXCLUDED.regiao_atendimento,
            taxa_manutencao_reais = EXCLUDED.taxa_manutencao_reais,
            tom_de_voz = EXCLUDED.tom_de_voz,
            sobre_empresa = EXCLUDED.sobre_empresa,
@@ -781,51 +857,52 @@ async function handleV2Routes(req, res, pathname, method, body) {
            instrucoes_personalizadas = EXCLUDED.instrucoes_personalizadas,
            whatsapp_notificacao_humana = EXCLUDED.whatsapp_notificacao_humana,
            pausa_automatica_minutos = EXCLUDED.pausa_automatica_minutos,
-           atender_chamadas = COALESCE(EXCLUDED.atender_chamadas, tenant_ai_configs.atender_chamadas),
-           mensagem_chamada = COALESCE(EXCLUDED.mensagem_chamada, tenant_ai_configs.mensagem_chamada),
-           responder_com_audio = COALESCE(EXCLUDED.responder_com_audio, tenant_ai_configs.responder_com_audio),
-           voz_ia = COALESCE(EXCLUDED.voz_ia, tenant_ai_configs.voz_ia),
-           nicho_atuacao = COALESCE(EXCLUDED.nicho_atuacao, tenant_ai_configs.nicho_atuacao),
-           tipo_negocio = COALESCE(EXCLUDED.tipo_negocio, tenant_ai_configs.tipo_negocio),
-           objetivo_funil = COALESCE(EXCLUDED.objetivo_funil, tenant_ai_configs.objetivo_funil),
-           pergunta_inicial_qualificacao = COALESCE(EXCLUDED.pergunta_inicial_qualificacao, tenant_ai_configs.pergunta_inicial_qualificacao),
-           diretrizes_funil = COALESCE(EXCLUDED.diretrizes_funil, tenant_ai_configs.diretrizes_funil),
-           politicas_comerciais = COALESCE(EXCLUDED.politicas_comerciais, tenant_ai_configs.politicas_comerciais),
-           tempo_resposta_segundos = COALESCE(EXCLUDED.tempo_resposta_segundos, tenant_ai_configs.tempo_resposta_segundos),
+           atender_chamadas = EXCLUDED.atender_chamadas,
+           mensagem_chamada = EXCLUDED.mensagem_chamada,
+           responder_com_audio = EXCLUDED.responder_com_audio,
+           voz_ia = EXCLUDED.voz_ia,
+           nicho_atuacao = EXCLUDED.nicho_atuacao,
+           tipo_negocio = EXCLUDED.tipo_negocio,
+           objetivo_funil = EXCLUDED.objetivo_funil,
+           pergunta_inicial_qualificacao = EXCLUDED.pergunta_inicial_qualificacao,
+           diretrizes_funil = EXCLUDED.diretrizes_funil,
+           politicas_comerciais = EXCLUDED.politicas_comerciais,
+           tempo_resposta_segundos = EXCLUDED.tempo_resposta_segundos,
            automacao_horario_ativo = EXCLUDED.automacao_horario_ativo,
            automacao_dias_semana = EXCLUDED.automacao_dias_semana,
            automacao_horario_inicio = EXCLUDED.automacao_horario_inicio,
            automacao_horario_fim = EXCLUDED.automacao_horario_fim,
            automacao_enviar_msg_fora_expediente = EXCLUDED.automacao_enviar_msg_fora_expediente,
            automacao_fora_expediente_msg = EXCLUDED.automacao_fora_expediente_msg,
-           incluir_assinatura_inicio = CASE WHEN $32::boolean IS NULL THEN tenant_ai_configs.incluir_assinatura_inicio ELSE $32::boolean END,
-           assinatura_inicio_texto = CASE WHEN $34::boolean THEN $33 ELSE tenant_ai_configs.assinatura_inicio_texto END,
-           updated_at = now()`,
+           incluir_assinatura_inicio = EXCLUDED.incluir_assinatura_inicio,
+           assinatura_inicio_texto = EXCLUDED.assinatura_inicio_texto,
+           updated_at = now()
+         RETURNING *`,
         [
           tenantId,
-          modo_atendimento || 'automacao',
-          nome_assistente || 'Nat',
-          responsavel_tecnico || 'Warley Santos',
-          regiao_atendimento || 'Belo Horizonte, Barreiro e Grande BH',
+          modoAtendimentoVal,
+          nomeAssistenteVal,
+          responsavelTecnicoVal,
+          regiaoAtendimentoVal,
           taxaManutencaoVal,
-          tom_de_voz || 'profissional_humanizado',
-          sobre_empresa || '',
-          JSON.stringify(Array.isArray(servicos_oferecidos) ? servicos_oferecidos : []),
-          servicos_recusados || '',
-          JSON.stringify(typeof regras_agendamento === 'object' ? regras_agendamento : {}),
-          instrucoes_personalizadas || null,
-          whatsapp_notificacao_humana || null,
-          parseInt(pausa_automatica_minutos, 10) || 45,
-          atender_chamadas !== undefined ? !!atender_chamadas : true,
-          mensagem_chamada || null,
-          responder_com_audio || 'quando_receber_audio',
-          voz_ia || 'nova',
-          nicho_atuacao || null,
-          tipo_negocio || 'servicos',
-          objetivo_funil || 'agendamento',
-          pergunta_inicial_qualificacao || null,
-          diretrizes_funil || null,
-          politicas_comerciais || null,
+          tomDeVozVal,
+          sobreEmpresaVal,
+          servicosOferecidosVal,
+          servicosRecusadosVal,
+          JSON.stringify(mergedRegras),
+          instrucoesPersonalizadasVal,
+          whatsappNotifVal,
+          pausaMinutosVal,
+          atenderChamadasVal,
+          mensagemChamadaVal,
+          responderAudioVal,
+          vozIaVal,
+          nichoAtuacaoVal,
+          tipoNegocioVal,
+          objetivoFunilVal,
+          perguntaInicialVal,
+          diretrizesFunilVal,
+          politicasComerciaisVal,
           tempoRespostaVal,
           horarioAtivoVal,
           diasSemanaVal,
@@ -834,8 +911,7 @@ async function handleV2Routes(req, res, pathname, method, body) {
           enviarForaExpVal,
           foraExpMsgVal,
           incluirAssinaturaVal,
-          assinaturaTextoVal,
-          assinatura_inicio_texto !== undefined
+          assinaturaTextoVal
         ]
       );
 
@@ -854,7 +930,8 @@ async function handleV2Routes(req, res, pathname, method, body) {
 
       return sendJson(200, {
         success: true,
-        message: 'Configurações de IA e regras de agendamento salvas com sucesso!'
+        message: 'Configurações de IA e regras de agendamento salvas com sucesso!',
+        config: savedCfgRes.rows[0] || null
       });
     }
 

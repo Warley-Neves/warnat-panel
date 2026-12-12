@@ -180,128 +180,177 @@ async function seedWarNatTech() {
     const mensagemChamadaWarNat = 'Olá! Vi que você tentou me ligar por chamada. Como sou a assistente virtual Nat e nossos técnicos estão em visitas técnicas em campo, nosso atendimento aqui pelo WhatsApp é realizado com total agilidade por mensagens de áudio e texto! Como posso te ajudar agora? Pode me mandar um áudio ou escrever aqui o que precisa!';
     const foraExpedienteMsgWarNat = 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 20:00. Registramos sua mensagem e responderemos assim que retornarmos!';
 
-    await client.query(
-      `INSERT INTO tenant_ai_configs (
-         tenant_id,
-         modo_atendimento,
-         nome_assistente,
-         responsavel_tecnico,
-         regiao_atendimento,
-         taxa_manutencao_reais,
-         tom_de_voz,
-         sobre_empresa,
-         servicos_oferecidos,
-         servicos_recusados,
-         regras_agendamento,
-         politicas_comerciais,
-         instrucoes_personalizadas,
-         nicho_atuacao,
-         tipo_negocio,
-         objetivo_funil,
-         pergunta_inicial_qualificacao,
-         diretrizes_funil,
-         whatsapp_notificacao_humana,
-         pausa_automatica_minutos,
-         atender_chamadas,
-         mensagem_chamada,
-         responder_com_audio,
-         voz_ia,
-         tempo_resposta_segundos,
-         automacao_horario_ativo,
-         automacao_dias_semana,
-         automacao_horario_inicio,
-         automacao_horario_fim,
-         automacao_enviar_msg_fora_expediente,
-         automacao_fora_expediente_msg,
-         incluir_assinatura_inicio,
-         assinatura_inicio_texto,
-         updated_at
-       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, now())
-       ON CONFLICT (tenant_id)
-       DO UPDATE SET
-         modo_atendimento = COALESCE(tenant_ai_configs.modo_atendimento, EXCLUDED.modo_atendimento),
-         nome_assistente = EXCLUDED.nome_assistente,
-         responsavel_tecnico = EXCLUDED.responsavel_tecnico,
-         regiao_atendimento = EXCLUDED.regiao_atendimento,
-         taxa_manutencao_reais = EXCLUDED.taxa_manutencao_reais,
-         tom_de_voz = EXCLUDED.tom_de_voz,
-         sobre_empresa = EXCLUDED.sobre_empresa,
-         servicos_oferecidos = EXCLUDED.servicos_oferecidos,
-         servicos_recusados = EXCLUDED.servicos_recusados,
-         regras_agendamento = CASE
-           WHEN tenant_ai_configs.regras_agendamento IS NULL
-             OR tenant_ai_configs.regras_agendamento->>'duracao_minutos' IS NULL
-           THEN EXCLUDED.regras_agendamento
-           ELSE tenant_ai_configs.regras_agendamento
-         END,
-         politicas_comerciais = EXCLUDED.politicas_comerciais,
-         instrucoes_personalizadas = COALESCE(NULLIF(tenant_ai_configs.instrucoes_personalizadas, ''), EXCLUDED.instrucoes_personalizadas),
-         nicho_atuacao = COALESCE(NULLIF(tenant_ai_configs.nicho_atuacao, ''), EXCLUDED.nicho_atuacao),
-         tipo_negocio = COALESCE(NULLIF(tenant_ai_configs.tipo_negocio, ''), EXCLUDED.tipo_negocio),
-         objetivo_funil = COALESCE(NULLIF(tenant_ai_configs.objetivo_funil, ''), EXCLUDED.objetivo_funil),
-         pergunta_inicial_qualificacao = COALESCE(NULLIF(tenant_ai_configs.pergunta_inicial_qualificacao, ''), EXCLUDED.pergunta_inicial_qualificacao),
-         diretrizes_funil = COALESCE(NULLIF(tenant_ai_configs.diretrizes_funil, ''), EXCLUDED.diretrizes_funil),
-         whatsapp_notificacao_humana = EXCLUDED.whatsapp_notificacao_humana,
-         pausa_automatica_minutos = EXCLUDED.pausa_automatica_minutos,
-         atender_chamadas = COALESCE(tenant_ai_configs.atender_chamadas, EXCLUDED.atender_chamadas),
-         mensagem_chamada = COALESCE(NULLIF(tenant_ai_configs.mensagem_chamada, ''), EXCLUDED.mensagem_chamada),
-         responder_com_audio = COALESCE(tenant_ai_configs.responder_com_audio, EXCLUDED.responder_com_audio),
-         voz_ia = COALESCE(tenant_ai_configs.voz_ia, EXCLUDED.voz_ia),
-         tempo_resposta_segundos = COALESCE(tenant_ai_configs.tempo_resposta_segundos, EXCLUDED.tempo_resposta_segundos),
-         automacao_horario_ativo = COALESCE(tenant_ai_configs.automacao_horario_ativo, EXCLUDED.automacao_horario_ativo),
-         automacao_dias_semana = COALESCE(tenant_ai_configs.automacao_dias_semana, EXCLUDED.automacao_dias_semana),
-         automacao_horario_inicio = COALESCE(NULLIF(tenant_ai_configs.automacao_horario_inicio, ''), EXCLUDED.automacao_horario_inicio),
-         automacao_horario_fim = CASE
-           WHEN tenant_ai_configs.automacao_horario_fim IS NULL OR tenant_ai_configs.automacao_horario_fim = '18:00'
-           THEN EXCLUDED.automacao_horario_fim
-           ELSE tenant_ai_configs.automacao_horario_fim
-         END,
-         automacao_enviar_msg_fora_expediente = COALESCE(tenant_ai_configs.automacao_enviar_msg_fora_expediente, EXCLUDED.automacao_enviar_msg_fora_expediente),
-         automacao_fora_expediente_msg = CASE
-           WHEN tenant_ai_configs.automacao_fora_expediente_msg IS NULL OR tenant_ai_configs.automacao_fora_expediente_msg LIKE '%18:00%'
-           THEN EXCLUDED.automacao_fora_expediente_msg
-           ELSE tenant_ai_configs.automacao_fora_expediente_msg
-         END,
-         incluir_assinatura_inicio = EXCLUDED.incluir_assinatura_inicio,
-         assinatura_inicio_texto = COALESCE(NULLIF(tenant_ai_configs.assinatura_inicio_texto, ''), EXCLUDED.assinatura_inicio_texto),
-         updated_at = now()`,
-      [
-        tenantId,
-        'automacao',
-        'Nat',
-        'Warley Santos',
-        'Belo Horizonte, Barreiro e Grande BH/RMBH',
-        140.00,
-        'profissional_humanizado',
-        'Especialistas em Sistemas de Câmeras de Segurança e CFTV (Residencial, Comercial e Condominial) em Belo Horizonte, Barreiro e Grande BH/RMBH, liderados pelo especialista técnico Warley Santos.',
-        JSON.stringify(servicosOferecidos),
-        'Não atendemos pintura, alarmes veiculares, decorações, buffet, pedreiro ou conserto de eletrodomésticos. Nosso foco é 100% exclusivo em câmeras de segurança e CFTV.',
-        JSON.stringify(regrasAgendamento),
-        politicasComerciaisWarNat,
-        instrucoesPersonalizadasWarNat,
-        'Segurança Eletrônica, Câmeras de Segurança e CFTV',
-        'servicos',
-        'agendamento',
-        'Você precisa de uma nova instalação de câmeras de segurança ou de manutenção/reparo em um sistema já existente?',
-        diretrizesFunilWarNat,
-        '5531983525816',
-        45,
-        true,
-        mensagemChamadaWarNat,
-        'texto',
-        'nova',
-        3,
-        true,
-        JSON.stringify(['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']),
-        '08:00',
-        '20:00',
-        true,
-        foraExpedienteMsgWarNat,
-        true,
-        'Assistente virtual Nat'
-      ]
+    const existingAiRes = await client.query(
+      `SELECT * FROM tenant_ai_configs WHERE tenant_id = $1`,
+      [tenantId]
     );
-    console.log(`✅ Regras da IA e políticas comerciais da WarNat Tech configuradas no banco com notificação em 5531983525816.`);
+
+    if (existingAiRes.rowCount === 0) {
+      await client.query(
+        `INSERT INTO tenant_ai_configs (
+           tenant_id,
+           modo_atendimento,
+           nome_assistente,
+           responsavel_tecnico,
+           regiao_atendimento,
+           taxa_manutencao_reais,
+           tom_de_voz,
+           sobre_empresa,
+           servicos_oferecidos,
+           servicos_recusados,
+           regras_agendamento,
+           politicas_comerciais,
+           instrucoes_personalizadas,
+           nicho_atuacao,
+           tipo_negocio,
+           objetivo_funil,
+           pergunta_inicial_qualificacao,
+           diretrizes_funil,
+           whatsapp_notificacao_humana,
+           pausa_automatica_minutos,
+           atender_chamadas,
+           mensagem_chamada,
+           responder_com_audio,
+           voz_ia,
+           tempo_resposta_segundos,
+           automacao_horario_ativo,
+           automacao_dias_semana,
+           automacao_horario_inicio,
+           automacao_horario_fim,
+           automacao_enviar_msg_fora_expediente,
+           automacao_fora_expediente_msg,
+           incluir_assinatura_inicio,
+           assinatura_inicio_texto,
+           updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, now())`,
+        [
+          tenantId,
+          'automacao',
+          'Nat',
+          'Warley Santos',
+          'Belo Horizonte, Barreiro e Grande BH/RMBH',
+          140.00,
+          'profissional_humanizado',
+          'Especialistas em Sistemas de Câmeras de Segurança e CFTV (Residencial, Comercial e Condominial) em Belo Horizonte, Barreiro e Grande BH/RMBH, liderados pelo especialista técnico Warley Santos.',
+          JSON.stringify(servicosOferecidos),
+          'Não atendemos pintura, alarmes veiculares, decorações, buffet, pedreiro ou conserto de eletrodomésticos. Nosso foco é 100% exclusivo em câmeras de segurança e CFTV.',
+          JSON.stringify(regrasAgendamento),
+          politicasComerciaisWarNat,
+          instrucoesPersonalizadasWarNat,
+          'Segurança Eletrônica, Câmeras de Segurança e CFTV',
+          'servicos',
+          'agendamento',
+          'Você precisa de uma nova instalação de câmeras de segurança ou de manutenção/reparo em um sistema já existente?',
+          diretrizesFunilWarNat,
+          '5531983525816',
+          45,
+          true,
+          mensagemChamadaWarNat,
+          'texto',
+          'nova',
+          3,
+          true,
+          JSON.stringify(['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']),
+          '08:00',
+          '20:00',
+          true,
+          foraExpedienteMsgWarNat,
+          true,
+          'Assistente virtual Nat'
+        ]
+      );
+      console.log(`✅ Regras iniciais da IA da WarNat Tech inseridas no banco com notificação em 5531983525816.`);
+    } else {
+      // Preserva integralmente qualquer alteração salva pelo administrador no painel!
+      // Apenas preenche colunas ainda nulas/ausentes e recompõe metadados ausentes em regras_agendamento.
+      const existing = existingAiRes.rows[0];
+      let existingRegras = existing.regras_agendamento;
+      if (typeof existingRegras === 'string') {
+        try { existingRegras = JSON.parse(existingRegras); } catch (e) { existingRegras = {}; }
+      }
+      if (!existingRegras || typeof existingRegras !== 'object') existingRegras = {};
+      const mergedRegras = { ...regrasAgendamento, ...existingRegras };
+
+      const missingStr = (cur, def) => (cur === null || cur === undefined || String(cur).trim() === '') ? def : cur;
+      const missingVal = (cur, def) => (cur === null || cur === undefined) ? def : cur;
+
+      await client.query(
+        `UPDATE tenant_ai_configs SET
+           modo_atendimento = $2,
+           nome_assistente = $3,
+           responsavel_tecnico = $4,
+           regiao_atendimento = $5,
+           taxa_manutencao_reais = $6,
+           tom_de_voz = $7,
+           sobre_empresa = $8,
+           servicos_oferecidos = $9,
+           servicos_recusados = $10,
+           regras_agendamento = $11,
+           politicas_comerciais = $12,
+           instrucoes_personalizadas = $13,
+           nicho_atuacao = $14,
+           tipo_negocio = $15,
+           objetivo_funil = $16,
+           pergunta_inicial_qualificacao = $17,
+           diretrizes_funil = $18,
+           whatsapp_notificacao_humana = $19,
+           pausa_automatica_minutos = $20,
+           atender_chamadas = $21,
+           mensagem_chamada = $22,
+           responder_com_audio = $23,
+           voz_ia = $24,
+           tempo_resposta_segundos = $25,
+           automacao_horario_ativo = $26,
+           automacao_dias_semana = $27,
+           automacao_horario_inicio = $28,
+           automacao_horario_fim = $29,
+           automacao_enviar_msg_fora_expediente = $30,
+           automacao_fora_expediente_msg = $31,
+           incluir_assinatura_inicio = $32,
+           assinatura_inicio_texto = $33
+         WHERE tenant_id = $1`,
+        [
+          tenantId,
+          missingStr(existing.modo_atendimento, 'automacao'),
+          missingStr(existing.nome_assistente, 'Nat'),
+          missingStr(existing.responsavel_tecnico, 'Warley Santos'),
+          missingStr(existing.regiao_atendimento, 'Belo Horizonte, Barreiro e Grande BH/RMBH'),
+          missingVal(existing.taxa_manutencao_reais, 140.00),
+          missingStr(existing.tom_de_voz, 'profissional_humanizado'),
+          missingStr(existing.sobre_empresa, 'Especialistas em Sistemas de Câmeras de Segurança e CFTV (Residencial, Comercial e Condominial) em Belo Horizonte, Barreiro e Grande BH/RMBH, liderados pelo especialista técnico Warley Santos.'),
+          (existing.servicos_oferecidos && (!Array.isArray(existing.servicos_oferecidos) || existing.servicos_oferecidos.length > 0))
+            ? (typeof existing.servicos_oferecidos === 'string' ? existing.servicos_oferecidos : JSON.stringify(existing.servicos_oferecidos))
+            : JSON.stringify(servicosOferecidos),
+          missingStr(existing.servicos_recusados, 'Não atendemos pintura, alarmes veiculares, decorações, buffet, pedreiro ou conserto de eletrodomésticos. Nosso foco é 100% exclusivo em câmeras de segurança e CFTV.'),
+          JSON.stringify(mergedRegras),
+          missingStr(existing.politicas_comerciais, politicasComerciaisWarNat),
+          missingStr(existing.instrucoes_personalizadas, instrucoesPersonalizadasWarNat),
+          missingStr(existing.nicho_atuacao, 'Segurança Eletrônica, Câmeras de Segurança e CFTV'),
+          missingStr(existing.tipo_negocio, 'servicos'),
+          missingStr(existing.objetivo_funil, 'agendamento'),
+          missingStr(existing.pergunta_inicial_qualificacao, 'Você precisa de uma nova instalação de câmeras de segurança ou de manutenção/reparo em um sistema já existente?'),
+          missingStr(existing.diretrizes_funil, diretrizesFunilWarNat),
+          missingStr(existing.whatsapp_notificacao_humana, '5531983525816'),
+          missingVal(existing.pausa_automatica_minutos, 45),
+          missingVal(existing.atender_chamadas, true),
+          missingStr(existing.mensagem_chamada, mensagemChamadaWarNat),
+          missingStr(existing.responder_com_audio, 'texto'),
+          missingStr(existing.voz_ia, 'nova'),
+          missingVal(existing.tempo_resposta_segundos, 3),
+          missingVal(existing.automacao_horario_ativo, true),
+          existing.automacao_dias_semana
+            ? (typeof existing.automacao_dias_semana === 'string' ? existing.automacao_dias_semana : JSON.stringify(existing.automacao_dias_semana))
+            : JSON.stringify(['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado']),
+          missingStr(existing.automacao_horario_inicio, '08:00'),
+          missingStr(existing.automacao_horario_fim, '20:00'),
+          missingVal(existing.automacao_enviar_msg_fora_expediente, true),
+          missingStr(existing.automacao_fora_expediente_msg, foraExpedienteMsgWarNat),
+          missingVal(existing.incluir_assinatura_inicio, true),
+          missingStr(existing.assinatura_inicio_texto, 'Assistente virtual Nat')
+        ]
+      );
+      console.log(`✅ Configuração existente da WarNat Tech preservada (campos customizados do painel mantidos intactos).`);
+    }
 
     // 5. Cadastrar Dossiê Permanente em customer_profiles
     const homologJid = '5531983525816@s.whatsapp.net';
