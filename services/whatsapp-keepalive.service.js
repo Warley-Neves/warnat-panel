@@ -102,13 +102,23 @@ class WhatsappKeepAliveService {
         }
       }
 
-      // Ping leve na URL pública do próprio painel (se configurada) para reduzir risco de hibernação em plano gratuito
-      const publicHealthBase = (process.env.PANEL_PUBLIC_URL || '').trim().replace(/\/+$/, '');
-      if (publicHealthBase && typeof fetch === 'function') {
-        await fetch(`${publicHealthBase}/api/health`, { method: 'GET' }).catch(() => {});
+      // Ping leve na URL pública da Evolution API (garante HTTP externo mesmo sem instâncias cadastradas)
+      let evolutionPinged = false;
+      const evoBase = (evolutionService.baseUrl || '').trim().replace(/\/+$/, '');
+      if (evoBase && typeof fetch === 'function') {
+        const evoPingRes = await fetch(`${evoBase}/`, { method: 'GET' }).catch(() => null);
+        evolutionPinged = Boolean(evoPingRes);
       }
 
-      return { skipped: false, checked };
+      // Ping leve na URL pública do próprio painel (PANEL_PUBLIC_URL ou RENDER_EXTERNAL_URL automático do Render)
+      let panelPinged = false;
+      const publicHealthBase = (process.env.PANEL_PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+      if (publicHealthBase && typeof fetch === 'function') {
+        const panelPingRes = await fetch(`${publicHealthBase}/api/health`, { method: 'GET' }).catch(() => null);
+        panelPinged = Boolean(panelPingRes && panelPingRes.ok);
+      }
+
+      return { skipped: false, checked, evolutionPinged, panelPinged };
     } finally {
       this.isRunning = false;
     }

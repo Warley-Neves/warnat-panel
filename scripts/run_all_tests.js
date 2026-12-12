@@ -1279,8 +1279,18 @@ async function runTests() {
         const origStatus = evolutionService.getInstanceStatus;
         const origReq = evolutionService.request;
         const origSetWh = evolutionService.setWebhook;
+        const origFetch = global.fetch;
+        const origRenderUrl = process.env.RENDER_EXTERNAL_URL;
+        const origEvoBase = evolutionService.baseUrl;
         let restoredUrl = null;
+        const pingedUrls = [];
 
+        process.env.RENDER_EXTERNAL_URL = 'https://warnat-panel-zro1.onrender.com';
+        evolutionService.baseUrl = 'https://warnat-api-6xdo.onrender.com';
+        global.fetch = async (url) => {
+          pingedUrls.push(String(url));
+          return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
+        };
         evolutionService.getInstanceStatus = async (name) => ({ success: true, instanceName: name, state: 'open' });
         evolutionService.request = async (path) => {
           if (String(path).startsWith('/webhook/find/')) return { ok: true, data: null };
@@ -1298,11 +1308,19 @@ async function runTests() {
           evolutionService.getInstanceStatus = origStatus;
           evolutionService.request = origReq;
           evolutionService.setWebhook = origSetWh;
+          global.fetch = origFetch;
+          evolutionService.baseUrl = origEvoBase;
+          if (origRenderUrl === undefined) delete process.env.RENDER_EXTERNAL_URL;
+          else process.env.RENDER_EXTERNAL_URL = origRenderUrl;
         }
 
         const row = (out.checked || []).find(c => c.instanceName === instName);
         assert(row && row.status === 'open' && row.webhookRestored === true, 'Deve detectar status open e restaurar webhook ausente');
         assert(restoredUrl === evolutionService.getDefaultWebhookUrl(), 'Deve configurar a URL oficial do webhook');
+        assert.strictEqual(out.panelPinged, true, 'Deve pingar RENDER_EXTERNAL_URL/api/health');
+        assert.strictEqual(out.evolutionPinged, true, 'Deve pingar URL pública da Evolution API');
+        assert(pingedUrls.includes('https://warnat-panel-zro1.onrender.com/api/health'));
+        assert(pingedUrls.includes('https://warnat-api-6xdo.onrender.com/'));
         const dbCheck = await query(`SELECT status FROM tenant_whatsapp_instances WHERE instance_name = $1`, [instName]);
         assert.strictEqual(dbCheck.rows[0].status, 'open');
       }
