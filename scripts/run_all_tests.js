@@ -919,14 +919,14 @@ async function runTests() {
       fn: async () => {
         // 1) EvolutionApiService não deve mutar baseUrl para serviço antigo em falha transitória
         const { EvolutionApiService } = require('../services/evolution.service');
-        const ev = new EvolutionApiService('https://warnat-api-6xdo.onrender.com', 'test-key');
+        const ev = new EvolutionApiService('https://api.warnattech.com.br', 'test-key');
         assert.strictEqual(ev.fallbackUrl, null);
         const origFetch = global.fetch;
         global.fetch = async () => { throw new Error('timeout simulado'); };
         const reqRes = await ev.request('/instance/connectionState/warnat-tech');
         global.fetch = origFetch;
         assert.strictEqual(reqRes.ok, false);
-        assert.strictEqual(ev.baseUrl, 'https://warnat-api-6xdo.onrender.com');
+        assert.strictEqual(ev.baseUrl, 'https://api.warnattech.com.br');
 
         // 2) Webhook resolve sessão existente BR com 8 dígitos quando chega payload com 9 dígitos (sem duplicar sessão)
         const webhookController = require('../controllers/webhook.controller');
@@ -1004,7 +1004,7 @@ async function runTests() {
       name: '32. Deduplicação de webhook duplo, retry BR 8/9 dígitos no envio e POST em restartInstance',
       fn: async () => {
         const { EvolutionApiService } = require('../services/evolution.service');
-        const ev = new EvolutionApiService('https://warnat-api-6xdo.onrender.com', 'test-key');
+        const ev = new EvolutionApiService('https://api.warnattech.com.br', 'test-key');
 
         // 1) restartInstance usa POST (não PUT)
         const origFetch = global.fetch;
@@ -1286,7 +1286,7 @@ async function runTests() {
         const pingedUrls = [];
 
         process.env.RENDER_EXTERNAL_URL = 'https://warnat-panel-zro1.onrender.com';
-        evolutionService.baseUrl = 'https://warnat-api-6xdo.onrender.com';
+        evolutionService.baseUrl = 'https://api.warnattech.com.br';
         global.fetch = async (url) => {
           pingedUrls.push(String(url));
           return { ok: true, status: 200, json: async () => ({ status: 'ok' }) };
@@ -1320,7 +1320,7 @@ async function runTests() {
         assert.strictEqual(out.panelPinged, true, 'Deve pingar RENDER_EXTERNAL_URL/api/health');
         assert.strictEqual(out.evolutionPinged, true, 'Deve pingar URL pública da Evolution API');
         assert(pingedUrls.includes('https://warnat-panel-zro1.onrender.com/api/health'));
-        assert(pingedUrls.includes('https://warnat-api-6xdo.onrender.com/'));
+        assert(pingedUrls.includes('https://api.warnattech.com.br/'));
         const dbCheck = await query(`SELECT status FROM tenant_whatsapp_instances WHERE instance_name = $1`, [instName]);
         assert.strictEqual(dbCheck.rows[0].status, 'open');
       }

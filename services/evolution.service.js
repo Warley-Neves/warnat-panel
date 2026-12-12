@@ -22,7 +22,7 @@ if (fs.existsSync(envPath)) {
 
 class EvolutionApiService {
   constructor(baseUrl = null, apiKey = null) {
-    this.primaryUrl = (baseUrl || process.env.SERVER_URL || envMap['SERVER_URL'] || 'https://warnat-api-6xdo.onrender.com').replace(/\/+$/, '');
+    this.primaryUrl = (baseUrl || process.env.SERVER_URL || envMap['SERVER_URL'] || 'https://api.warnattech.com.br').replace(/\/+$/, '');
     this.fallbackUrl = (process.env.FALLBACK_SERVER_URL || envMap['FALLBACK_SERVER_URL'] || '').replace(/\/+$/, '') || null;
     this.baseUrl = this.primaryUrl;
     this.apiKey = apiKey || process.env.AUTHENTICATION_API_KEY || envMap['AUTHENTICATION_API_KEY'] || 'SUA_CHAVE_GLOBAL_AQUI_123456';
