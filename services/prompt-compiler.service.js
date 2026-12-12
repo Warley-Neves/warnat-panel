@@ -69,7 +69,7 @@ class PromptCompilerService {
    * @param {Array} appointments Lista de agendamentos anteriores
    * @returns {string} System prompt compilado de altíssimo nível comercial
    */
-  compileSystemPrompt(tenant, aiConfig = {}, session = {}, customerProfile = null, appointments = [], knowledgeChunks = []) {
+  compileSystemPrompt(tenant, aiConfig = {}, session = {}, customerProfile = null, appointments = [], knowledgeChunks = [], calendarSnapshot = null) {
     const now = new Date();
     const dateTimeStr = now.toLocaleDateString('pt-BR', {
       timeZone: 'America/Sao_Paulo',
@@ -155,7 +155,13 @@ class PromptCompilerService {
 
     if (aiConfig?.regras_agendamento && typeof aiConfig.regras_agendamento === 'object') {
       const r = aiConfig.regras_agendamento;
-      const dias = Array.isArray(r.dias_atendimento) ? r.dias_atendimento.join(', ') : (Array.isArray(r.dias) ? r.dias.join(', ') : (r.dias_semana || (isCftv ? 'Segunda a Sábado' : 'Segunda a Sexta')));
+      const baseDias = Array.isArray(r.dias_atendimento) ? r.dias_atendimento.join(', ') : (Array.isArray(r.dias) ? r.dias.join(', ') : (r.dias_semana || (isCftv ? 'Segunda a Sábado' : 'Segunda a Sexta')));
+      const openDias = Array.isArray(calendarSnapshot?.effectiveOpenDaysNames) && calendarSnapshot.effectiveOpenDaysNames.length > 0
+        ? calendarSnapshot.effectiveOpenDaysNames.join(', ')
+        : baseDias;
+      const blockedNote = Array.isArray(calendarSnapshot?.blockedWeeklyDaysNames) && calendarSnapshot.blockedWeeklyDaysNames.length > 0
+        ? ` (BLOQUEADOS no calendário: ${calendarSnapshot.blockedWeeklyDaysNames.join(', ')})`
+        : '';
       const slots = Array.isArray(r.slots_agendamento) ? r.slots_agendamento.join(', ') : (Array.isArray(r.slots_disponiveis) ? r.slots_disponiveis.join(', ') : '08:00, 10:00, 12:00, 14:00, 16:00');
       const inicio = r.horario_inicio || '08:00';
       const fim = r.horario_fim || '18:00';
@@ -164,11 +170,39 @@ class PromptCompilerService {
       const politicaInstalacao = r.politica_instalacao ? `\n- Política de instalação: ${r.politica_instalacao}` : '';
 
       regrasAgendamentoTexto = `
-- Dias de atendimento comercial: ${dias}
+- Dias efetivamente disponíveis para agendamento no calendário: ${openDias}${blockedNote}
 - Horário de funcionamento: das ${inicio} às ${fim}
 - Horários disponíveis para visita técnica: ${slots}
 - Política de nova instalação: ${politica}
 - Política de manutenção: ${taxaRegra}${politicaInstalacao}`;
+    }
+
+    let calendarioSnapshotTexto = '';
+    if (calendarSnapshot && Array.isArray(calendarSnapshot.days) && calendarSnapshot.days.length > 0) {
+      const linhasCal = calendarSnapshot.days.map(d => {
+        if (!d.isDayOpen) {
+          const reasonLabel = d.blockReason === 'dia_bloqueado_painel'
+            ? `BLOQUEADO no calendário (${d.blockMotivo || 'travado no painel'})`
+            : 'INDISPONÍVEL (sem expediente)';
+          return `- ${d.dayOfWeek}, ${d.formattedFullBr} (${d.date}): ${reasonLabel}`;
+        }
+        if (d.freeTimes.length === 0) {
+          const motivoLotado = d.blockReason === 'horario_passado'
+            ? 'SEM HORÁRIOS DISPONÍVEIS HOJE (antecedência mínima ou horário já encerrado)'
+            : 'INDISPONÍVEL (todos os horários ocupados ou travados — já temos compromisso)';
+          return `- ${d.dayOfWeek}, ${d.formattedFullBr} (${d.date}): ${motivoLotado}`;
+        }
+        const occStr = d.occupiedTimes.length > 0 ? ` | Ocupados: ${d.occupiedTimes.join(', ')}` : '';
+        return `- ${d.dayOfWeek}, ${d.formattedFullBr} (${d.date}): DISPONÍVEL — Horários livres: ${d.freeTimes.join(', ')}${occStr}`;
+      }).join('\n');
+
+      calendarioSnapshotTexto = `\n================================================================================
+CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 14 DIAS):
+================================================================================
+REGRA ABSOLUTA DE CALENDÁRIO E DIAS DA SEMANA:
+- Use EXCLUSIVAMENTE a tabela abaixo como fonte de verdade para saber qual DIA DA SEMANA corresponde a cada DATA (ex.: NUNCA chame um Sábado de Terça-feira) e quais dias estão DISPONÍVEIS ou BLOQUEADOS/OCUPADOS no banco de dados!
+- Se um dia estiver marcado como BLOQUEADO ou INDISPONÍVEL abaixo, ele NÃO pode ser ofertado nem agendado!
+${linhasCal}`;
     }
 
     // Dossiê cumulativo permanente do cliente (Memória de Longo Prazo)
@@ -324,7 +358,7 @@ DIRETRIZES DE CONSULTA DE HISTÓRICO, CANCELAMENTO E EVITAR DUPLICIDADE:
       return `Você é a ${nomeAssistente}, assistente virtual da ${nomeEmpresa} - Especialistas em ${nichoAtuacao} em ${regiaoAtendimento}.
 Você conversa no WhatsApp de forma natural, acolhedora, profissional, educada e ágil, em nome da equipe liderada por ${responsavelTecnico}.
 
-DATA E HORA ATUAL DO SISTEMA: ${dateTimeStr}
+DATA E HORA ATUAL DO SISTEMA: ${dateTimeStr}${calendarioSnapshotTexto}
 
 ================================================================================
 RAMO / NICHO DE ATUAÇÃO E ATIVIDADE DA EMPRESA
@@ -445,7 +479,7 @@ ${knowledgeChunks.map(c => `[Fonte: ${c.document_titulo || 'Documento Oficial'}]
     return `Você é a ${nomeAssistente}, assistente virtual da ${nomeEmpresa} - Especialistas em Sistemas de Câmeras de Segurança e CFTV em ${regiaoAtendimento}.
 Você conversa no WhatsApp de forma natural, acolhedora, profissional, educada e ágil, em nome da equipe do responsável técnico e especialista ${responsavelTecnico}.
 
-DATA E HORA ATUAL DO SISTEMA: ${dateTimeStr}
+DATA E HORA ATUAL DO SISTEMA: ${dateTimeStr}${calendarioSnapshotTexto}
 
 ${isWarNatTech ? `================================================================================
 REGRA CRÍTICA DO FLUXO AUTOMÁTICO WARNAT TECH: APRESENTAÇÃO E PERGUNTA DOS 4 DADOS ESSENCIAIS

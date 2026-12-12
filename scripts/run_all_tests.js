@@ -1182,6 +1182,86 @@ async function runTests() {
         assert(prompt.includes('DUAS opções de dias livres'), 'Prompt deve exigir sempre 2 dias e 2 horários livres');
         assert(prompt.includes('na data em questão já temos compromisso'), 'Prompt deve instruir informar compromisso quando data estiver ocupada/bloqueada');
       }
+    },
+    {
+      name: '34. Snapshot real do calendário no prompt, bloqueio semanal respeitado e trava contra divergência dia-da-semana x data',
+      fn: async () => {
+        const tid = await createTempTenant('WarNat Tech Teste 34');
+        tempTenants.push(tid);
+        const sess = await createTempSession(tid, '343401');
+
+        // Trava semanal bloqueando terça, quarta, quinta e sexta (deixando apenas segunda e sábado abertos)
+        await query(
+          `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, dia_semana, dias_semana, tipo_acao, motivo)
+           VALUES ($1, NULL, NULL, 'semanal', 'terca', $2, 'bloquear', 'Bloqueado manualmente no painel')`,
+          [tid, JSON.stringify(['terca', 'quarta', 'quinta', 'sexta'])]
+        );
+
+        // 1) Snapshot do banco identifica corretamente apenas Segunda-feira e Sábado abertos
+        const snapshot = await aiEngine.getCalendarSnapshot(tid, 14);
+        assert(snapshot && snapshot.days.length === 14, 'Snapshot deve cobrir 14 dias');
+        assert(snapshot.blockedWeeklyDaysNames.includes('Terça-feira'), 'Terça-feira deve constar como bloqueada');
+        assert(snapshot.effectiveOpenDaysNames.includes('Segunda-feira') && snapshot.effectiveOpenDaysNames.includes('Sábado'), 'Segunda e Sábado devem constar livres');
+        assert(!snapshot.effectiveOpenDaysNames.includes('Terça-feira'), 'Terça não pode constar como dia disponível');
+
+        const promptWithCal = promptCompiler.compileSystemPrompt(
+          { id: tid, nome_empresa: 'WarNat Tech' },
+          { nome_assistente: 'Nat', regras_agendamento: { dias_atendimento: ['segunda', 'terca', 'quarta', 'quinta', 'sexta', 'sabado'], slots_agendamento: ['08:00', '10:00', '14:00'] } },
+          sess,
+          null,
+          [],
+          [],
+          snapshot
+        );
+        assert(promptWithCal.includes('CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 14 DIAS)'), 'Prompt deve conter tabela real do banco');
+        assert(promptWithCal.includes('BLOQUEADOS no calendário: Terça-feira'), 'Prompt deve refletir bloqueios semanais do banco');
+
+        // 2) Ao salvar os 4 dados essenciais em salvar_lead_qualificado, já retorna calendarSlots (sem terça..sexta!)
+        const qRes = await aiEngine.executeQualificationTool({
+          tenantId: tid,
+          instanceName: 'test-inst',
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          args: {
+            nome: 'Warley',
+            servico: 'Nova Instalação CFTV',
+            bairro_cidade: 'Barreiro / BH',
+            tipo_imovel: 'comércio',
+            principal_preocupacao: 'roubos',
+            faixa_investimento: 'R$ 4.000'
+          }
+        });
+        assert.strictEqual(qRes.has4Essential, true);
+        assert(qRes.calendarSlots && Array.isArray(qRes.calendarSlots.freeDays) && qRes.calendarSlots.freeDays.length === 2, 'Qualificação completa já deve devolver 2 dias livres reais do banco');
+        assert(qRes.calendarSlots.freeDays.every(d => d.dayOfWeek === 'Segunda-feira' || d.dayOfWeek === 'Sábado'), 'Dias livres só podem ser Segunda ou Sábado');
+
+        // 3) Trava dia_semana_divergente: se cliente pediu "terça" e tentarem gravar sábado, sistema bloqueia!
+        const nextSat = getNextWeekdayIso(6);
+        const nextTue = getNextWeekdayIso(2);
+        const mismatchAttempt = await aiEngine.executeBookAppointmentTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          historyMessages: [{ role: 'user', content: 'Pode ser na terça às 10h' }],
+          args: { date: nextSat, time: '10:00', clientName: 'Warley', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(mismatchAttempt.success, false);
+        assert.strictEqual(mismatchAttempt.error, 'dia_semana_divergente', 'Não pode gravar Sábado quando cliente pediu Terça');
+        assert(Array.isArray(mismatchAttempt.suggestedFreeDays) && mismatchAttempt.suggestedFreeDays.length === 2, 'Deve retornar 2 dias livres alternativos');
+
+        // 4) E se tentar gravar na próxima Terça bloqueada semanalmente, bloqueia por dia_bloqueado_painel!
+        const blockedTueAttempt = await aiEngine.executeBookAppointmentTool({
+          tenantId: tid,
+          sessionId: sess.id,
+          remoteJid: sess.remote_jid,
+          historyMessages: [{ role: 'user', content: 'Pode ser na terça às 10h' }],
+          args: { date: nextTue, time: '10:00', clientName: 'Warley', appointmentType: 'VISITA_TECNICA' }
+        });
+        assert.strictEqual(blockedTueAttempt.success, false);
+        assert.strictEqual(blockedTueAttempt.error, 'dia_bloqueado_painel', 'Terça bloqueada no calendário deve impedir marcação');
+        assert(Array.isArray(blockedTueAttempt.suggestedFreeDays) && blockedTueAttempt.suggestedFreeDays.length === 2, 'Deve sugerir 2 dias livres não bloqueados');
+        assert(blockedTueAttempt.suggestedFreeDays.every(d => d.dayOfWeek !== 'Terça-feira'), 'Sugestões nunca devem incluir dia bloqueado');
+      }
     }
   ];
 

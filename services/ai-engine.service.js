@@ -104,6 +104,18 @@ function getTodaySaoPauloIso(refDate = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+function parseDiasSemana(val) {
+  if (Array.isArray(val)) return val.map(v => String(v).toLowerCase().trim());
+  if (typeof val === 'string' && val.trim()) {
+    try {
+      const parsed = JSON.parse(val);
+      if (Array.isArray(parsed)) return parsed.map(v => String(v).toLowerCase().trim());
+    } catch {}
+    return val.split(',').map(v => v.trim().toLowerCase()).filter(Boolean);
+  }
+  return [];
+}
+
 /**
  * Avalia regras de agenda_bloqueios seguindo exatamente a precedência do painel/SQL:
  * liberar > bloquear, horário específico > dia inteiro, única > intervalo > semanal
@@ -116,7 +128,8 @@ function resolveLockFromList(locks, isoDate, daySlug, cleanTime = null) {
     if (rec === 'intervalo') {
       dateMatch = Boolean(l.data && isoDate >= l.data && (!l.data_fim || isoDate <= l.data_fim));
     } else if (rec === 'semanal') {
-      dateMatch = l.dia_semana === daySlug || (Array.isArray(l.dias_semana) && l.dias_semana.includes(daySlug));
+      const diasList = parseDiasSemana(l.dias_semana);
+      dateMatch = l.dia_semana === daySlug || diasList.includes(daySlug);
     } else {
       dateMatch = l.data === isoDate;
     }
@@ -931,7 +944,7 @@ class AiEngineService {
     );
 
     const configRes = await query(
-      `SELECT t.nome_empresa, c.whatsapp_notificacao_humana
+      `SELECT t.nome_empresa, c.whatsapp_notificacao_humana, c.objetivo_funil, c.tipo_negocio
        FROM tenants t
        LEFT JOIN tenant_ai_configs c ON c.tenant_id = t.id
        WHERE t.id = $1`,
@@ -994,6 +1007,31 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       }
     }
 
+    let calendarSlots = null;
+    const isSchedulingTenant = tenantInfo?.objetivo_funil === 'agendamento' || (!tenantInfo?.objetivo_funil && tenantInfo?.tipo_negocio !== 'produtos');
+    if (has4Essential && isSchedulingTenant) {
+      try {
+        const svcHint = String(dadosLead.servico || '').toLowerCase();
+        const isMaintHint = svcHint.includes('manuten') || svcHint.includes('repar') || svcHint.includes('consert');
+        const syntheticMsg = isMaintHint ? 'manutenção' : 'nova instalação';
+        const slotsRes = await this.executeGetSlotsTool({
+          tenantId,
+          sessionId,
+          historyMessages: [{ role: 'user', content: syntheticMsg }],
+          args: { skipQualificationGate: true }
+        });
+        if (slotsRes && slotsRes.success) {
+          calendarSlots = {
+            freeDays: slotsRes.freeDays || [],
+            slots: slotsRes.slots || [],
+            instruction: slotsRes.instruction
+          };
+        }
+      } catch (slotErr) {
+        console.warn('[AIEngine] Aviso ao pré-carregar slots após qualificação:', slotErr.message);
+      }
+    }
+
     return {
       success: true,
       message: has4Essential
@@ -1002,7 +1040,8 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       leadScore,
       has4Essential,
       notifSent,
-      lead: dadosLead
+      lead: dadosLead,
+      ...(calendarSlots ? { calendarSlots } : {})
     };
   }
 
@@ -1181,6 +1220,69 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   }
 
   /**
+   * Gera um retrato exato dos próximos N dias do calendário do sistema no banco de dados (Horário de Brasília)
+   * para eliminar confusão de dia da semana x data pela IA e refletir travas/agendamentos em tempo real.
+   */
+  async getCalendarSnapshot(tenantId, daysAhead = 14) {
+    try {
+      const [rules, activeLocks] = await Promise.all([
+        this.getTenantScheduleRules(tenantId),
+        this.getActiveScheduleLocks(tenantId)
+      ]);
+
+      const effectiveOpenDaysNames = [];
+      const blockedWeeklyDaysNames = [];
+      for (let idx = 0; idx < 7; idx++) {
+        const slug = DIAS_SEMANA_SLUGS[idx];
+        const weeklyLock = resolveLockFromList(activeLocks, '9999-12-31', slug, null);
+        const hasWeeklyBlock = weeklyLock && weeklyLock.tipo_recorrencia === 'semanal' && !weeklyLock.horario && weeklyLock.tipo_acao === 'bloquear';
+        const hasWeeklyRelease = activeLocks.some(l => l.tipo_recorrencia === 'semanal' && l.tipo_acao === 'liberar' && (l.dia_semana === slug || parseDiasSemana(l.dias_semana).includes(slug)));
+        if (hasWeeklyBlock && !hasWeeklyRelease) {
+          blockedWeeklyDaysNames.push(DIAS_SEMANA_NOMES[idx]);
+        } else if (rules.allowedIndices.includes(idx) || hasWeeklyRelease) {
+          effectiveOpenDaysNames.push(DIAS_SEMANA_NOMES[idx]);
+        }
+      }
+
+      const todayBrIso = getTodaySaoPauloIso();
+      const cursor = parseLocalDate(todayBrIso);
+      const days = [];
+
+      for (let i = 0; i < daysAhead; i++) {
+        const info = getDayOfWeekInfo(cursor);
+        const ev = await this.evaluateDateAvailability({
+          tenantId,
+          dateInfo: info,
+          rules,
+          activeLocks
+        });
+        days.push({
+          date: info.isoDate,
+          formattedBr: info.formattedBr,
+          formattedFullBr: info.formattedFullBr,
+          dayOfWeek: info.dayOfWeek,
+          isDayOpen: ev.isDayOpen,
+          blockReason: ev.blockReason,
+          blockMotivo: ev.blockMotivo,
+          freeTimes: ev.freeSlots.map(s => s.time),
+          occupiedTimes: ev.occupiedSlots
+        });
+        cursor.setDate(cursor.getDate() + 1);
+      }
+
+      return {
+        todayBrIso,
+        effectiveOpenDaysNames,
+        blockedWeeklyDaysNames,
+        days
+      };
+    } catch (err) {
+      console.warn('[AIEngine] Aviso ao gerar snapshot do calendário:', err.message);
+      return null;
+    }
+  }
+
+  /**
    * Executa Tool: get_available_calendar_slots
    */
   async executeGetSlotsTool({ tenantId, sessionId, historyMessages = [], args = {} }) {
@@ -1207,7 +1309,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     const isClearlyNew = allUserText.includes('nova instala') || allUserText.includes('instalar do zero') || allUserText.includes('câmeras novas') || allUserText.includes('não tenho câmera') || allUserText.includes('nao tenho camera') || allUserText.includes('instalação nova') || allUserText.includes('projeto novo') || allUserText.includes('quero instalar') || allAssistantText.includes('nova instalação') || allAssistantText.includes('nova instalacao');
     const isClearlyMaintenance = allUserText.includes('manuten') || allUserText.includes('consert') || allUserText.includes('repar') || allUserText.includes('parou de') || allUserText.includes('câmera queim') || allUserText.includes('arrumar') || allUserText.includes('já tenho câmera') || allUserText.includes('ja tenho') || allAssistantText.includes('manutenção') || allAssistantText.includes('manutencao');
 
-    if (!isClearlyNew && !isClearlyMaintenance) {
+    if (!args?.skipServiceCheck && !isClearlyNew && !isClearlyMaintenance) {
       console.log('[AIEngine] Bloqueio get_available_calendar_slots: cliente ainda não especificou se é Nova Instalação ou Manutenção.');
       return {
         success: false,
@@ -1466,7 +1568,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         tenantId,
         sessionId,
         historyMessages: baseHistory,
-        args: { excludeDates: [info.isoDate], skipQualificationGate: true }
+        args: { excludeDates: [info.isoDate], skipQualificationGate: true, skipServiceCheck: true }
       });
 
       if (dayEval.freeSlots.length > 0) {
@@ -1553,7 +1655,8 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         args: {
           excludeDates: sameDayFree.length === 0 ? [info.isoDate] : [],
           excludeSlots: [`${info.isoDate} ${cleanTime}`],
-          skipQualificationGate: true
+          skipQualificationGate: true,
+          skipServiceCheck: true
         }
       });
 
@@ -1682,6 +1785,50 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     const finalClientName = (clientName && clientName !== 'Cliente') ? clientName : (pushName || 'Cliente WhatsApp');
     const finalServiceType = serviceType || (appointmentType === 'INSTALACAO_CFTV' ? 'Instalação de Câmeras de Segurança' : 'Visita Técnica Gratuita');
 
+    // -1.5. Trava de consistência Dia da Semana x Data (impede a IA de agendar Sábado dizendo que é Terça)
+    const lastUserMessageObj = [...(historyMessages || [])].reverse().find(m => m && m.role === 'user' && m.content);
+    if (lastUserMessageObj) {
+      const uLower = String(lastUserMessageObj.content).toLowerCase();
+      const explicitDatesInMsg = extractDatesFromText(lastUserMessageObj.content);
+      const weekdayChecks = [
+        { idx: 0, name: 'Domingo', re: /\bdomingo\b/i },
+        { idx: 1, name: 'Segunda-feira', re: /\bsegunda(?:-feira)?\b/i },
+        { idx: 2, name: 'Terça-feira', re: /\bter[çc]a(?:-feira)?\b/i },
+        { idx: 3, name: 'Quarta-feira', re: /\bquarta(?:-feira)?\b/i },
+        { idx: 4, name: 'Quinta-feira', re: /\bquinta(?:-feira)?\b/i },
+        { idx: 5, name: 'Sexta-feira', re: /\bsexta(?:-feira)?\b/i },
+        { idx: 6, name: 'Sábado', re: /\bs[aá]bado\b/i }
+      ];
+      const namedWeekdays = weekdayChecks.filter(w => w.re.test(uLower));
+      if (namedWeekdays.length === 1 && explicitDatesInMsg.length === 0 && info.dayIndex !== namedWeekdays[0].idx) {
+        console.warn(`[AIEngine] Bloqueio book_appointment (dia_semana_divergente): cliente pediu "${namedWeekdays[0].name}" mas IA tentou agendar ${cleanDate} (${info.dayOfWeek}).`);
+        const curW = parseLocalDate(getTodaySaoPauloIso());
+        curW.setDate(curW.getDate() + 1);
+        for (let st = 0; st < 14; st++) {
+          if (curW.getDay() === namedWeekdays[0].idx) break;
+          curW.setDate(curW.getDate() + 1);
+        }
+        const targetWeekdayIso = getDayOfWeekInfo(curW).isoDate;
+        const nextSlots = await this.executeGetSlotsTool({
+          tenantId,
+          sessionId,
+          historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
+          args: { fromDate: targetWeekdayIso, skipQualificationGate: true, skipServiceCheck: true }
+        });
+        return {
+          success: false,
+          error: 'dia_semana_divergente',
+          date: cleanDate,
+          actualDayOfWeek: info.dayOfWeek,
+          requestedWeekday: namedWeekdays[0].name,
+          suggestedSlots: nextSlots.slots || [],
+          suggestedFreeDays: nextSlots.freeDays || [],
+          message: `A data ${info.formattedBr} é ${info.dayOfWeek}, não ${namedWeekdays[0].name}. O agendamento não foi gravado.`,
+          instruction: `ERRO DE CALENDÁRIO BLOQUEADO PELO SISTEMA: você tentou marcar em ${info.formattedBr}, que cai em *${info.dayOfWeek}*, enquanto o cliente pediu *${namedWeekdays[0].name}*! NÃO confirme ${info.formattedBr} como ${namedWeekdays[0].name}. Consulte o calendário oficial, informe se ${namedWeekdays[0].name} está bloqueada/ocupada e ofereça as opções reais de \`suggestedFreeDays\`.`
+        };
+      }
+    }
+
     // -1. Regra Exclusiva WarNat Tech: Jamais instalar no mesmo dia; exige Visita Técnica prévia e aprovação do orçamento
     const installCheck = await this.validateWarNatTechInstallationPolicy({
       tenantId,
@@ -1725,7 +1872,8 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
           args: {
             excludeDates: lock.horario ? [] : [cleanDate],
             excludeSlots: lock.horario ? [`${cleanDate} ${cleanTime}`] : [],
-            skipQualificationGate: true
+            skipQualificationGate: true,
+            skipServiceCheck: true
           }
         });
         const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
@@ -1777,7 +1925,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         tenantId,
         sessionId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: { excludeDates: [cleanDate], skipQualificationGate: true }
+        args: { excludeDates: [cleanDate], skipQualificationGate: true, skipServiceCheck: true }
       });
       const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
 
@@ -1880,7 +2028,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         tenantId,
         sessionId,
         historyMessages: historyMessages.length > 0 ? historyMessages : [{ role: 'user', content: 'nova instalação' }],
-        args: { excludeSlots: [`${cleanDate} ${cleanTime}`], excludeDates: [cleanDate], skipQualificationGate: true }
+        args: { excludeSlots: [`${cleanDate} ${cleanTime}`], excludeDates: [cleanDate], skipQualificationGate: true, skipServiceCheck: true }
       });
       const altText = (nextSlots.freeDays || []).map(d => d.description).join(' | ');
 
@@ -2245,8 +2393,11 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       console.warn('[AIEngine] Aviso ao buscar Base de Conhecimento:', ragErr.message);
     }
 
-    // Compila System Prompt Dinâmico de Alto Nível com RAG
-    const systemPrompt = promptCompiler.compileSystemPrompt(tenant, aiConfig, session, customerProfile, appointments, relevantKnowledge);
+    // 2.5 Snapshot real do calendário do banco de dados (próximos 14 dias em Brasília)
+    const calendarSnapshot = await this.getCalendarSnapshot(tenantId, 14);
+
+    // Compila System Prompt Dinâmico de Alto Nível com RAG e Calendário Real do Banco
+    const systemPrompt = promptCompiler.compileSystemPrompt(tenant, aiConfig, session, customerProfile, appointments, relevantKnowledge, calendarSnapshot);
 
     // 3. Carrega Histórico Recente expandido (até 50 mensagens para leitura completa do contexto)
     const historyRes = await query(
@@ -2329,6 +2480,9 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     );
     const canProactiveSchedule = !isWarNatTechTenantCtx || qualificacaoCompleta;
 
+    let bookingBlockedThisTurn = false;
+    let lastBlockedBookResult = null;
+
     if (isCancel) {
       console.log(`[AIEngine] Gatilho proativo: Intenção de cancelamento detectada para ${remoteJid}.`);
       const cancelResult = await this.executeCancelAppointmentTool({
@@ -2363,6 +2517,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
         sessionId,
         remoteJid,
         pushName,
+        historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
         args: {
           date: bookingReq.date,
           time: bookingReq.time,
@@ -2371,6 +2526,11 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
           serviceType: isInstallation ? 'Instalação de Câmeras de Segurança' : 'Visita Técnica Gratuita'
         }
       });
+
+      if (!bookResult || bookResult.success === false) {
+        bookingBlockedThisTurn = true;
+        lastBlockedBookResult = bookResult;
+      }
 
       messagesToSend.push({
         role: 'assistant',
@@ -2425,7 +2585,17 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const isClearlyNew = allUserText.includes('nova instala') || allUserText.includes('instalar do zero') || allUserText.includes('câmeras novas') || allUserText.includes('não tenho câmera') || allUserText.includes('nao tenho camera') || allUserText.includes('instalação nova') || allUserText.includes('projeto novo') || allUserText.includes('quero instalar');
     const isClearlyMaintenance = allUserText.includes('manuten') || allUserText.includes('consert') || allUserText.includes('repar') || allUserText.includes('parou de') || allUserText.includes('câmera queim') || allUserText.includes('arrumar') || allUserText.includes('já tenho câmera') || allUserText.includes('ja tenho');
     const hasMentionedDateInCurrentMsg = extractDatesFromText(userMessage).length > 0;
-    const isAppointmentReq = hasMentionedDateInCurrentMsg || allUserText.includes('agendar visita') || allUserText.includes('marcar visita') || allUserText.includes('horário livre') || allUserText.includes('horario livre') || allUserText.includes('vaga na agenda') || allUserText.includes('outro dia') || allUserText.includes('outra data') || allUserText.includes('outro sábado') || allUserText.includes('outro sabado') || allUserText.includes('mais pra frente') || allUserText.includes('mais para frente');
+    const curWeekdayPatterns = [
+      { idx: 0, re: /\bdomingo\b/i },
+      { idx: 1, re: /\bsegunda(?:-feira)?\b/i },
+      { idx: 2, re: /\bter[çc]a(?:-feira)?\b/i },
+      { idx: 3, re: /\bquarta(?:-feira)?\b/i },
+      { idx: 4, re: /\bquinta(?:-feira)?\b/i },
+      { idx: 5, re: /\bsexta(?:-feira)?\b/i },
+      { idx: 6, re: /\bs[aá]bado\b/i }
+    ];
+    const mentionedWeekdayMatch = curWeekdayPatterns.find(p => p.re.test(userMessage));
+    const isAppointmentReq = hasMentionedDateInCurrentMsg || Boolean(mentionedWeekdayMatch) || allUserText.includes('agendar visita') || allUserText.includes('marcar visita') || allUserText.includes('horário livre') || allUserText.includes('horario livre') || allUserText.includes('vaga na agenda') || allUserText.includes('outro dia') || allUserText.includes('outra data') || allUserText.includes('outro sábado') || allUserText.includes('outro sabado') || allUserText.includes('mais pra frente') || allUserText.includes('mais para frente');
 
     const isSchedulingTenant = aiConfig.objetivo_funil === 'agendamento' || (!aiConfig.objetivo_funil && !String(tenant.nome_empresa).toLowerCase().includes('velas') && aiConfig.tipo_negocio !== 'produtos');
     const needsSlots = isSchedulingTenant && (isClearlyNew || isClearlyMaintenance || isAppointmentReq) && !isCancel && !(bookingReq && canProactiveSchedule) && !isConsultar
@@ -2433,11 +2603,21 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
 
     if (needsSlots) {
       console.log(`[AIEngine] Gatilho proativo: Cliente qualificado para horários. Consultando agenda em tempo real...`);
+      let proactiveFromDate = null;
+      if (!hasMentionedDateInCurrentMsg && mentionedWeekdayMatch && !ANOTHER_DATE_INTENTS.some(r => r.test(userMessage))) {
+        const wdCur = parseLocalDate(getTodaySaoPauloIso());
+        wdCur.setDate(wdCur.getDate() + 1);
+        for (let st = 0; st < 14; st++) {
+          if (wdCur.getDay() === mentionedWeekdayMatch.idx) break;
+          wdCur.setDate(wdCur.getDate() + 1);
+        }
+        proactiveFromDate = getDayOfWeekInfo(wdCur).isoDate;
+      }
       const slotsResult = await this.executeGetSlotsTool({
         tenantId,
         sessionId,
         historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
-        args: {}
+        args: proactiveFromDate ? { fromDate: proactiveFromDate } : {}
       });
 
       if (slotsResult && slotsResult.success) {
@@ -2537,14 +2717,30 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
               historyMessages: [...historyMessages, { role: 'user', content: userMessage }]
             });
           } else if (fnName === 'book_appointment') {
-            toolResult = await this.executeBookAppointmentTool({
-              tenantId,
-              sessionId,
-              remoteJid,
-              pushName,
-              historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
-              args: fnArgs
-            });
+            if (bookingBlockedThisTurn) {
+              console.warn(`[AIEngine] Bloqueio de segurança: IA tentou re-agendar outra data (${fnArgs?.date}) no mesmo turno sem confirmação do cliente.`);
+              toolResult = {
+                success: false,
+                error: 'confirmacao_cliente_obrigatoria',
+                message: 'A data pedida pelo cliente está bloqueada/indisponível no calendário. NÃO é permitido agendar outra data automaticamente sem o cliente aceitar primeiro!',
+                suggestedSlots: lastBlockedBookResult?.suggestedSlots || [],
+                suggestedFreeDays: lastBlockedBookResult?.suggestedFreeDays || [],
+                instruction: 'Informe claramente que a data pedida pelo cliente está bloqueada/indisponível no sistema e apresente as 2 opções de dias e horários livres para ele escolher.'
+              };
+            } else {
+              toolResult = await this.executeBookAppointmentTool({
+                tenantId,
+                sessionId,
+                remoteJid,
+                pushName,
+                historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
+                args: fnArgs
+              });
+              if (!toolResult || toolResult.success === false) {
+                bookingBlockedThisTurn = true;
+                lastBlockedBookResult = toolResult;
+              }
+            }
           } else if (fnName === 'save_client_details') {
             toolResult = await this.executeSaveClientDetailsTool({
               tenantId,
