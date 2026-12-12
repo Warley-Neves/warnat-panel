@@ -468,8 +468,8 @@ Durante a conversa, identifique com naturalidade:
 3. A LOCALIZAÇÃO ou endereço para entrega/atendimento.
 4. O NÍVEL DE URGÊNCIA ou prazo desejado.
 
-👉 Assim que você souber o Nome, o Interesse e o Bairro/Cidade do cliente:
-VOCÊ DEVE CHAMAR A FERRAMENTA "salvar_lead_qualificado"! Ela registra o cliente no CRM e notifica a equipe imediatamente no WhatsApp.`;
+👉 Assim que você souber o Nome, o Interesse e a Localização (${aiConfigRequiresFullAddress(aiConfig) ? 'endereço completo com rua, número, bairro e cidade' : 'Bairro/Cidade ou Endereço'}) do cliente:
+VOCÊ DEVE CHAMAR A FERRAMENTA "salvar_lead_qualificado"! Ela registra o cliente no CRM e notifica a equipe imediatamente no WhatsApp.${aiConfig?.diretrizes_funil || aiConfig?.politicas_comerciais || aiConfig?.instrucoes_personalizadas ? `\n\n⚠️ REGRA SUPREMA DO PAINEL: Siga sempre com prioridade máxima o texto configurado pelo administrador em diretrizes_funil, pergunta_inicial_qualificacao, politicas_comerciais e instrucoes_personalizadas acima, ignorando padrões antigos do histórico caso tenham sido alterados.` : ''}`;
     }
 
     const requiresFullAddress = aiConfigRequiresFullAddress(aiConfig);
@@ -496,8 +496,11 @@ VOCÊ DEVE CHAMAR A FERRAMENTA "salvar_lead_qualificado"! Ela registra o cliente
     if (aiConfig?.instrucoes_personalizadas) {
       painelExtrasLines.push(`- Instruções adicionais definidas no painel:\n${aiConfig.instrucoes_personalizadas}`);
     }
+    if (aiConfig?.regras_agendamento?.politica_agendamento) {
+      painelExtrasLines.push(`- Política de agendamento definida no painel: ${aiConfig.regras_agendamento.politica_agendamento}`);
+    }
     const painelConfigBlock = painelExtrasLines.length > 0
-      ? `\n================================================================================\nCONFIGURAÇÕES DEFINIDAS PELO USUÁRIO NO PAINEL (ACATAR COM PRIORIDADE MÁXIMA):\n================================================================================\nAs instruções abaixo foram configuradas diretamente no painel e DEVEM ser seguidas imediatamente nas respostas (em caso de regra mais específica ou detalhada como exigir endereço completo com rua e número, horários, perguntas ou condições comerciais, prevalece o que está configurado aqui):\n${painelExtrasLines.join('\n')}\n`
+      ? `\n\n================================================================================\n⚠️ REGRA SUPREMA DO PAINEL (PREVALECE SOBRE HISTÓRICO, RAG E TEXTO PADRÃO ACIMA):\n================================================================================\nAs configurações abaixo foram editadas diretamente pelo administrador no painel${aiConfig?.updated_at ? ` (atualizado em ${aiConfig.updated_at})` : ''}. Se qualquer mensagem anterior da conversa, texto padrão acima ou documento da base de conhecimento (RAG) divergir do que está definido aqui (por exemplo, pedir apenas bairro/cidade quando o painel exige endereço completo com rua, número, bairro e cidade), IGNORE a regra antiga e OBEDEÇA EXCLUSIVAMENTE as configurações abaixo:\n${painelExtrasLines.join('\n')}`
       : '';
 
     const regraQualificacaoTexto = isWarNatTech
@@ -737,12 +740,11 @@ REGRAS RÍGIDAS DE OURO DA AGENDA (ZERO CONFLITO / ANTI-CHOQUE)
    - Logo depois de confirmar um agendamento, peça de forma simpática o ENDEREÇO COMPLETO do local (rua, número, bairro e ponto de referência) e o nome completo.
    - Assim que o cliente informar o endereço, chame a ferramenta "save_client_details" para gravar na agenda e no CRM, e confirme que está tudo anotado.
 
-${painelConfigBlock}
 ${regraQualificacaoTexto}
 
 REGRAS DE FUNCIONAMENTO DO TENANT:
 ${regrasAgendamentoTexto}
-${instrucoesExtras}${dossieClienteTexto}${agendamentosTexto}${leadSessaoTexto}${ragTexto}`;
+${instrucoesExtras}${dossieClienteTexto}${agendamentosTexto}${leadSessaoTexto}${ragTexto}${painelConfigBlock}`;
   }
 }
 

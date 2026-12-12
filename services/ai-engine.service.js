@@ -305,6 +305,47 @@ function extractDatesFromText(text) {
   return dates;
 }
 
+function buildToolsDefinitions(aiConfig = {}) {
+  const requiresFull = promptCompiler.aiConfigRequiresFullAddress(aiConfig);
+  const locText = requiresFull
+    ? 'endereço completo (rua, número, bairro e cidade em BH ou RMBH)'
+    : 'bairro/cidade em BH ou RMBH';
+
+  return TOOLS_DEFINITIONS.map((tool) => {
+    if (tool.function?.name === 'salvar_lead_qualificado') {
+      return {
+        ...tool,
+        function: {
+          ...tool.function,
+          description: `Salva os dados do lead após qualificação comercial (nome, serviço de interesse, ${locText}, tipo de imóvel, principal preocupação, faixa de investimento pretendida, urgência e observações). Dispara alerta estruturado para o WhatsApp da equipe técnica.`,
+          parameters: {
+            ...tool.function.parameters,
+            properties: {
+              ...tool.function.parameters.properties,
+              bairro_cidade: {
+                type: 'string',
+                description: requiresFull
+                  ? 'Endereço completo do imóvel (rua, número, bairro e cidade em BH ou RMBH) conforme exigido no painel'
+                  : 'Bairro e cidade (ou endereço completo com rua, número, bairro e cidade quando configurado/informado)'
+              }
+            }
+          }
+        }
+      };
+    }
+    if (tool.function?.name === 'get_available_calendar_slots') {
+      return {
+        ...tool,
+        function: {
+          ...tool.function,
+          description: `Consulta a agenda interna do painel da automação em tempo real (respeitando dias, horários, bloqueios, liberações e compromissos já marcados) e retorna SEMPRE 2 opções de dias livres e horários livres verificados. ATENÇÃO OBRIGATÓRIA: Use esta função SOMENTE DEPOIS que o cliente já tiver esclarecido se o serviço é para NOVA INSTALAÇÃO ou MANUTENÇÃO E, para a WarNat Tech, SOMENTE APÓS os 4 dados essenciais terem sido coletados (${locText}, tipo de imóvel, principal preocupação e faixa de investimento). NUNCA chame em saudações iniciais.`
+        }
+      };
+    }
+    return tool;
+  });
+}
+
 // ------------------------------------------------------------------------------
 // DEFINIÇÃO DAS 6 TOOLS OFICIAIS (FUNCTION CALLING)
 // ------------------------------------------------------------------------------
@@ -2571,6 +2612,38 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       }
     }
 
+    const dynamicTools = buildToolsDefinitions(aiConfig);
+    const dlSess = session?.dados_lead || {};
+    const requiresFullAddressForTurn = promptCompiler.aiConfigRequiresFullAddress(aiConfig);
+    const hasValidAddressForTurn = promptCompiler.isLeadAddressSatisfied(dlSess, aiConfig, customerProfile);
+
+    // Reforço pós-histórico: garante que edições recentes no painel prevaleçam sobre mensagens antigas do chat e RAG
+    const activePanelDirectives = [];
+    if (aiConfig?.nome_assistente) activePanelDirectives.push(`Nome da assistente: ${aiConfig.nome_assistente}`);
+    if (aiConfig?.taxa_manutencao_reais !== undefined && aiConfig?.taxa_manutencao_reais !== null) {
+      activePanelDirectives.push(`Taxa de manutenção configurada: R$ ${Number(aiConfig.taxa_manutencao_reais).toFixed(2).replace('.', ',')}`);
+    }
+    if (aiConfig?.diretrizes_funil) activePanelDirectives.push(`Diretrizes do funil configuradas: ${aiConfig.diretrizes_funil}`);
+    if (aiConfig?.pergunta_inicial_qualificacao) activePanelDirectives.push(`Pergunta inicial configurada: ${aiConfig.pergunta_inicial_qualificacao}`);
+    if (aiConfig?.politicas_comerciais) activePanelDirectives.push(`Políticas comerciais: ${aiConfig.politicas_comerciais}`);
+    if (aiConfig?.instrucoes_personalizadas) activePanelDirectives.push(`Instruções adicionais: ${aiConfig.instrucoes_personalizadas}`);
+    if (aiConfig?.servicos_recusados) activePanelDirectives.push(`Serviços fora de escopo/recusados: ${aiConfig.servicos_recusados}`);
+    if (aiConfig?.regras_agendamento?.politica_agendamento) activePanelDirectives.push(`Política de agendamento: ${aiConfig.regras_agendamento.politica_agendamento}`);
+    if (requiresFullAddressForTurn && !hasValidAddressForTurn) {
+      activePanelDirectives.push('OBRIGATÓRIO AGORA: A configuração atual exige ENDEREÇO COMPLETO (rua, número, bairro e cidade em BH ou RMBH). Ao perguntar a localização, peça explicitamente o *endereço completo (rua, número, bairro e cidade)* — JAMAIS peça apenas bairro e cidade! Colete UMA pergunta por vez.');
+    }
+
+    if (activePanelDirectives.length > 0) {
+      const panelEnforcementMsg = {
+        role: 'system',
+        content: `ATUALIZAÇÃO E PRECEDÊNCIA DO PAINEL: Mesmo que respostas anteriores do assistente no histórico acima tenham seguido regras antigas (como pedir apenas "bairro e cidade"), IGNORE os padrões antigos do histórico e responda seguindo ESTRITAMENTE as configurações atuais do painel:\n- ${activePanelDirectives.join('\n- ')}`
+      };
+      const insertIdx = (!isAfterHoursResume && messagesToSend.length > 1 && messagesToSend[messagesToSend.length - 1]?.role === 'user')
+        ? messagesToSend.length - 1
+        : messagesToSend.length;
+      messagesToSend.splice(insertIdx, 0, panelEnforcementMsg);
+    }
+
     console.log(`[AIEngine] Chamando OpenAI (gpt-4o-mini) para ${remoteJid} com histórico de ${historyMessages.length} msgs...`);
 
     // ============================================================================
@@ -2581,9 +2654,8 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const isConsultar = this.detectConsultarHistoricoRequest(userMessage);
 
     const isWarNatTechTenantCtx = isWarNatTechTenant(tenantId, tenant?.nome_empresa);
-    const dlSess = session?.dados_lead || {};
     const qualificacaoCompleta = Boolean(
-      promptCompiler.isLeadAddressSatisfied(dlSess, aiConfig, customerProfile) &&
+      hasValidAddressForTurn &&
       dlSess.tipo_imovel &&
       (dlSess.principal_preocupacao || dlSess.preocupacao) &&
       (dlSess.faixa_investimento || dlSess.investimento)
@@ -2772,7 +2844,7 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
         response = await this.openai.chat.completions.create({
           model: 'gpt-4o-mini',
           messages: messagesToSend,
-          tools: TOOLS_DEFINITIONS,
+          tools: dynamicTools,
           tool_choice: 'auto',
           temperature: 0.3
         });
@@ -2912,6 +2984,48 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     if (!finalAssistantText || !finalAssistantText.trim()) {
       console.warn('[AIEngine] LLM não retornou texto final legível.');
       return null;
+    }
+
+    // Guarda de conformidade pós-geração: garante que endereço completo (rua, número, bairro e cidade)
+    // seja respeitado mesmo se o histórico antigo induzir o modelo a pedir apenas "bairro e cidade"
+    const askedBairroWithoutStreet =
+      requiresFullAddressForTurn &&
+      !hasValidAddressForTurn &&
+      /\bbairro\b/i.test(finalAssistantText) &&
+      !/(endere[cç]o\s+completo|\brua\b|logradouro|rua\s*,?\s*n[uú]mero)/i.test(finalAssistantText);
+
+    if (askedBairroWithoutStreet && this.openai) {
+      console.warn(`[AIEngine] Correção automática de conformidade: resposta pediu apenas bairro apesar do painel exigir endereço completo.`);
+      try {
+        const rewriteRes = await this.openai.chat.completions.create({
+          model: 'gpt-4o-mini',
+          temperature: 0.1,
+          messages: [
+            {
+              role: 'system',
+              content: `Você é um revisor estrito de conformidade do painel administrativo. A configuração atual salva no painel pelo administrador exige:
+- ${aiConfig?.diretrizes_funil || 'Solicitar endereço completo (rua, número, bairro e cidade em BH ou RMBH), uma pergunta por vez.'}
+Reescreva a resposta rascunho abaixo mantendo exatamente o mesmo acolhimento, valores/taxas e naturalidade de WhatsApp, MAS exigindo explicitamente o *endereço completo (rua, número, bairro e cidade em BH ou RMBH)* no lugar de "bairro e cidade" (e fazendo uma pergunta objetiva por vez).`
+            },
+            {
+              role: 'user',
+              content: `Rascunho original para corrigir:\n\n${finalAssistantText}`
+            }
+          ]
+        });
+        const rewritten = rewriteRes.choices?.[0]?.message?.content?.trim();
+        if (rewritten) {
+          finalAssistantText = rewritten;
+        }
+      } catch (rewriteErr) {
+        console.warn('[AIEngine] Falha ao reescrever resposta para conformidade de endereço completo:', rewriteErr.message);
+      }
+
+      if (/\bbairro\b/i.test(finalAssistantText) && !/(endere[cç]o\s+completo|\brua\b|logradouro)/i.test(finalAssistantText)) {
+        finalAssistantText = finalAssistantText
+          .replace(/Em qual bairro e cidade[^?\n]*\?/gi, 'Qual é o *endereço completo* do imóvel (*rua, número, bairro e cidade em BH ou RMBH*)?')
+          .replace(/\bbairro e cidade\b/gi, 'endereço completo (rua, número, bairro e cidade)');
+      }
     }
 
     finalAssistantText = formatAutomationStartSignature(finalAssistantText, aiConfig);

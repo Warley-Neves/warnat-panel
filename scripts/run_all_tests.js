@@ -1464,6 +1464,105 @@ async function runTests() {
         const gateFull = await aiEngine.checkWarNatQualificationGate({ tenantId: tid, sessionId: sess.id });
         assert.strictEqual(gateFull.blocked, false, 'Gate deve liberar agenda após endereço completo salvo');
       }
+    },
+    {
+      name: '37. Precedência pós-histórico e guarda automática de conformidade no processTurn (corrige rascunho que pedir apenas bairro)',
+      fn: async () => {
+        const { handleV2Routes } = require('../panel/routes/v2.routes');
+        const authService = require('../database/auth.service');
+
+        const tid = await createTempTenant('WarNat Tech Teste Guarda Resposta');
+        tempTenants.push(tid);
+
+        const userId = crypto.randomUUID();
+        const uniqueEmail = `guardtest_${Date.now()}@warnat.local`;
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Tester Guard', $3, 'hash_placeholder', 'admin', true, now(), 'v1.0')`,
+          [userId, tid, uniqueEmail]
+        );
+        const token = authService.generateToken({ id: userId, tenant_id: tid, email: uniqueEmail, role: 'admin', nome: 'Tester Guard' });
+
+        let putStatus = 0;
+        const mockReq = { headers: { authorization: `Bearer ${token}` }, socket: { remoteAddress: '127.0.0.1' } };
+        const mockRes = { writeHead: (code) => { putStatus = code; }, end: () => {} };
+        await handleV2Routes(mockReq, mockRes, '/api/v2/tenant/ai-config', 'PUT', {
+          diretrizes_funil: '1. Solicitar endereço completo (rua, número, bairro e cidade em BH ou RMBH).',
+          taxa_manutencao_reais: 140
+        });
+        assert.strictEqual(putStatus, 200);
+
+        const sess = await createTempSession(tid, '9937');
+        await query(
+          `INSERT INTO chat_messages (session_id, tenant_id, role, content)
+           VALUES ($1, $2, 'assistant', '1. Em qual bairro e cidade em BH ou RMBH será realizada a manutenção?')`,
+          [sess.id, tid]
+        );
+
+        const origOpenAi = aiEngine.openai;
+        const origPresence = evolutionService.sendPresence;
+        let callIdx = 0;
+        const capturedRequests = [];
+        let sentText = '';
+
+        aiEngine.openai = {
+          chat: {
+            completions: {
+              create: async (reqPayload) => {
+                callIdx++;
+                capturedRequests.push(reqPayload);
+                if (callIdx === 1) {
+                  // Simula modelo imitando histórico antigo pedindo apenas bairro e cidade
+                  return {
+                    choices: [{
+                      message: {
+                        content: 'Perfeito! Para a manutenção, qual é o bairro e cidade em BH ou RMBH?'
+                      }
+                    }]
+                  };
+                }
+                return {
+                  choices: [{
+                    message: {
+                      content: 'Perfeito! Para a manutenção, qual é o endereço completo (rua, número, bairro e cidade em BH ou RMBH)?'
+                    }
+                  }]
+                };
+              }
+            }
+          }
+        };
+        evolutionService.sendPresence = async () => ({ success: true });
+        evolutionService.sendTextMessage = async (inst, jid, text) => {
+          sentText = text;
+          return { success: true, key: { id: 'guard-test-1' } };
+        };
+
+        try {
+          await aiEngine.processTurn({
+            tenantId: tid,
+            instanceName: 'test-inst',
+            sessionId: sess.id,
+            remoteJid: sess.remote_jid,
+            pushName: 'Cliente Guard',
+            userMessage: 'Quero manutenção de 9 câmeras',
+            isAudio: false
+          });
+        } finally {
+          aiEngine.openai = origOpenAi;
+          evolutionService.sendPresence = origPresence;
+        }
+
+        // Verifica que na 1ª chamada já havia reforço pós-histórico e tool dinâmica com endereço completo
+        const firstReq = capturedRequests[0];
+        assert(firstReq.messages.some(m => m.role === 'system' && m.content.includes('ENDEREÇO COMPLETO')), 'Deve enviar reforço system pós-histórico');
+        const slotsTool = (firstReq.tools || []).find(t => t.function?.name === 'get_available_calendar_slots');
+        assert(slotsTool && slotsTool.function.description.includes('endereço completo'), 'Schema da tool deve refletir endereço completo');
+
+        // Verifica que o guarda de conformidade reescreveu o rascunho com bairro para exigir endereço completo
+        assert.strictEqual(callIdx, 2, 'Guarda de conformidade deve acionar reescrita quando modelo pedir apenas bairro');
+        assert(sentText.includes('endereço completo') && sentText.includes('rua, número'), 'Resposta final entregue ao cliente deve exigir endereço completo com rua e número');
+      }
     }
   ];
 
