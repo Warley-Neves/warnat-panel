@@ -1912,6 +1912,16 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   async executeBookAppointmentTool({ tenantId, sessionId, remoteJid, pushName, historyMessages = [], args }) {
     const { date, time, clientName, address = 'Endereço a confirmar', appointmentType = 'VISITA_TECNICA', serviceType, notes = '' } = args;
 
+    let resolvedAddress = (address && address !== 'Endereço a confirmar') ? String(address).trim() : '';
+    if (!resolvedAddress && sessionId) {
+      try {
+        const sAddrRes = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+        const dl = sAddrRes.rows[0]?.dados_lead || {};
+        resolvedAddress = String(dl.endereco_completo || dl.bairro_cidade || '').trim();
+      } catch (e) {}
+    }
+    if (!resolvedAddress) resolvedAddress = 'Endereço a confirmar';
+
     const info = getDayOfWeekInfo(date);
     const cleanDate = info.isoDate;
     const cleanTime = (time || '08:00').substring(0, 5);
@@ -2123,9 +2133,9 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
             console.log(`[AIEngine] Reagendando visita existente (${existing.id}) para ${apptDate.toISOString()} sem duplicidade.`);
             await client.query(
               `UPDATE appointments 
-               SET data_agendada = $1, tipo_agendamento = $2, endereco = COALESCE($3, endereco), observacoes = $4
+               SET data_agendada = $1, tipo_agendamento = $2, endereco = COALESCE(NULLIF($3, 'Endereço a confirmar'), endereco), observacoes = $4
                WHERE id = $5 AND tenant_id = $6`,
-              [apptDate, appointmentType, address, notes, existing.id, tenantId]
+              [apptDate, appointmentType, resolvedAddress, notes, existing.id, tenantId]
             );
             apptId = existing.id;
             isReschedule = true;
@@ -2136,7 +2146,7 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
                tenant_id, remote_jid, servico, data_agendada, status, tipo_agendamento, endereco, observacoes
              ) VALUES ($1, $2, $3, $4, 'agendado', $5, $6, $7)
              RETURNING id`,
-            [tenantId, remoteJid, finalServiceType, apptDate, appointmentType, address, notes]
+            [tenantId, remoteJid, finalServiceType, apptDate, appointmentType, resolvedAddress, notes]
           );
           apptId = apptDbRes.rows[0].id;
         }
@@ -2700,22 +2710,33 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       });
     } else if (bookingReq && canProactiveSchedule) {
       console.log(`[AIEngine] Gatilho proativo: Confirmação de agendamento detectada (${bookingReq.date} às ${bookingReq.time}).`);
-      const allText = historyMessages.map(m => m.content.toLowerCase()).join(' ') + ' ' + userMessage.toLowerCase();
-      const isInstallation = allText.includes('instalação das câmeras') || allText.includes('orçamento aprovado');
+      const recentConvoText = [...historyMessages.slice(-4).map(m => (m.content || '').toLowerCase()), userMessage.toLowerCase()].join(' ');
+      const explicitVisitaInRecent = recentConvoText.includes('visita técnica') || recentConvoText.includes('visita tecnica') || recentConvoText.includes('manutenção') || recentConvoText.includes('manutencao');
+      const isInstallation = !explicitVisitaInRecent && (
+        recentConvoText.includes('agendar a instalação') ||
+        recentConvoText.includes('marcar a instalação') ||
+        recentConvoText.includes('instalação das câmeras') ||
+        recentConvoText.includes('orçamento aprovado')
+      );
       const appointmentType = isInstallation ? 'INSTALACAO_CFTV' : 'VISITA_TECNICA';
+      const namedInMsg = userMessage.match(/(?:meu nome [eé]|me chamo|sou o|sou a)\s+([A-Za-zÀ-ÿ]+(?:\s+[A-Za-zÀ-ÿ]+){0,3})/i);
+      const cleanLeadName = (dlSess.nome && !/^\+?\d+$/.test(String(dlSess.nome).trim())) ? String(dlSess.nome).trim() : '';
+      const resolvedClientName = (namedInMsg && namedInMsg[1].trim()) || cleanLeadName || pushName || session.client_name || 'Cliente WhatsApp';
+      const resolvedAddr = dlSess.endereco_completo || dlSess.bairro_cidade || customerProfile?.endereco_completo || 'Endereço a confirmar';
 
       const bookResult = await this.executeBookAppointmentTool({
         tenantId,
         sessionId,
         remoteJid,
-        pushName,
+        pushName: resolvedClientName,
         historyMessages: [...historyMessages, { role: 'user', content: userMessage }],
         args: {
           date: bookingReq.date,
           time: bookingReq.time,
-          clientName: pushName || session.client_name || 'Cliente WhatsApp',
+          clientName: resolvedClientName,
+          address: resolvedAddr,
           appointmentType,
-          serviceType: isInstallation ? 'Instalação de Câmeras de Segurança' : 'Visita Técnica Gratuita'
+          serviceType: isInstallation ? 'Instalação de Câmeras de Segurança' : (dlSess.servico || 'Visita Técnica Gratuita')
         }
       });
 
@@ -2735,7 +2756,8 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
             arguments: JSON.stringify({
               date: bookingReq.date,
               time: bookingReq.time,
-              clientName: pushName || session.client_name || 'Cliente WhatsApp',
+              clientName: resolvedClientName,
+              address: resolvedAddr,
               appointmentType
             })
           }

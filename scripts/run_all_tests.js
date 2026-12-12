@@ -1671,6 +1671,87 @@ async function runTests() {
         assert(!/segunda a sábado/i.test(lastSent), 'Resposta final não pode prometer segunda a sábado quando há dias travados');
         assert(lastSent.includes('faixa de investimento'), 'Resposta final deve retomar a pergunta de qualificação pendente');
       }
+    },
+    {
+      name: '39. Agendamento proativo de visita técnica não é confundido por mensagem antiga com "instalação das câmeras" e salva endereço completo',
+      fn: async () => {
+        const nextSat = getNextWeekdayIso(6); // Sábado aberto
+        const sess = await createTempSession(WARNAT_TENANT_ID, '9939');
+        warnatTempSessions.push(sess.id);
+
+        await query(
+          `UPDATE chat_sessions SET dados_lead = $1, etapa_funil = 'qualificacao' WHERE id = $2`,
+          [
+            JSON.stringify({
+              servico: 'Manutenção de Câmeras',
+              endereco_completo: 'Rua Maria Amélia Mello, 206, Santa Helena, Barreiro, BH',
+              bairro_cidade: 'Santa Helena, Barreiro, BH',
+              tipo_imovel: 'Comércio',
+              principal_preocupacao: 'Imagem ruim',
+              faixa_investimento: 'R$ 2.500'
+            }),
+            sess.id
+          ]
+        );
+
+        // Mensagem antiga há vários turnos mencionando "instalação das câmeras", seguida de conversa atual de visita técnica
+        const msgs = [
+          ['user', 'Quero saber sobre instalação das câmeras'],
+          ['assistant', 'Primeiro fazemos uma visita técnica...'],
+          ['user', 'Quero manutenção de 9 câmeras'],
+          ['assistant', 'Perfeito! Para a visita técnica de manutenção, temos Sábado disponível às 10:00.']
+        ];
+        for (const [idx, [role, content]] of msgs.entries()) {
+          await query(
+            `INSERT INTO chat_messages (session_id, tenant_id, role, content, created_at) VALUES ($1, $2, $3, $4, $5)`,
+            [sess.id, WARNAT_TENANT_ID, role, content, new Date(Date.now() - (10 - idx) * 60000).toISOString()]
+          );
+        }
+
+        const origOpenAi = aiEngine.openai;
+        const origPresence = evolutionService.sendPresence;
+        let bookedResultSeen = null;
+
+        aiEngine.openai = {
+          chat: {
+            completions: {
+              create: async (payload) => {
+                const toolMsg = (payload.messages || []).find(m => m.role === 'tool');
+                if (toolMsg) bookedResultSeen = JSON.parse(toolMsg.content);
+                return {
+                  choices: [{
+                    message: { content: 'Agendamento confirmado com sucesso para Sábado às 10:00!' }
+                  }]
+                };
+              }
+            }
+          }
+        };
+        evolutionService.sendPresence = async () => ({ success: true });
+        evolutionService.sendTextMessage = async () => ({ success: true, key: { id: 'book39-msg' } });
+
+        try {
+          await aiEngine.processTurn({
+            tenantId: WARNAT_TENANT_ID,
+            instanceName: 'warnat-tech',
+            sessionId: sess.id,
+            remoteJid: sess.remote_jid,
+            pushName: 'Warley Teste',
+            userMessage: `Pode marcar no sábado dia ${nextSat.split('-').reverse().slice(0, 2).join('/')} às 10h, meu nome é Warley Santos`,
+            isAudio: false
+          });
+        } finally {
+          aiEngine.openai = origOpenAi;
+          evolutionService.sendPresence = origPresence;
+        }
+
+        assert(bookedResultSeen && bookedResultSeen.success === true, `Agendamento de visita técnica não deve ser bloqueado por mensagem antiga: ${JSON.stringify(bookedResultSeen)}`);
+        const apRes = await query(`SELECT tipo_agendamento, endereco, servico FROM appointments WHERE tenant_id = $1 AND remote_jid = $2 AND status = 'agendado'`, [WARNAT_TENANT_ID, sess.remote_jid]);
+        assert.strictEqual(apRes.rowCount, 1);
+        assert.strictEqual(apRes.rows[0].tipo_agendamento, 'VISITA_TECNICA');
+        assert.strictEqual(apRes.rows[0].endereco, 'Rua Maria Amélia Mello, 206, Santa Helena, Barreiro, BH');
+        await query(`DELETE FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [WARNAT_TENANT_ID, sess.remote_jid]);
+      }
     }
   ];
 
