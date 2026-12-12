@@ -1261,6 +1261,7 @@ const server = http.createServer(async (req, res) => {
 const { runMigration } = require('../database/migrator');
 const { seedWarNatTech } = require('../database/seed_warnat');
 const afterHoursFollowupService = require('../services/after-hours-followup.service');
+const whatsappKeepAliveService = require('../services/whatsapp-keepalive.service');
 const knowledgeBaseService = require('../services/knowledge-base.service');
 const { startFollowupsWorker } = require('../scripts/process_followups');
 
@@ -1296,8 +1297,9 @@ server.listen(PORT, '0.0.0.0', () => {
       } catch (seedErr) {
         console.warn('⚠️ [Database Warning] Seed/RAG:', seedErr.message);
       }
-      // Inicia monitor de retomada automática no início do horário de atendimento e worker de follow-ups
+      // Inicia monitor de retomada automática, keep-alive Evolution/Webhook e worker de follow-ups
       afterHoursFollowupService.start(30000);
+      whatsappKeepAliveService.start(4 * 60 * 1000);
       startFollowupsWorker(5 * 60 * 1000);
     })
     .catch((err) => console.warn('⚠️ [Database Warning] Falha na auto-migração/seed de inicialização:', err.message));

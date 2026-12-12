@@ -1221,14 +1221,28 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
 
   /**
    * Gera um retrato exato dos próximos N dias do calendário do sistema no banco de dados (Horário de Brasília)
-   * para eliminar confusão de dia da semana x data pela IA e refletir travas/agendamentos em tempo real.
+   * em uma única consulta de agendamentos para eliminar confusão de dia da semana x data pela IA.
    */
-  async getCalendarSnapshot(tenantId, daysAhead = 14) {
+  async getCalendarSnapshot(tenantId, daysAhead = 30) {
     try {
-      const [rules, activeLocks] = await Promise.all([
+      const todayBrIso = getTodaySaoPauloIso();
+      const startTs = new Date(`${todayBrIso}T00:00:00-03:00`);
+      const endTs = new Date(startTs.getTime() + (daysAhead + 2) * 86400000);
+
+      const [rules, activeLocks, apptsRes] = await Promise.all([
         this.getTenantScheduleRules(tenantId),
-        this.getActiveScheduleLocks(tenantId)
+        this.getActiveScheduleLocks(tenantId),
+        query(
+          `SELECT data_agendada FROM appointments
+           WHERE tenant_id = $1 AND status = 'agendado'
+             AND data_agendada >= $2::timestamptz AND data_agendada <= $3::timestamptz`,
+          [tenantId, startTs, endTs]
+        )
       ]);
+
+      const bookedTimestamps = (apptsRes.rows || [])
+        .map(r => new Date(r.data_agendada).getTime())
+        .filter(t => Number.isFinite(t));
 
       const effectiveOpenDaysNames = [];
       const blockedWeeklyDaysNames = [];
@@ -1244,29 +1258,88 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
         }
       }
 
-      const todayBrIso = getTodaySaoPauloIso();
       const cursor = parseLocalDate(todayBrIso);
       const days = [];
+      const overlapWindowMs = 90 * 60 * 1000;
 
       for (let i = 0; i < daysAhead; i++) {
         const info = getDayOfWeekInfo(cursor);
-        const ev = await this.evaluateDateAvailability({
-          tenantId,
-          dateInfo: info,
-          rules,
-          activeLocks
-        });
-        days.push({
-          date: info.isoDate,
-          formattedBr: info.formattedBr,
-          formattedFullBr: info.formattedFullBr,
-          dayOfWeek: info.dayOfWeek,
-          isDayOpen: ev.isDayOpen,
-          blockReason: ev.blockReason,
-          blockMotivo: ev.blockMotivo,
-          freeTimes: ev.freeSlots.map(s => s.time),
-          occupiedTimes: ev.occupiedSlots
-        });
+        const daySlug = DIAS_SEMANA_SLUGS[info.dayIndex];
+        const dayLevelLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, null);
+
+        const hasAnySlotRelease = activeLocks.some(l => l.tipo_acao === 'liberar' && l.horario && (
+          (l.tipo_recorrencia === 'intervalo' && l.data && info.isoDate >= l.data && (!l.data_fim || info.isoDate <= l.data_fim)) ||
+          (l.tipo_recorrencia === 'semanal' && (l.dia_semana === daySlug || parseDiasSemana(l.dias_semana).includes(daySlug))) ||
+          ((!l.tipo_recorrencia || l.tipo_recorrencia === 'unica') && l.data === info.isoDate)
+        ));
+
+        if (dayLevelLock && dayLevelLock.tipo_acao === 'bloquear') {
+          days.push({
+            date: info.isoDate,
+            formattedBr: info.formattedBr,
+            formattedFullBr: info.formattedFullBr,
+            dayOfWeek: info.dayOfWeek,
+            isDayOpen: false,
+            blockReason: 'dia_bloqueado_painel',
+            blockMotivo: dayLevelLock.motivo,
+            freeTimes: [],
+            occupiedTimes: []
+          });
+        } else if (!(rules.allowedIndices.includes(info.dayIndex) || (dayLevelLock && dayLevelLock.tipo_acao === 'liberar') || hasAnySlotRelease)) {
+          days.push({
+            date: info.isoDate,
+            formattedBr: info.formattedBr,
+            formattedFullBr: info.formattedFullBr,
+            dayOfWeek: info.dayOfWeek,
+            isDayOpen: false,
+            blockReason: 'dia_nao_permitido',
+            blockMotivo: null,
+            freeTimes: [],
+            occupiedTimes: []
+          });
+        } else {
+          const freeTimes = [];
+          const occupiedTimes = [];
+          let blockedSlotsCount = 0;
+
+          for (const cleanTime of rules.configuredSlots) {
+            const slotLock = resolveLockFromList(activeLocks, info.isoDate, daySlug, cleanTime);
+            if (!rules.allowedIndices.includes(info.dayIndex) && (!slotLock || slotLock.tipo_acao !== 'liberar')) {
+              continue;
+            }
+            if (slotLock && slotLock.tipo_acao === 'bloquear') {
+              blockedSlotsCount++;
+              continue;
+            }
+            const slotTs = new Date(`${info.isoDate}T${cleanTime}:00-03:00`).getTime();
+            if (slotTs < Date.now() + rules.minLeadMs) {
+              continue;
+            }
+            const hasConflict = bookedTimestamps.some(bt => Math.abs(bt - slotTs) < overlapWindowMs);
+            if (hasConflict) {
+              occupiedTimes.push(cleanTime);
+            } else {
+              freeTimes.push(cleanTime);
+            }
+          }
+
+          const blockReason = freeTimes.length === 0
+            ? (occupiedTimes.length > 0 ? 'data_ocupada_compromisso' : (blockedSlotsCount > 0 ? 'dia_bloqueado_painel' : 'horario_passado'))
+            : null;
+
+          days.push({
+            date: info.isoDate,
+            formattedBr: info.formattedBr,
+            formattedFullBr: info.formattedFullBr,
+            dayOfWeek: info.dayOfWeek,
+            isDayOpen: true,
+            blockReason,
+            blockMotivo: null,
+            freeTimes,
+            occupiedTimes
+          });
+        }
+
         cursor.setDate(cursor.getDate() + 1);
       }
 
@@ -2393,8 +2466,8 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
       console.warn('[AIEngine] Aviso ao buscar Base de Conhecimento:', ragErr.message);
     }
 
-    // 2.5 Snapshot real do calendário do banco de dados (próximos 14 dias em Brasília)
-    const calendarSnapshot = await this.getCalendarSnapshot(tenantId, 14);
+    // 2.5 Snapshot real do calendário do banco de dados (próximos 30 dias em Brasília)
+    const calendarSnapshot = await this.getCalendarSnapshot(tenantId, 30);
 
     // Compila System Prompt Dinâmico de Alto Nível com RAG e Calendário Real do Banco
     const systemPrompt = promptCompiler.compileSystemPrompt(tenant, aiConfig, session, customerProfile, appointments, relevantKnowledge, calendarSnapshot);

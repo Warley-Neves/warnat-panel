@@ -197,7 +197,7 @@ class PromptCompilerService {
       }).join('\n');
 
       calendarioSnapshotTexto = `\n================================================================================
-CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 14 DIAS):
+CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS ${calendarSnapshot.days.length} DIAS):
 ================================================================================
 REGRA ABSOLUTA DE CALENDÁRIO E DIAS DA SEMANA:
 - Use EXCLUSIVAMENTE a tabela abaixo como fonte de verdade para saber qual DIA DA SEMANA corresponde a cada DATA (ex.: NUNCA chame um Sábado de Terça-feira) e quais dias estão DISPONÍVEIS ou SEM DISPONIBILIDADE no banco de dados!

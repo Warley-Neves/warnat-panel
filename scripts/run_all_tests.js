@@ -1198,9 +1198,9 @@ async function runTests() {
           [tid, JSON.stringify(['terca', 'quarta', 'quinta', 'sexta'])]
         );
 
-        // 1) Snapshot do banco identifica corretamente apenas Segunda-feira e Sábado abertos
-        const snapshot = await aiEngine.getCalendarSnapshot(tid, 14);
-        assert(snapshot && snapshot.days.length === 14, 'Snapshot deve cobrir 14 dias');
+        // 1) Snapshot do banco identifica corretamente 30 dias e apenas Segunda-feira e Sábado abertos
+        const snapshot = await aiEngine.getCalendarSnapshot(tid, 30);
+        assert(snapshot && snapshot.days.length === 30, 'Snapshot deve cobrir 30 dias');
         assert(snapshot.blockedWeeklyDaysNames.includes('Terça-feira'), 'Terça-feira deve constar como bloqueada');
         assert(snapshot.effectiveOpenDaysNames.includes('Segunda-feira') && snapshot.effectiveOpenDaysNames.includes('Sábado'), 'Segunda e Sábado devem constar livres');
         assert(!snapshot.effectiveOpenDaysNames.includes('Terça-feira'), 'Terça não pode constar como dia disponível');
@@ -1214,7 +1214,7 @@ async function runTests() {
           [],
           snapshot
         );
-        assert(promptWithCal.includes('CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 14 DIAS)'), 'Prompt deve conter tabela real do banco');
+        assert(promptWithCal.includes('CALENDÁRIO OFICIAL DO SISTEMA (BANCO DE DADOS - PRÓXIMOS 30 DIAS)'), 'Prompt deve conter tabela real de 30 dias do banco');
         assert(promptWithCal.includes('SEM DISPONIBILIDADE no calendário: Terça-feira'), 'Prompt deve refletir bloqueios semanais do banco');
 
         // 2) Ao salvar os 4 dados essenciais em salvar_lead_qualificado, já retorna calendarSlots (sem terça..sexta!)
@@ -1262,6 +1262,49 @@ async function runTests() {
         assert.strictEqual(blockedTueAttempt.error, 'dia_bloqueado_painel', 'Terça bloqueada no calendário deve impedir marcação');
         assert(Array.isArray(blockedTueAttempt.suggestedFreeDays) && blockedTueAttempt.suggestedFreeDays.length === 2, 'Deve sugerir 2 dias livres não bloqueados');
         assert(blockedTueAttempt.suggestedFreeDays.every(d => d.dayOfWeek !== 'Terça-feira'), 'Sugestões nunca devem incluir dia bloqueado');
+      }
+    },
+    {
+      name: '35. WhatsappKeepAliveService aquece Evolution API, sincroniza status e restaura webhook ausente',
+      fn: async () => {
+        const keepAlive = require('../services/whatsapp-keepalive.service');
+        const tid = await createTempTenant('WarNat KeepAlive Teste 35');
+        tempTenants.push(tid);
+        const instName = `ka-inst-${Date.now()}`;
+        await query(
+          `INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, status) VALUES ($1, $2, 'connecting')`,
+          [tid, instName]
+        );
+
+        const origStatus = evolutionService.getInstanceStatus;
+        const origReq = evolutionService.request;
+        const origSetWh = evolutionService.setWebhook;
+        let restoredUrl = null;
+
+        evolutionService.getInstanceStatus = async (name) => ({ success: true, instanceName: name, state: 'open' });
+        evolutionService.request = async (path) => {
+          if (String(path).startsWith('/webhook/find/')) return { ok: true, data: null };
+          return { ok: true, data: {} };
+        };
+        evolutionService.setWebhook = async (name, url) => {
+          if (name === instName) restoredUrl = url;
+          return { success: true };
+        };
+
+        let out;
+        try {
+          out = await keepAlive.runCycle();
+        } finally {
+          evolutionService.getInstanceStatus = origStatus;
+          evolutionService.request = origReq;
+          evolutionService.setWebhook = origSetWh;
+        }
+
+        const row = (out.checked || []).find(c => c.instanceName === instName);
+        assert(row && row.status === 'open' && row.webhookRestored === true, 'Deve detectar status open e restaurar webhook ausente');
+        assert(restoredUrl === evolutionService.getDefaultWebhookUrl(), 'Deve configurar a URL oficial do webhook');
+        const dbCheck = await query(`SELECT status FROM tenant_whatsapp_instances WHERE instance_name = $1`, [instName]);
+        assert.strictEqual(dbCheck.rows[0].status, 'open');
       }
     }
   ];
