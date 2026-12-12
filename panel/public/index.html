@@ -6972,7 +6972,8 @@
 
           // Verifica liberação explícita vs trava pontual/recorrente/fora do expediente
           const slotRelease = dayLocks.find(l => l.horario === time && l.tipo_acao === 'liberar');
-          const lock = dayLocks.find(l => l.horario === time && l.tipo_acao !== 'liberar');
+          const lock = dayLocks.find(l => l.horario === time && l.tipo_acao !== 'liberar')
+            || dayLocks.find(l => !l.horario && l.tipo_acao !== 'liberar');
           const isExplicitReleased = !!slotRelease || hasFullDayRelease;
           const isLocked = !isExplicitReleased && (!!lock || hasFullDayBlock);
 

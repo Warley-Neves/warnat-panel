@@ -2270,66 +2270,92 @@ async function handleV2Routes(req, res, pathname, method, body) {
         return sendJson(400, { error: 'Data inválida. Use o formato YYYY-MM-DD.' });
       }
 
+      const aiEngine = require('../../services/ai-engine.service');
       const cleanTime = time && String(time).trim() ? String(time).trim().substring(0, 5) : null;
       const cleanMotivo = motivo && String(motivo).trim() ? String(motivo).trim() : 'Alterado no clique rápido do painel';
+      const dateInfo = aiEngine.getDayOfWeekInfo(date);
+      const daySlug = aiEngine.DIAS_SEMANA_SLUGS[dateInfo.dayIndex] || 'sabado';
 
-      if (cleanTime) {
-        // Toggle de horário específico na data
-        const existCheck = await query(
-          `SELECT id FROM agenda_bloqueios WHERE tenant_id = $1 AND data = $2 AND horario = $3`,
-          [tenantId, date, cleanTime]
-        );
+      const [activeLocks, rules] = await Promise.all([
+        aiEngine.getActiveScheduleLocks(tenantId, date),
+        aiEngine.getTenantScheduleRules(tenantId)
+      ]);
+      const exactUnica = activeLocks.find(l =>
+        (!l.tipo_recorrencia || l.tipo_recorrencia === 'unica') &&
+        l.data === date &&
+        (cleanTime ? l.horario === cleanTime : !l.horario)
+      );
+      const currentEffective = aiEngine.resolveLockFromList(activeLocks, date, daySlug, cleanTime);
+      const isOffWeekday = !rules.allowedIndices.includes(dateInfo.dayIndex);
+      const wasBlocked = (currentEffective && currentEffective.tipo_acao !== 'liberar') || (!currentEffective && isOffWeekday);
 
-        if (existCheck.rowCount > 0) {
-          await query(`DELETE FROM agenda_bloqueios WHERE id = $1`, [existCheck.rows[0].id]);
+      if (exactUnica) {
+        await query(`DELETE FROM agenda_bloqueios WHERE id = $1 AND tenant_id = $2`, [exactUnica.id, tenantId]);
+        const remainingLocks = activeLocks.filter(l => l.id !== exactUnica.id);
+        const afterEffective = aiEngine.resolveLockFromList(remainingLocks, date, daySlug, cleanTime);
+        const stillBlocked = (afterEffective && afterEffective.tipo_acao !== 'liberar') || (!afterEffective && isOffWeekday);
+
+        if (wasBlocked && stillBlocked) {
+          // Estava bloqueado (ex.: regra semanal/intervalo ou dia sem expediente); cria exceção pontual de liberação
+          const insRel = await query(
+            `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
+             VALUES ($1, $2, $3, 'unica', 'liberar', $4)
+             RETURNING id, TO_CHAR(data, 'YYYY-MM-DD') as data, horario, tipo_acao, motivo`,
+            [tenantId, date, cleanTime, cleanMotivo]
+          );
           return sendJson(200, {
             success: true,
             locked: false,
-            message: `Horário das ${cleanTime} liberado com sucesso para a data ${date}!`
+            message: cleanTime
+              ? `Horário das ${cleanTime} liberado com sucesso para a data ${date}!`
+              : `Dia inteiro ${date} liberado com sucesso!`,
+            lock: insRel.rows[0]
           });
-        } else {
-          const insRes = await query(
+        }
+
+        if (!wasBlocked && !stillBlocked) {
+          // Estava explicitamente liberado e sem regra de bloqueio subjacente -> trava pontualmente
+          const insBlk = await query(
             `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
              VALUES ($1, $2, $3, 'unica', 'bloquear', $4)
-             RETURNING id, TO_CHAR(data, 'YYYY-MM-DD') as data, horario, motivo`,
+             RETURNING id, TO_CHAR(data, 'YYYY-MM-DD') as data, horario, tipo_acao, motivo`,
             [tenantId, date, cleanTime, cleanMotivo]
           );
           return sendJson(201, {
             success: true,
             locked: true,
-            message: `Horário das ${cleanTime} travado com sucesso para a data ${date}!`,
-            lock: insRes.rows[0]
+            message: cleanTime
+              ? `Horário das ${cleanTime} travado com sucesso para a data ${date}!`
+              : `Dia inteiro ${date} travado com sucesso na agenda!`,
+            lock: insBlk.rows[0]
           });
         }
-      } else {
-        // Toggle de dia inteiro
-        const existCheck = await query(
-          `SELECT id FROM agenda_bloqueios WHERE tenant_id = $1 AND data = $2 AND horario IS NULL`,
-          [tenantId, date]
-        );
 
-        if (existCheck.rowCount > 0) {
-          await query(`DELETE FROM agenda_bloqueios WHERE id = $1`, [existCheck.rows[0].id]);
-          return sendJson(200, {
-            success: true,
-            locked: false,
-            message: `Dia inteiro ${date} liberado com sucesso!`
-          });
-        } else {
-          const insRes = await query(
-            `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
-             VALUES ($1, $2, NULL, 'unica', 'bloquear', $3)
-             RETURNING id, TO_CHAR(data, 'YYYY-MM-DD') as data, horario, motivo`,
-            [tenantId, date, cleanMotivo]
-          );
-          return sendJson(201, {
-            success: true,
-            locked: true,
-            message: `Dia inteiro ${date} travado com sucesso na agenda!`,
-            lock: insRes.rows[0]
-          });
-        }
+        return sendJson(200, {
+          success: true,
+          locked: stillBlocked,
+          message: stillBlocked
+            ? (cleanTime ? `Horário das ${cleanTime} travado com sucesso para a data ${date}!` : `Dia inteiro ${date} travado com sucesso na agenda!`)
+            : (cleanTime ? `Horário das ${cleanTime} liberado com sucesso para a data ${date}!` : `Dia inteiro ${date} liberado com sucesso!`)
+        });
       }
+
+      const nextAction = wasBlocked ? 'liberar' : 'bloquear';
+      const insRes = await query(
+        `INSERT INTO agenda_bloqueios (tenant_id, data, horario, tipo_recorrencia, tipo_acao, motivo)
+         VALUES ($1, $2, $3, 'unica', $4, $5)
+         RETURNING id, TO_CHAR(data, 'YYYY-MM-DD') as data, horario, tipo_acao, motivo`,
+        [tenantId, date, cleanTime, nextAction, cleanMotivo]
+      );
+      const isNowLocked = nextAction === 'bloquear';
+      return sendJson(isNowLocked ? 201 : 200, {
+        success: true,
+        locked: isNowLocked,
+        message: isNowLocked
+          ? (cleanTime ? `Horário das ${cleanTime} travado com sucesso para a data ${date}!` : `Dia inteiro ${date} travado com sucesso na agenda!`)
+          : (cleanTime ? `Horário das ${cleanTime} liberado com sucesso para a data ${date}!` : `Dia inteiro ${date} liberado com sucesso!`),
+        lock: insRes.rows[0]
+      });
     }
 
     if (pathname === '/api/v2/tenant/schedule-locks' && method === 'POST') {

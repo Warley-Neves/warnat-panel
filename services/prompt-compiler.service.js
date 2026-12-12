@@ -499,6 +499,22 @@ VOCÊ DEVE CHAMAR A FERRAMENTA "salvar_lead_qualificado"! Ela registra o cliente
     if (aiConfig?.regras_agendamento?.politica_agendamento) {
       painelExtrasLines.push(`- Política de agendamento definida no painel: ${aiConfig.regras_agendamento.politica_agendamento}`);
     }
+    if (calendarSnapshot) {
+      const openNames = Array.isArray(calendarSnapshot.effectiveOpenDaysNames) && calendarSnapshot.effectiveOpenDaysNames.length > 0
+        ? calendarSnapshot.effectiveOpenDaysNames.join(', ')
+        : 'Consultar agenda';
+      const blockedNames = Array.isArray(calendarSnapshot.blockedWeeklyDaysNames) && calendarSnapshot.blockedWeeklyDaysNames.length > 0
+        ? calendarSnapshot.blockedWeeklyDaysNames.join(', ')
+        : 'Nenhum além do expediente padrão';
+      const nextFreeText = (calendarSnapshot.days || [])
+        .filter(d => d.isDayOpen && Array.isArray(d.freeTimes) && d.freeTimes.length > 0)
+        .slice(0, 3)
+        .map(d => `${d.dayOfWeek} (${d.formattedBr}): ${d.freeTimes.slice(0, 2).join(', ')}`)
+        .join(' | ');
+      painelExtrasLines.push(
+        `- ⚠️ CALENDÁRIO REAL DO PAINEL (PREVALECE SOBRE DOCUMENTOS RAG):\n  * Dias da semana DISPONÍVEIS: ${openNames}\n  * Dias da semana TRAVADOS/SEM DISPONIBILIDADE no painel: ${blockedNames}${nextFreeText ? `\n  * Próximos horários livres reais: ${nextFreeText}` : ''}\n  * PROIBIDO dizer "temos horários de segunda a sábado" se houver dias travados acima! Nunca prometa disponibilidade sem consultar as ferramentas da agenda.`
+      );
+    }
     const painelConfigBlock = painelExtrasLines.length > 0
       ? `\n\n================================================================================\n⚠️ REGRA SUPREMA DO PAINEL (PREVALECE SOBRE HISTÓRICO, RAG E TEXTO PADRÃO ACIMA):\n================================================================================\nAs configurações abaixo foram editadas diretamente pelo administrador no painel${aiConfig?.updated_at ? ` (atualizado em ${aiConfig.updated_at})` : ''}. Se qualquer mensagem anterior da conversa, texto padrão acima ou documento da base de conhecimento (RAG) divergir do que está definido aqui (por exemplo, pedir apenas bairro/cidade quando o painel exige endereço completo com rua, número, bairro e cidade), IGNORE a regra antiga e OBEDEÇA EXCLUSIVAMENTE as configurações abaixo:\n${painelExtrasLines.join('\n')}`
       : '';

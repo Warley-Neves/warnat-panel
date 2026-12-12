@@ -1563,6 +1563,114 @@ async function runTests() {
         assert.strictEqual(callIdx, 2, 'Guarda de conformidade deve acionar reescrita quando modelo pedir apenas bairro');
         assert(sentText.includes('endereço completo') && sentText.includes('rua, número'), 'Resposta final entregue ao cliente deve exigir endereço completo com rua e número');
       }
+    },
+    {
+      name: '38. Trava de calendário (1-clique liberar/travar sobre regra semanal + guarda contra "segunda a sábado" e agendamento prematuro)',
+      fn: async () => {
+        const { handleV2Routes } = require('../panel/routes/v2.routes');
+        const authService = require('../database/auth.service');
+
+        const tid = await createTempTenant('WarNat Tech Teste Trava Calendario 38');
+        tempTenants.push(tid);
+
+        const userId = crypto.randomUUID();
+        const uniqueEmail = `cal38_${Date.now()}@warnat.local`;
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Tester Cal 38', $3, 'hash_placeholder', 'admin', true, now(), 'v1.0')`,
+          [userId, tid, uniqueEmail]
+        );
+        const token = authService.generateToken({ id: userId, tenant_id: tid, email: uniqueEmail, role: 'admin', nome: 'Tester Cal 38' });
+
+        // Cria bloqueio semanal para Terça, Quarta, Quinta e Sexta
+        const nextTue = getNextWeekdayIso(2); // Terça-feira
+        await query(
+          `INSERT INTO agenda_bloqueios (tenant_id, tipo_recorrencia, dia_semana, dias_semana, tipo_acao, motivo)
+           VALUES ($1, 'semanal', 'terca', $2, 'bloquear', 'Travado no painel semanalmente')`,
+          [tid, JSON.stringify(['terca', 'quarta', 'quinta', 'sexta'])]
+        );
+
+        // 1. Toggle de 1-clique em horário de Terça bloqueada deve LIBERAR (criar tipo_acao='liberar'), e 2º toggle volta a BLOQUEAR
+        const callToggle = async (date, time) => {
+          let st = 0; let body = '';
+          const req = { headers: { authorization: `Bearer ${token}` }, socket: { remoteAddress: '127.0.0.1' } };
+          const res = { writeHead: (c) => { st = c; }, end: (d) => { body = d || ''; } };
+          await handleV2Routes(req, res, '/api/v2/tenant/schedule-locks/toggle', 'POST', { date, time });
+          return { status: st, data: JSON.parse(body) };
+        };
+
+        const toggle1 = await callToggle(nextTue, '10:00');
+        assert.strictEqual(toggle1.data.locked, false, '1-clique em horário de dia bloqueado semanalmente deve LIBERAR (locked: false)');
+        const lockFree = await aiEngine.getMatchingScheduleLock(tid, nextTue, '10:00');
+        assert.strictEqual(lockFree?.tipo_acao, 'liberar', 'getMatchingScheduleLock deve retornar liberação para 10:00');
+        const lockStillBlocked = await aiEngine.getMatchingScheduleLock(tid, nextTue, '14:00');
+        assert.strictEqual(lockStillBlocked?.tipo_acao, 'bloquear', 'Demais horários da Terça devem permanecer bloqueados');
+
+        const toggle2 = await callToggle(nextTue, '10:00');
+        assert.strictEqual(toggle2.data.locked, true, '2º clique em horário liberado deve voltar a TRAVAR (locked: true)');
+        const lockRelocked = await aiEngine.getMatchingScheduleLock(tid, nextTue, '10:00');
+        assert.strictEqual(lockRelocked?.tipo_acao, 'bloquear', 'Após 2º clique, 10:00 volta a ficar bloqueado pela regra semanal');
+
+        // 2. Valida que processTurn bloqueia resposta que diga "segunda a sábado" ou tente agendar antes dos 4 dados essenciais
+        const sess = await createTempSession(tid, '9938');
+        const origOpenAi = aiEngine.openai;
+        const origPresence = evolutionService.sendPresence;
+        let callCount = 0;
+        let lastSent = '';
+        let firstSysPrompt = '';
+
+        aiEngine.openai = {
+          chat: {
+            completions: {
+              create: async (payload) => {
+                callCount++;
+                if (callCount === 1) {
+                  firstSysPrompt = (payload.messages || []).map(m => m.content).join('\n');
+                  return {
+                    choices: [{
+                      message: {
+                        content: 'Agora que temos todas as informações, vamos agendar a visita! Temos horários disponíveis de segunda a sábado, das 08:00 às 20:00.'
+                      }
+                    }]
+                  };
+                }
+                return {
+                  choices: [{
+                    message: {
+                      content: 'Perfeito! Antes de consultar a agenda (que está aberta apenas às Segundas e Sábados), qual faixa de investimento você pretende destinar para esse serviço?'
+                    }
+                  }]
+                };
+              }
+            }
+          }
+        };
+        evolutionService.sendPresence = async () => ({ success: true });
+        evolutionService.sendTextMessage = async (i, j, txt) => {
+          lastSent = txt;
+          return { success: true, key: { id: 'cal38-msg' } };
+        };
+
+        try {
+          await aiEngine.processTurn({
+            tenantId: tid,
+            instanceName: 'test-inst',
+            sessionId: sess.id,
+            remoteJid: sess.remote_jid,
+            pushName: 'Cliente Cal 38',
+            userMessage: 'Imagem ruim',
+            isAudio: false
+          });
+        } finally {
+          aiEngine.openai = origOpenAi;
+          evolutionService.sendPresence = origPresence;
+        }
+
+        assert(firstSysPrompt.includes('Terça-feira'), 'Prompt/Enforcement deve informar os dias travados do calendário');
+        assert.strictEqual(callCount, 2, 'Guarda de conformidade deve reescrever resposta que prometeu segunda a sábado e pulou qualificação');
+        assert(!/segunda a sábado/i.test(lastSent), 'Resposta final não pode prometer segunda a sábado quando há dias travados');
+        assert(lastSent.includes('faixa de investimento'), 'Resposta final deve retomar a pergunta de qualificação pendente');
+      }
     }
   ];
 

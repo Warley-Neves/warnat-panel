@@ -1194,8 +1194,14 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   /**
    * Carrega bloqueios e liberações ativos em agenda_bloqueios para o tenant
    */
-  async getActiveScheduleLocks(tenantId) {
+  async getActiveScheduleLocks(tenantId, includeDateIso = null) {
     try {
+      const params = [tenantId];
+      let extraDateFilter = '';
+      if (includeDateIso && /^\d{4}-\d{2}-\d{2}$/.test(includeDateIso)) {
+        params.push(includeDateIso);
+        extraDateFilter = ` OR data = $2`;
+      }
       const panelLocksRes = await query(
         `SELECT id,
                 TO_CHAR(data, 'YYYY-MM-DD') as data,
@@ -1211,9 +1217,9 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
            AND (
              tipo_recorrencia = 'semanal'
              OR (tipo_recorrencia = 'intervalo' AND (data_fim >= CURRENT_DATE - INTERVAL '1 day' OR data_fim IS NULL))
-             OR (data IS NOT NULL AND data >= CURRENT_DATE - INTERVAL '1 day')
+             OR (data IS NOT NULL AND data >= CURRENT_DATE - INTERVAL '1 day')${extraDateFilter}
            )`,
-        [tenantId]
+        params
       );
       return panelLocksRes.rows || [];
     } catch (lockErr) {
@@ -1646,34 +1652,12 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
   /**
    * Consulta bloqueios ou liberações aplicáveis a uma data e horário (pontual, intervalo ou recorrente semanal)
    */
-  async getMatchingScheduleLock(tenantId, cleanDate, cleanTime) {
+  async getMatchingScheduleLock(tenantId, cleanDate, cleanTime = null) {
     try {
       const dayIndex = new Date(`${cleanDate}T12:00:00-03:00`).getDay();
       const daySlug = DIAS_SEMANA_SLUGS[dayIndex] || 'sabado';
-      const dayJson = JSON.stringify([daySlug]);
-
-      const res = await query(
-        `SELECT id, motivo, horario, tipo_recorrencia, dia_semana, dias_semana, data, data_fim, tipo_acao
-         FROM agenda_bloqueios 
-         WHERE tenant_id = $1 
-           AND (
-             -- 1. Pontual (data específica)
-             ((tipo_recorrencia = 'unica' OR tipo_recorrencia IS NULL) AND data = $2 AND (horario IS NULL OR horario = $3))
-             OR
-             -- 2. Intervalo de datas (recesso / férias)
-             (tipo_recorrencia = 'intervalo' AND data <= $2 AND (data_fim >= $2 OR data_fim IS NULL) AND (horario IS NULL OR horario = $3))
-             OR
-             -- 3. Recorrente semanal (toda semana)
-             (tipo_recorrencia = 'semanal' AND (dia_semana = $4 OR dias_semana @> $5::jsonb) AND (horario IS NULL OR horario = $3))
-           )
-         ORDER BY 
-           CASE WHEN tipo_acao = 'liberar' THEN 0 ELSE 1 END,
-           CASE WHEN horario = $3 THEN 0 ELSE 1 END,
-           CASE WHEN tipo_recorrencia = 'unica' THEN 0 WHEN tipo_recorrencia = 'intervalo' THEN 1 ELSE 2 END
-         LIMIT 1`,
-        [tenantId, cleanDate, cleanTime, daySlug, dayJson]
-      );
-      return res.rows[0] || null;
+      const activeLocks = await this.getActiveScheduleLocks(tenantId, cleanDate);
+      return resolveLockFromList(activeLocks, cleanDate, daySlug, cleanTime);
     } catch (err) {
       console.warn('[AIEngine] Erro ao consultar bloqueio na agenda:', err.message);
       return null;
@@ -2617,7 +2601,16 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const requiresFullAddressForTurn = promptCompiler.aiConfigRequiresFullAddress(aiConfig);
     const hasValidAddressForTurn = promptCompiler.isLeadAddressSatisfied(dlSess, aiConfig, customerProfile);
 
-    // Reforço pós-histórico: garante que edições recentes no painel prevaleçam sobre mensagens antigas do chat e RAG
+    const isWarNatTechTenantCtx = isWarNatTechTenant(tenantId, tenant?.nome_empresa);
+    const qualificacaoCompleta = Boolean(
+      hasValidAddressForTurn &&
+      dlSess.tipo_imovel &&
+      (dlSess.principal_preocupacao || dlSess.preocupacao) &&
+      (dlSess.faixa_investimento || dlSess.investimento)
+    );
+    const canProactiveSchedule = !isWarNatTechTenantCtx || qualificacaoCompleta;
+
+    // Reforço pós-histórico: garante que edições recentes no painel + travas do calendário + estado do CRM prevaleçam sobre histórico antigo e RAG
     const activePanelDirectives = [];
     if (aiConfig?.nome_assistente) activePanelDirectives.push(`Nome da assistente: ${aiConfig.nome_assistente}`);
     if (aiConfig?.taxa_manutencao_reais !== undefined && aiConfig?.taxa_manutencao_reais !== null) {
@@ -2629,14 +2622,40 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     if (aiConfig?.instrucoes_personalizadas) activePanelDirectives.push(`Instruções adicionais: ${aiConfig.instrucoes_personalizadas}`);
     if (aiConfig?.servicos_recusados) activePanelDirectives.push(`Serviços fora de escopo/recusados: ${aiConfig.servicos_recusados}`);
     if (aiConfig?.regras_agendamento?.politica_agendamento) activePanelDirectives.push(`Política de agendamento: ${aiConfig.regras_agendamento.politica_agendamento}`);
+    if (calendarSnapshot) {
+      const openWeekdays = Array.isArray(calendarSnapshot.effectiveOpenDaysNames) ? calendarSnapshot.effectiveOpenDaysNames : [];
+      const blockedWeekdays = Array.isArray(calendarSnapshot.blockedWeeklyDaysNames) ? calendarSnapshot.blockedWeeklyDaysNames : [];
+      const blockedDates14d = (calendarSnapshot.days || [])
+        .slice(0, 14)
+        .filter(d => !d.isDayOpen || d.freeTimes.length === 0)
+        .map(d => `${d.dayOfWeek} (${d.formattedBr})`)
+        .join(', ');
+      const freeDays14d = (calendarSnapshot.days || [])
+        .filter(d => d.isDayOpen && d.freeTimes.length > 0)
+        .slice(0, 2)
+        .map(d => `${d.dayOfWeek} (${d.formattedBr}) às ${d.freeTimes.slice(0, 2).join(' ou ')}`)
+        .join(' | ');
+      activePanelDirectives.push(
+        `CALENDÁRIO REAL ATUAL DO PAINEL: Dias abertos na semana = [${openWeekdays.join(', ') || 'nenhum'}]; Dias da semana TRAVADOS/SEM DISPONIBILIDADE = [${blockedWeekdays.join(', ') || 'nenhum'}]; Datas sem disponibilidade nos próximos 14 dias = [${blockedDates14d || 'nenhuma'}]; Próximos horários livres = [${freeDays14d || 'consultar get_available_calendar_slots'}]. JAMAIS diga "temos horários de segunda a sábado" se houver dias travados acima, e JAMAIS ofereça dias ou horários travados!`
+      );
+    }
     if (requiresFullAddressForTurn && !hasValidAddressForTurn) {
       activePanelDirectives.push('OBRIGATÓRIO AGORA: A configuração atual exige ENDEREÇO COMPLETO (rua, número, bairro e cidade em BH ou RMBH). Ao perguntar a localização, peça explicitamente o *endereço completo (rua, número, bairro e cidade)* — JAMAIS peça apenas bairro e cidade! Colete UMA pergunta por vez.');
+    }
+    if (isWarNatTechTenantCtx && !qualificacaoCompleta) {
+      const addrLabel = hasValidAddressForTurn ? (dlSess.endereco_completo || dlSess.bairro_cidade) : 'PENDENTE';
+      const imovelLabel = dlSess.tipo_imovel || 'PENDENTE';
+      const preocLabel = dlSess.principal_preocupacao || dlSess.preocupacao || 'PENDENTE';
+      const investLabel = dlSess.faixa_investimento || dlSess.investimento || 'PENDENTE';
+      activePanelDirectives.push(
+        `ESTADO DA QUALIFICAÇÃO ATUAL NO CRM (dados_lead): Localização=${addrLabel} | Imóvel=${imovelLabel} | Preocupação=${preocLabel} | Faixa de Investimento=${investLabel}. AÇÃO OBRIGATÓRIA: 1) Se o cliente já respondeu QUALQUER um desses campos nas mensagens acima ou nesta mensagem, chame IMEDIATAMENTE "salvar_lead_qualificado" para gravar no CRM antes de responder; 2) Enquanto houver QUALQUER campo PENDENTE acima, NÃO convide para agendar e NÃO pergunte "qual dia e horário prefere" — faça apenas a PRÓXIMA pergunta pendente (1 pergunta por vez)!`
+      );
     }
 
     if (activePanelDirectives.length > 0) {
       const panelEnforcementMsg = {
         role: 'system',
-        content: `ATUALIZAÇÃO E PRECEDÊNCIA DO PAINEL: Mesmo que respostas anteriores do assistente no histórico acima tenham seguido regras antigas (como pedir apenas "bairro e cidade"), IGNORE os padrões antigos do histórico e responda seguindo ESTRITAMENTE as configurações atuais do painel:\n- ${activePanelDirectives.join('\n- ')}`
+        content: `ATUALIZAÇÃO E PRECEDÊNCIA DO PAINEL: Mesmo que respostas anteriores do assistente no histórico acima tenham seguido regras antigas (como pedir apenas "bairro e cidade" ou ignorar travas do calendário), IGNORE os padrões antigos do histórico e responda seguindo ESTRITAMENTE as configurações atuais do painel:\n- ${activePanelDirectives.join('\n- ')}`
       };
       const insertIdx = (!isAfterHoursResume && messagesToSend.length > 1 && messagesToSend[messagesToSend.length - 1]?.role === 'user')
         ? messagesToSend.length - 1
@@ -2652,15 +2671,6 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
     const isCancel = this.detectCancelRequest(userMessage);
     const bookingReq = this.detectBookingRequest(userMessage, historyMessages, aiConfig);
     const isConsultar = this.detectConsultarHistoricoRequest(userMessage);
-
-    const isWarNatTechTenantCtx = isWarNatTechTenant(tenantId, tenant?.nome_empresa);
-    const qualificacaoCompleta = Boolean(
-      hasValidAddressForTurn &&
-      dlSess.tipo_imovel &&
-      (dlSess.principal_preocupacao || dlSess.preocupacao) &&
-      (dlSess.faixa_investimento || dlSess.investimento)
-    );
-    const canProactiveSchedule = !isWarNatTechTenantCtx || qualificacaoCompleta;
 
     let bookingBlockedThisTurn = false;
     let lastBlockedBookResult = null;
@@ -2986,16 +2996,65 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
       return null;
     }
 
-    // Guarda de conformidade pós-geração: garante que endereço completo (rua, número, bairro e cidade)
-    // seja respeitado mesmo se o histórico antigo induzir o modelo a pedir apenas "bairro e cidade"
+    // Releitura pós-tools para verificar o estado atualizado de dados_lead nesta rodada
+    let postToolDadosLead = dlSess;
+    if (sessionId) {
+      try {
+        const freshSessRes = await query(`SELECT dados_lead FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+        if (freshSessRes.rowCount > 0 && freshSessRes.rows[0].dados_lead && typeof freshSessRes.rows[0].dados_lead === 'object') {
+          postToolDadosLead = freshSessRes.rows[0].dados_lead;
+        }
+      } catch (e) {}
+    }
+    const postToolHasValidAddress = promptCompiler.isLeadAddressSatisfied(postToolDadosLead, aiConfig, customerProfile);
+    const postToolQualCompleta = Boolean(
+      postToolHasValidAddress &&
+      postToolDadosLead.tipo_imovel &&
+      (postToolDadosLead.principal_preocupacao || postToolDadosLead.preocupacao) &&
+      (postToolDadosLead.faixa_investimento || postToolDadosLead.investimento)
+    );
+
+    // Guardas de conformidade pós-geração:
+    // 1) Endereço completo quando exigido pelo painel
+    // 2) Travas de calendário (nunca prometer "segunda a sábado" ou dias travados)
+    // 3) Não ofertar agenda/perguntar dia/horário na WarNat Tech antes dos 4 dados essenciais
+    const complianceIssues = [];
     const askedBairroWithoutStreet =
       requiresFullAddressForTurn &&
-      !hasValidAddressForTurn &&
+      !postToolHasValidAddress &&
       /\bbairro\b/i.test(finalAssistantText) &&
       !/(endere[cç]o\s+completo|\brua\b|logradouro|rua\s*,?\s*n[uú]mero)/i.test(finalAssistantText);
 
-    if (askedBairroWithoutStreet && this.openai) {
-      console.warn(`[AIEngine] Correção automática de conformidade: resposta pediu apenas bairro apesar do painel exigir endereço completo.`);
+    if (askedBairroWithoutStreet) {
+      complianceIssues.push('Pediu apenas bairro em vez do *endereço completo (rua, número, bairro e cidade em BH ou RMBH)* exigido no painel.');
+    }
+
+    const blockedNamesList = Array.isArray(calendarSnapshot?.blockedWeeklyDaysNames) ? calendarSnapshot.blockedWeeklyDaysNames : [];
+    const openNamesList = Array.isArray(calendarSnapshot?.effectiveOpenDaysNames) ? calendarSnapshot.effectiveOpenDaysNames : [];
+    const promisedSegASabDespiteBlock =
+      blockedNamesList.length > 0 &&
+      /segunda\s*(?:a|à|at[eé])\s*s[aá]bado/i.test(finalAssistantText);
+
+    if (promisedSegASabDespiteBlock) {
+      complianceIssues.push(`Citou disponibilidade de "segunda a sábado", mas no calendário atual do painel os dias [${blockedNamesList.join(', ')}] estão TRAVADOS e apenas [${openNamesList.join(', ') || 'nenhum'}] possuem atendimento aberto.`);
+    }
+
+    const askedDayTimeBeforeQual =
+      isWarNatTechTenantCtx &&
+      !postToolQualCompleta &&
+      /(qual\s+(?:dia|data|hor[aá]rio)|vamos\s+agendar|temos\s+hor[aá]rios\s+dispon[ií]veis|melhor\s+dia\s+e\s+hor[aá]rio)/i.test(finalAssistantText);
+
+    if (askedDayTimeBeforeQual) {
+      const missingNow = [];
+      if (!postToolHasValidAddress) missingNow.push(requiresFullAddressForTurn ? 'endereço completo (rua, número, bairro e cidade)' : 'bairro/cidade');
+      if (!postToolDadosLead.tipo_imovel) missingNow.push('tipo de imóvel');
+      if (!(postToolDadosLead.principal_preocupacao || postToolDadosLead.preocupacao)) missingNow.push('principal preocupação');
+      if (!(postToolDadosLead.faixa_investimento || postToolDadosLead.investimento)) missingNow.push('faixa de investimento pretendida');
+      complianceIssues.push(`Convidou para agendar ou perguntou dia/horário antes de concluir os 4 dados essenciais de qualificação (ainda falta: ${missingNow.join(', ')}). NÃO ofereça agenda nem mencione dias disponíveis ainda; faça apenas a próxima pergunta pendente (uma por vez).`);
+    }
+
+    if (complianceIssues.length > 0 && this.openai) {
+      console.warn(`[AIEngine] Correção automática de conformidade (${complianceIssues.length} ajuste(s)): ${complianceIssues.join(' | ')}`);
       try {
         const rewriteRes = await this.openai.chat.completions.create({
           model: 'gpt-4o-mini',
@@ -3003,9 +3062,10 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
           messages: [
             {
               role: 'system',
-              content: `Você é um revisor estrito de conformidade do painel administrativo. A configuração atual salva no painel pelo administrador exige:
-- ${aiConfig?.diretrizes_funil || 'Solicitar endereço completo (rua, número, bairro e cidade em BH ou RMBH), uma pergunta por vez.'}
-Reescreva a resposta rascunho abaixo mantendo exatamente o mesmo acolhimento, valores/taxas e naturalidade de WhatsApp, MAS exigindo explicitamente o *endereço completo (rua, número, bairro e cidade em BH ou RMBH)* no lugar de "bairro e cidade" (e fazendo uma pergunta objetiva por vez).`
+              content: `Você é um revisor estrito de conformidade com o painel e calendário do sistema.
+Reescreva a resposta rascunho corrigindo TODAS as não conformidades abaixo, mantendo o mesmo acolhimento, valores/taxas e tom natural de WhatsApp:
+- ${complianceIssues.join('\n- ')}
+Configuração atual do painel: ${aiConfig?.diretrizes_funil || 'Seguir qualificação consultiva (1 pergunta por vez) e respeitar calendário.'}`
             },
             {
               role: 'user',
@@ -3018,13 +3078,19 @@ Reescreva a resposta rascunho abaixo mantendo exatamente o mesmo acolhimento, va
           finalAssistantText = rewritten;
         }
       } catch (rewriteErr) {
-        console.warn('[AIEngine] Falha ao reescrever resposta para conformidade de endereço completo:', rewriteErr.message);
+        console.warn('[AIEngine] Falha ao reescrever resposta para conformidade:', rewriteErr.message);
       }
 
-      if (/\bbairro\b/i.test(finalAssistantText) && !/(endere[cç]o\s+completo|\brua\b|logradouro)/i.test(finalAssistantText)) {
+      if (askedBairroWithoutStreet && /\bbairro\b/i.test(finalAssistantText) && !/(endere[cç]o\s+completo|\brua\b|logradouro)/i.test(finalAssistantText)) {
         finalAssistantText = finalAssistantText
           .replace(/Em qual bairro e cidade[^?\n]*\?/gi, 'Qual é o *endereço completo* do imóvel (*rua, número, bairro e cidade em BH ou RMBH*)?')
           .replace(/\bbairro e cidade\b/gi, 'endereço completo (rua, número, bairro e cidade)');
+      }
+      if (blockedNamesList.length > 0 && /segunda\s*(?:a|à|at[eé])\s*s[aá]bado/i.test(finalAssistantText)) {
+        finalAssistantText = finalAssistantText.replace(
+          /segunda\s*(?:a|à|at[eé])\s*s[aá]bado/gi,
+          openNamesList.length > 0 ? openNamesList.join(' e ') : 'os dias livres no calendário'
+        );
       }
     }
 
@@ -3106,3 +3172,7 @@ module.exports = new AiEngineService();
 module.exports.AiEngineService = AiEngineService;
 module.exports.TOOLS_DEFINITIONS = TOOLS_DEFINITIONS;
 module.exports.formatAutomationStartSignature = formatAutomationStartSignature;
+module.exports.resolveLockFromList = resolveLockFromList;
+module.exports.parseDiasSemana = parseDiasSemana;
+module.exports.DIAS_SEMANA_SLUGS = DIAS_SEMANA_SLUGS;
+module.exports.getDayOfWeekInfo = getDayOfWeekInfo;
