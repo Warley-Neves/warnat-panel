@@ -27,6 +27,7 @@ class EvolutionApiService {
     this.baseUrl = this.primaryUrl;
     this.apiKey = apiKey || process.env.AUTHENTICATION_API_KEY || envMap['AUTHENTICATION_API_KEY'] || 'SUA_CHAVE_GLOBAL_AQUI_123456';
     this._qrInFlight = new Map();
+    this._lastRestartAt = new Map();
   }
 
   _extractErrorDetail(data) {
@@ -164,6 +165,7 @@ class EvolutionApiService {
     }
 
     // Auto-configura o webhook imediatamente após a criação da instância
+    this._lastRestartAt.set(instanceName, Date.now());
     const webhookUrl = options.webhookUrl || this.getDefaultWebhookUrl();
     try {
       await this.setWebhook(instanceName, webhookUrl);
@@ -185,6 +187,7 @@ class EvolutionApiService {
    */
   async restartInstance(instanceName) {
     if (!instanceName) throw new Error('Nome da instância é obrigatório.');
+    this._lastRestartAt.set(instanceName, Date.now());
     try {
       const res = await this.request(`/instance/restart/${instanceName}`, {
         method: 'POST',
@@ -337,9 +340,15 @@ class EvolutionApiService {
       }
 
       if (!base64Raw && !code) {
-        console.log(`[EvolutionAPI] Instância ${instanceName} sem QR Code (${JSON.stringify(qrRaw)}). Reiniciando socket Baileys...`);
-        await this.restartInstance(instanceName);
-        await new Promise(r => setTimeout(r, 2500));
+        const msSinceReset = Date.now() - (this._lastRestartAt.get(instanceName) || 0);
+        if (msSinceReset >= 25000) {
+          console.log(`[EvolutionAPI] Instância ${instanceName} sem QR Code (${JSON.stringify(qrRaw)}). Reiniciando socket Baileys...`);
+          await this.restartInstance(instanceName);
+          await new Promise(r => setTimeout(r, 2500));
+        } else {
+          console.log(`[EvolutionAPI] Instância ${instanceName} recém-iniciada (${Math.round(msSinceReset / 1000)}s). Aguardando QR sem reiniciar socket duplicado...`);
+          await new Promise(r => setTimeout(r, 2500));
+        }
         res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
         qrRaw = res.data;
         base64Raw = qrRaw?.base64 || qrRaw?.qrcode?.base64 || null;
@@ -473,6 +482,19 @@ class EvolutionApiService {
           body: JSON.stringify({ ...payload, number: altNumber })
         });
       }
+    }
+
+    // Retentativa automática apenas para falhas transitórias de socket/rede (nunca em "does not exist")
+    for (let retry = 0; !res.ok && retry < 2; retry++) {
+      const detail = this._extractErrorDetail(res.data);
+      const isTransientSocketErr = /connection closed|sessionerror|no sessions|econnreset|socket|timeout/i.test(detail) || (res.status >= 500 && res.status !== 503);
+      if (!isTransientSocketErr || /does not exist|not found/i.test(detail)) break;
+      console.warn(`[EvolutionService] Falha transitória ao enviar para ${cleanNumber} (${detail}). Retentando em 2.5s (${retry + 1}/2)...`);
+      await new Promise(r => setTimeout(r, 2500));
+      res = await this.request(`/message/sendText/${instanceName}`, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
     }
 
     if (!res.ok) {

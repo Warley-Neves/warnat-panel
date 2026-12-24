@@ -1752,6 +1752,97 @@ async function runTests() {
         assert.strictEqual(apRes.rows[0].endereco, 'Rua Maria Amélia Mello, 206, Santa Helena, Barreiro, BH');
         await query(`DELETE FROM appointments WHERE tenant_id = $1 AND remote_jid = $2`, [WARNAT_TENANT_ID, sess.remote_jid]);
       }
+    },
+    {
+      name: '40. Cooldown contra restart duplicado em getQRCode, retentativa em Connection Closed e bloqueio de falso SIM_MSG_ no chat_messages',
+      fn: async () => {
+        const { EvolutionApiService } = evolutionService;
+        const ev = new EvolutionApiService('https://warnat-evo-api.onrender.com', 'test-key');
+
+        // 1. Cooldown impede restart duplicado logo após createInstance
+        let restartCalls = 0;
+        ev.restartInstance = async () => { restartCalls++; return { success: true }; };
+        ev.request = async (endpoint, opts) => {
+          if (endpoint === '/instance/create') {
+            return { ok: true, status: 201, data: { instance: { instanceName: 'cool-inst' } } };
+          }
+          if (endpoint.startsWith('/instance/connectionState/')) {
+            return { ok: true, status: 200, data: { instance: { state: 'connecting' } } };
+          }
+          if (endpoint.startsWith('/instance/connect/')) {
+            return { ok: true, status: 200, data: { base64: 'ZmFrZV9xcg==' } };
+          }
+          return { ok: true, status: 200, data: {} };
+        };
+        await ev.createInstance('cool-inst', { qrcode: true });
+        ev.request = async (endpoint) => {
+          if (endpoint.startsWith('/instance/connectionState/')) {
+            return { ok: true, status: 200, data: { instance: { state: 'close' } } };
+          }
+          if (endpoint.startsWith('/instance/connect/')) {
+            return { ok: true, status: 200, data: { count: 0 } };
+          }
+          return { ok: true, status: 200, data: {} };
+        };
+        await ev.getQRCode('cool-inst');
+        assert.strictEqual(restartCalls, 0, 'getQRCode não pode disparar restart duplicado dentro da janela de 25s após createInstance');
+
+        // 2. Retentativa automática em Connection Closed no sendTextMessage
+        let sendAttempts = 0;
+        ev.request = async (endpoint) => {
+          if (endpoint.startsWith('/message/sendText/')) {
+            sendAttempts++;
+            if (sendAttempts === 1) {
+              return { ok: false, status: 400, data: { status: 400, response: { message: ['Error: Connection Closed'] } } };
+            }
+            return { ok: true, status: 201, data: { key: { id: '3EB0RETRYOK123' } } };
+          }
+          return { ok: true, status: 200, data: {} };
+        };
+        const retrySend = await ev.sendTextMessage('cool-inst', '553183579692', 'Teste retry');
+        assert.strictEqual(sendAttempts, 2, 'Deve retentar automaticamente após Connection Closed');
+        assert.strictEqual(retrySend.success, true);
+        assert.strictEqual(retrySend.messageId, '3EB0RETRYOK123');
+
+        // 3. processTurn não grava SIM_MSG_ falso no chat_messages quando envio falha
+        const sess = await createTempSession(WARNAT_TENANT_ID, '9940');
+        warnatTempSessions.push(sess.id);
+        const origOpenAi = aiEngine.openai;
+        const origPresence = evolutionService.sendPresence;
+        aiEngine.openai = {
+          chat: {
+            completions: {
+              create: async () => ({ choices: [{ message: { content: 'Olá! Como posso ajudar?' } }] })
+            }
+          }
+        };
+        evolutionService.sendPresence = async () => ({ success: true });
+        evolutionService.sendTextMessage = async () => ({
+          success: false,
+          simulated: true,
+          messageId: 'SIM_MSG_FAIL_40',
+          error: 'Connection Closed'
+        });
+
+        let turnOut;
+        try {
+          turnOut = await aiEngine.processTurn({
+            tenantId: WARNAT_TENANT_ID,
+            instanceName: 'warnat-tech',
+            sessionId: sess.id,
+            remoteJid: sess.remote_jid,
+            pushName: 'Cliente 40',
+            userMessage: 'Oi',
+            isAudio: false
+          });
+        } finally {
+          aiEngine.openai = origOpenAi;
+          evolutionService.sendPresence = origPresence;
+        }
+        assert.strictEqual(turnOut.deliveryFailed, true);
+        const phantomMsgs = await query(`SELECT id FROM chat_messages WHERE session_id = $1 AND message_id = 'SIM_MSG_FAIL_40'`, [sess.id]);
+        assert.strictEqual(phantomMsgs.rowCount, 0, 'Não deve gravar mensagem simulada SIM_MSG_ como entregue no chat_messages');
+      }
     }
   ];
 

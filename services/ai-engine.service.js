@@ -3154,7 +3154,9 @@ Configuração atual do painel: ${aiConfig?.diretrizes_funil || 'Seguir qualific
       sentMediaType = 'text';
     }
 
-    if (sendRes && sendRes.messageId) {
+    if (sendRes && sendRes.simulated) {
+      console.warn(`[AIEngine] ❌ Falha real na entrega via Evolution API para ${remoteJid} (${sendRes.messageId}). Mensagem NÃO marcada como entregue ao WhatsApp.`);
+    } else if (sendRes && sendRes.messageId) {
       // 5. Grava no Cache Anti-Loop (TTL 60s)
       await messageCache.setBotSent(sendRes.messageId, 60);
 
@@ -3179,6 +3181,7 @@ Configuração atual do painel: ${aiConfig?.diretrizes_funil || 'Seguir qualific
 
     return {
       success: true,
+      deliveryFailed: Boolean(sendRes && sendRes.simulated),
       messageId: sendRes ? sendRes.messageId : null,
       replyText: finalAssistantText,
       mediaType: sentMediaType

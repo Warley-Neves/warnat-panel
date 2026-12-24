@@ -473,7 +473,19 @@ async function handleV2Routes(req, res, pathname, method, body) {
       const instanceName = instRes.rows[0].instance_name;
       try {
         console.log(`[WhatsAppRestart] Solicitado reinício da instância ${instanceName} pelo tenant ${tenantId}`);
-        await evolutionService.recreateInstance(instanceName);
+        const recreateRes = await evolutionService.recreateInstance(instanceName);
+        const directQr = recreateRes?.data?.qrcode?.base64 || recreateRes?.data?.base64 || null;
+        if (directQr) {
+          const formattedQr = directQr.startsWith('data:') ? directQr : `data:image/png;base64,${directQr}`;
+          return sendJson(200, {
+            success: true,
+            instanceName,
+            message: 'Instância WhatsApp reiniciada com sucesso. Novo QR Code gerado.',
+            qrcode: formattedQr,
+            pairingCode: recreateRes?.data?.qrcode?.pairingCode || null,
+            state: 'connecting'
+          });
+        }
         await new Promise(r => setTimeout(r, 2000));
         const qrRes = await evolutionService.getQRCode(instanceName);
         return sendJson(200, {
