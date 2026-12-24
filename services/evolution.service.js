@@ -22,7 +22,7 @@ if (fs.existsSync(envPath)) {
 
 class EvolutionApiService {
   constructor(baseUrl = null, apiKey = null) {
-    this.primaryUrl = (baseUrl || process.env.SERVER_URL || envMap['SERVER_URL'] || 'https://warnat-api.onrender.com').replace(/\/+$/, '');
+    this.primaryUrl = (baseUrl || process.env.SERVER_URL || envMap['SERVER_URL'] || 'https://warnat-evo-api.onrender.com').replace(/\/+$/, '');
     this.fallbackUrl = (process.env.FALLBACK_SERVER_URL || envMap['FALLBACK_SERVER_URL'] || '').replace(/\/+$/, '') || null;
     this.baseUrl = this.primaryUrl;
     this.apiKey = apiKey || process.env.AUTHENTICATION_API_KEY || envMap['AUTHENTICATION_API_KEY'] || 'SUA_CHAVE_GLOBAL_AQUI_123456';
@@ -301,6 +301,10 @@ class EvolutionApiService {
           console.warn(`[EvolutionAPI] Erro ao auto-criar ${instanceName}:`, crErr.message);
         }
         res = await this.request(`/instance/connect/${instanceName}`, { method: 'GET', timeout: 35000 });
+      }
+
+      if (!res.ok && res.status >= 500) {
+        throw new Error(`Servidor Evolution API (${this.baseUrl}) indisponível ou suspenso (HTTP ${res.status}).`);
       }
 
       // 3. Verifica se já conectou
