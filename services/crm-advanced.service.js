@@ -662,7 +662,7 @@ class CrmAdvancedService {
     const refContact = lead.last_contact_at || lead.last_interaction || lead.created_at;
     lead.contact_age = calculateContactAge(refContact);
 
-    const [activitiesRes, lossesRes, installsRes, apptsRes, proposalsRes, followupsRes] = await Promise.all([
+    const [activitiesRes, lossesRes, installsRes, apptsRes, proposalsRes, followupsRes, quotesRes, genPropsRes, finTxRes] = await Promise.all([
       query(
         `SELECT a.*, u.nome as user_nome
          FROM lead_activities a
@@ -702,8 +702,36 @@ class CrmAdvancedService {
          WHERE tenant_id = $1 AND session_id = $2
          ORDER BY data_prevista DESC LIMIT 20`,
         [tenantId, sessionId]
+      ),
+      query(
+        `SELECT * FROM quotes
+         WHERE tenant_id = $1 AND session_id = $2
+         ORDER BY created_at DESC LIMIT 30`,
+        [tenantId, sessionId]
+      ),
+      query(
+        `SELECT id, quote_id, version, title, docx_filename, pdf_filename, render_engine, sent_via_whatsapp, sent_whatsapp_at, created_at
+         FROM generated_proposals
+         WHERE tenant_id = $1 AND session_id = $2
+         ORDER BY created_at DESC LIMIT 30`,
+        [tenantId, sessionId]
+      ),
+      query(
+        `SELECT t.*, a.name as account_name, c.name as category_name
+         FROM financial_transactions t
+         LEFT JOIN financial_accounts a ON a.id = t.account_id
+         LEFT JOIN financial_categories c ON c.id = t.category_id
+         WHERE t.tenant_id = $1 AND t.session_id = $2 AND t.status != 'cancelado'
+         ORDER BY t.due_date DESC LIMIT 50`,
+        [tenantId, sessionId]
       )
     ]);
+
+    const finTx = finTxRes.rows || [];
+    const totalReceivedCents = finTx.filter(t => !t.is_transfer && t.type === 'income' && t.status === 'liquidado').reduce((s, t) => s + Number(t.amount_cents || 0), 0);
+    const totalPendingCents = finTx.filter(t => !t.is_transfer && t.type === 'income' && t.status === 'pendente').reduce((s, t) => s + Number(t.amount_cents || 0), 0);
+    const totalOverdueCents = finTx.filter(t => !t.is_transfer && t.type === 'income' && t.status === 'atrasado').reduce((s, t) => s + Number(t.amount_cents || 0), 0);
+    const totalCostPaidCents = finTx.filter(t => !t.is_transfer && t.type === 'expense' && t.status === 'liquidado').reduce((s, t) => s + Number(t.amount_cents || 0), 0);
 
     const installations = installsRes.rows.map(inst => this.enrichInstallationRow(inst));
 
@@ -714,7 +742,17 @@ class CrmAdvancedService {
       installations,
       appointments: apptsRes.rows,
       proposals: proposalsRes.rows,
-      followups: followupsRes.rows
+      followups: followupsRes.rows,
+      quotes: quotesRes.rows,
+      generated_proposals: genPropsRes.rows,
+      financial_transactions: finTx,
+      financial_summary: {
+        total_received_cents: totalReceivedCents,
+        total_pending_cents: totalPendingCents,
+        total_overdue_cents: totalOverdueCents,
+        total_cost_paid_cents: totalCostPaidCents,
+        real_profit_cents: totalReceivedCents - totalCostPaidCents
+      }
     };
   }
 

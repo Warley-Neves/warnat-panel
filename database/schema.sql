@@ -809,4 +809,289 @@ BEGIN
     WHERE last_contact_at IS NULL
        OR lifecycle_status IS NULL
        OR (telefone_normalizado IS NULL AND remote_jid NOT LIKE '%@lid%');
+
+    -- --------------------------------------------------------------------------
+    -- 21. CATÁLOGO UNIFICADO DE EQUIPAMENTOS/ITENS & DADOS EMPRESA P/ PROPOSTAS
+    -- --------------------------------------------------------------------------
+    ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS mei_annual_limit_cents BIGINT DEFAULT 8100000;
+    ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS empresa_telefone VARCHAR(30);
+    ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS empresa_email VARCHAR(150);
+    ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS empresa_endereco TEXT;
+    ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS empresa_site VARCHAR(255);
+
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS code_sku VARCHAR(120);
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS item_type VARCHAR(40) DEFAULT 'equipamento';
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS default_cost_cents BIGINT DEFAULT 0;
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS default_margin_percent NUMERIC(6,2) DEFAULT 40.00;
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS default_sale_price_cents BIGINT DEFAULT 0;
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS technical_spec TEXT;
+    ALTER TABLE materials ADD COLUMN IF NOT EXISTS warranty_months INT DEFAULT 12;
+    CREATE INDEX IF NOT EXISTS idx_materials_tenant_type ON materials(tenant_id, item_type, ativo);
+
+    -- --------------------------------------------------------------------------
+    -- 22. CALCULADORA DE INSTALAÇÕES & GESTÃO DE ORÇAMENTOS
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS quotes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        code VARCHAR(40) NOT NULL,
+        version INT NOT NULL DEFAULT 1,
+        parent_quote_id UUID,
+        session_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        customer_id UUID REFERENCES customer_profiles(id) ON DELETE SET NULL,
+        crm_proposal_id UUID REFERENCES crm_proposals(id) ON DELETE SET NULL,
+        title VARCHAR(200) NOT NULL,
+        project_address TEXT,
+        execution_deadline VARCHAR(120),
+        payment_terms TEXT,
+        service_warranty_text VARCHAR(200) DEFAULT '90 dias para serviços e mão de obra',
+        equipment_warranty_text VARCHAR(200) DEFAULT '12 meses de garantia do fabricante',
+        valid_until DATE,
+        technical_notes TEXT,
+        status VARCHAR(30) NOT NULL DEFAULT 'rascunho',
+        billing_regime VARCHAR(40) NOT NULL DEFAULT 'pacote_fechado',
+        pricing_mode VARCHAR(40) NOT NULL DEFAULT 'margem_alvo',
+        target_margin_percent NUMERIC(6,2) DEFAULT 45.00,
+        markup_percent NUMERIC(7,2) DEFAULT 80.00,
+        closed_price_cents BIGINT,
+        labor_own_cents BIGINT DEFAULT 0,
+        partner_days NUMERIC(6,2) DEFAULT 0,
+        partner_daily_cents BIGINT DEFAULT 0,
+        partner_fixed_cents BIGINT DEFAULT 0,
+        extra_consumables_cents BIGINT DEFAULT 0,
+        travel_cost_cents BIGINT DEFAULT 0,
+        warranty_reserve_percent NUMERIC(5,2) DEFAULT 3.00,
+        tax_card_percent NUMERIC(5,2) DEFAULT 0.00,
+        discount_type VARCHAR(20) DEFAULT 'fixed',
+        discount_value NUMERIC(12,2) DEFAULT 0,
+        include_sla BOOLEAN DEFAULT FALSE,
+        sla_monthly_cents BIGINT DEFAULT 0,
+        sla_description TEXT,
+        direct_equipment_cents BIGINT DEFAULT 0,
+        company_equipment_cents BIGINT DEFAULT 0,
+        operational_cost_cents BIGINT DEFAULT 0,
+        total_internal_cost_cents BIGINT DEFAULT 0,
+        subtotal_equipment_client_cents BIGINT DEFAULT 0,
+        subtotal_services_client_cents BIGINT DEFAULT 0,
+        discount_cents BIGINT DEFAULT 0,
+        final_client_total_cents BIGINT DEFAULT 0,
+        estimated_net_profit_cents BIGINT DEFAULT 0,
+        estimated_net_margin_percent NUMERIC(7,2) DEFAULT 0,
+        approved_at TIMESTAMPTZ,
+        financial_generated BOOLEAN DEFAULT FALSE,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_quotes_tenant_code_ver UNIQUE(tenant_id, code, version)
+    );
+    CREATE INDEX IF NOT EXISTS idx_quotes_tenant_status ON quotes(tenant_id, status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_quotes_tenant_session ON quotes(tenant_id, session_id);
+
+    CREATE TABLE IF NOT EXISTS quote_items (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        quote_id UUID NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+        material_id UUID REFERENCES materials(id) ON DELETE SET NULL,
+        supplier_id UUID REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+        line_order INT DEFAULT 0,
+        item_type VARCHAR(40) DEFAULT 'equipamento',
+        billing_mode VARCHAR(40),
+        name VARCHAR(200) NOT NULL,
+        brand VARCHAR(100),
+        model_sku VARCHAR(120),
+        technical_spec TEXT,
+        quantity NUMERIC(12,3) NOT NULL DEFAULT 1,
+        unit VARCHAR(30) DEFAULT 'un',
+        unit_cost_cents BIGINT NOT NULL DEFAULT 0,
+        unit_sale_cents BIGINT NOT NULL DEFAULT 0,
+        subtotal_cost_cents BIGINT NOT NULL DEFAULT 0,
+        subtotal_sale_cents BIGINT NOT NULL DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_quote_items_quote ON quote_items(tenant_id, quote_id, line_order);
+
+    ALTER TABLE installations ADD COLUMN IF NOT EXISTS quote_id UUID REFERENCES quotes(id) ON DELETE SET NULL;
+    CREATE INDEX IF NOT EXISTS idx_installations_quote ON installations(tenant_id, quote_id);
+
+    -- --------------------------------------------------------------------------
+    -- 23. IMPORTADOR INTELIGENTE DE ORÇAMENTOS DE FORNECEDORES
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS supplier_quotes (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        supplier_id UUID REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+        quote_id UUID REFERENCES quotes(id) ON DELETE SET NULL,
+        file_name VARCHAR(255),
+        mime_type VARCHAR(120),
+        file_size_bytes INT DEFAULT 0,
+        file_base64 TEXT,
+        source_type VARCHAR(30) NOT NULL DEFAULT 'text',
+        raw_text TEXT,
+        parser_status VARCHAR(30) DEFAULT 'parsed',
+        parser_warnings JSONB DEFAULT '[]',
+        freight_cents BIGINT DEFAULT 0,
+        valid_until DATE,
+        total_cents BIGINT DEFAULT 0,
+        prices_updated_to_supplier BOOLEAN DEFAULT FALSE,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_supplier_quotes_tenant ON supplier_quotes(tenant_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS supplier_quote_items (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        supplier_quote_id UUID NOT NULL REFERENCES supplier_quotes(id) ON DELETE CASCADE,
+        line_order INT DEFAULT 0,
+        raw_line TEXT,
+        description TEXT NOT NULL,
+        brand VARCHAR(100),
+        model_sku VARCHAR(120),
+        quantity NUMERIC(12,3) DEFAULT 1,
+        unit VARCHAR(30) DEFAULT 'un',
+        unit_cost_cents BIGINT DEFAULT 0,
+        subtotal_cents BIGINT DEFAULT 0,
+        confidence_score NUMERIC(4,2) DEFAULT 1.00,
+        low_confidence BOOLEAN DEFAULT FALSE,
+        resolution_action VARCHAR(30) DEFAULT 'adhoc',
+        matched_material_id UUID REFERENCES materials(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_supplier_quote_items_sq ON supplier_quote_items(tenant_id, supplier_quote_id, line_order);
+
+    -- --------------------------------------------------------------------------
+    -- 24. MODELOS WORD (.DOCX) E GERADOR DE PROPOSTAS DOCX / PDF
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS proposal_templates (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        name VARCHAR(150) NOT NULL,
+        category_tag VARCHAR(80),
+        file_name VARCHAR(255) NOT NULL,
+        file_size_bytes INT NOT NULL DEFAULT 0,
+        file_base64 TEXT NOT NULL,
+        placeholders JSONB DEFAULT '[]',
+        missing_recommended JSONB DEFAULT '[]',
+        is_default BOOLEAN DEFAULT FALSE,
+        ativo BOOLEAN DEFAULT TRUE,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_proposal_templates_tenant ON proposal_templates(tenant_id, ativo, is_default);
+
+    CREATE TABLE IF NOT EXISTS generated_proposals (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        quote_id UUID NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+        template_id UUID REFERENCES proposal_templates(id) ON DELETE SET NULL,
+        session_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        version INT DEFAULT 1,
+        title VARCHAR(200),
+        docx_filename VARCHAR(255),
+        pdf_filename VARCHAR(255),
+        docx_base64 TEXT,
+        pdf_base64 TEXT,
+        render_engine VARCHAR(60) DEFAULT 'pdfkit-docx-renderer',
+        sent_via_whatsapp BOOLEAN DEFAULT FALSE,
+        sent_whatsapp_at TIMESTAMPTZ,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_generated_proposals_quote ON generated_proposals(tenant_id, quote_id, created_at DESC);
+
+    -- --------------------------------------------------------------------------
+    -- 25. MÓDULO FINANCEIRO COMPLETO (CONTAS, CATEGORIAS, FLUXO DE CAIXA, RECORRÊNCIAS)
+    -- --------------------------------------------------------------------------
+    CREATE TABLE IF NOT EXISTS financial_accounts (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        name VARCHAR(120) NOT NULL,
+        account_type VARCHAR(30) NOT NULL DEFAULT 'corrente',
+        bank_name VARCHAR(100),
+        initial_balance_cents BIGINT NOT NULL DEFAULT 0,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_fin_accounts_tenant ON financial_accounts(tenant_id, ativo);
+
+    CREATE TABLE IF NOT EXISTS financial_categories (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        name VARCHAR(120) NOT NULL,
+        slug VARCHAR(120) NOT NULL,
+        type VARCHAR(20) NOT NULL,
+        dre_group VARCHAR(40) NOT NULL,
+        counts_for_mei_default BOOLEAN NOT NULL DEFAULT FALSE,
+        sort_order INT DEFAULT 0,
+        is_default BOOLEAN DEFAULT FALSE,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_fin_cat_tenant_slug UNIQUE(tenant_id, slug)
+    );
+    CREATE INDEX IF NOT EXISTS idx_fin_categories_tenant ON financial_categories(tenant_id, type, sort_order);
+
+    CREATE TABLE IF NOT EXISTS financial_recurrences (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        account_id UUID NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+        category_id UUID REFERENCES financial_categories(id) ON DELETE SET NULL,
+        type VARCHAR(20) NOT NULL,
+        description VARCHAR(250) NOT NULL,
+        amount_cents BIGINT NOT NULL CHECK (amount_cents >= 0),
+        due_day INT NOT NULL CHECK (due_day >= 1 AND due_day <= 31),
+        payment_method VARCHAR(40) DEFAULT 'Pix',
+        counts_for_mei_limit BOOLEAN NOT NULL DEFAULT FALSE,
+        start_date DATE NOT NULL,
+        end_date DATE,
+        session_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        installation_id UUID REFERENCES installations(id) ON DELETE SET NULL,
+        supplier_id UUID REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_fin_recurrences_tenant ON financial_recurrences(tenant_id, ativo);
+
+    CREATE TABLE IF NOT EXISTS financial_transactions (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        account_id UUID NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+        category_id UUID REFERENCES financial_categories(id) ON DELETE SET NULL,
+        type VARCHAR(20) NOT NULL,
+        description VARCHAR(250) NOT NULL,
+        amount_cents BIGINT NOT NULL CHECK (amount_cents >= 0),
+        status VARCHAR(20) NOT NULL DEFAULT 'pendente',
+        competence_date DATE NOT NULL,
+        due_date DATE NOT NULL,
+        paid_at DATE,
+        payment_method VARCHAR(40) DEFAULT 'Pix',
+        installment_number INT DEFAULT 1,
+        installment_total INT DEFAULT 1,
+        installment_group_id UUID,
+        is_transfer BOOLEAN NOT NULL DEFAULT FALSE,
+        transfer_pair_id UUID,
+        counts_for_mei_limit BOOLEAN NOT NULL DEFAULT FALSE,
+        session_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        quote_id UUID REFERENCES quotes(id) ON DELETE SET NULL,
+        installation_id UUID REFERENCES installations(id) ON DELETE SET NULL,
+        supplier_id UUID REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+        recurrence_id UUID REFERENCES financial_recurrences(id) ON DELETE SET NULL,
+        recurrence_period VARCHAR(7),
+        invoice_number VARCHAR(80),
+        attachment_name VARCHAR(255),
+        attachment_mime VARCHAR(100),
+        attachment_base64 TEXT,
+        notes TEXT,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_fin_tx_tenant_dates ON financial_transactions(tenant_id, due_date, competence_date, status);
+    CREATE INDEX IF NOT EXISTS idx_fin_tx_quote ON financial_transactions(tenant_id, quote_id);
+    CREATE INDEX IF NOT EXISTS idx_fin_tx_session ON financial_transactions(tenant_id, session_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_fin_tx_recurrence_period ON financial_transactions(tenant_id, recurrence_id, recurrence_period);
 END $$;

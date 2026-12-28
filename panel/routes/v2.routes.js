@@ -16,6 +16,10 @@ const historySyncService = require('../../services/history-sync.service');
 const knowledgeBaseService = require('../../services/knowledge-base.service');
 const supplierService = require('../../services/supplier.service');
 const crmAdvancedService = require('../../services/crm-advanced.service');
+const quoteCalculatorService = require('../../services/quote-calculator.service');
+const supplierQuoteImporterService = require('../../services/supplier-quote-importer.service');
+const proposalDocService = require('../../services/proposal-doc.service');
+const financialService = require('../../services/financial.service');
 const { normalizePhoneDigits } = supplierService;
 const {
   LOSS_REASONS,
@@ -3789,6 +3793,548 @@ async function handleV2Routes(req, res, pathname, method, body) {
         return sendJson(404, { success: false, error: 'Fornecedor não encontrado neste tenant.' });
       }
       return sendJson(200, { success: true, deleted: delRes.rows[0] });
+    }
+
+    // ==========================================================================
+    // 14F. CATÁLOGO UNIFICADO DE EQUIPAMENTOS E ITENS DE INSTALAÇÃO
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/catalog' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      const items = await quoteCalculatorService.listCatalogItems(tenantId, {
+        item_type: q.item_type,
+        category_id: q.category_id,
+        search: q.search,
+        include_inactive: q.include_inactive === 'true'
+      });
+      return sendJson(200, { success: true, items });
+    }
+
+    if (pathname === '/api/v2/tenant/catalog' && method === 'POST') {
+      const result = await quoteCalculatorService.upsertCatalogItem(tenantId, body);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, item: result.item });
+    }
+
+    const catalogIdMatch = pathname.match(/^\/api\/v2\/tenant\/catalog\/([^/]+)$/);
+    if (catalogIdMatch && (method === 'PUT' || method === 'PATCH')) {
+      const result = await quoteCalculatorService.upsertCatalogItem(tenantId, body, catalogIdMatch[1]);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, item: result.item });
+    }
+
+    if (catalogIdMatch && method === 'DELETE') {
+      const upd = await query(
+        `UPDATE materials SET ativo = false, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id, name, ativo`,
+        [catalogIdMatch[1], tenantId]
+      );
+      if (upd.rowCount === 0) return sendJson(404, { success: false, error: 'Item não encontrado neste tenant.' });
+      return sendJson(200, { success: true, softDeleted: true, item: upd.rows[0] });
+    }
+
+    // ==========================================================================
+    // 14G. IMPORTADOR INTELIGENTE DE ORÇAMENTOS DE FORNECEDORES
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/supplier-quotes' && method === 'GET') {
+      const sqRes = await query(
+        `SELECT sq.id, sq.supplier_id, sq.quote_id, sq.file_name, sq.mime_type, sq.file_size_bytes,
+                sq.source_type, sq.parser_status, sq.parser_warnings, sq.freight_cents, sq.valid_until,
+                sq.total_cents, sq.prices_updated_to_supplier, sq.created_at,
+                s.nome as supplier_name
+         FROM supplier_quotes sq
+         LEFT JOIN tenant_suppliers s ON s.id = sq.supplier_id
+         WHERE sq.tenant_id = $1
+         ORDER BY sq.created_at DESC LIMIT 50`,
+        [tenantId]
+      );
+      return sendJson(200, { success: true, supplier_quotes: sqRes.rows });
+    }
+
+    if (pathname === '/api/v2/tenant/supplier-quotes/import' && method === 'POST') {
+      let fileObj = body._file || null;
+      if (!fileObj && body.file_base64) {
+        const cleanB64 = String(body.file_base64).replace(/^data:[^;]+;base64,/, '');
+        fileObj = {
+          fileName: body.file_name || 'orcamento.pdf',
+          mimeType: body.mime_type || 'application/octet-stream',
+          buffer: Buffer.from(cleanB64, 'base64')
+        };
+      }
+      const result = await supplierQuoteImporterService.importAndParse({
+        tenantId,
+        userId: decodedUser.userId,
+        supplier_id: body.supplier_id || null,
+        quote_id: body.quote_id || null,
+        file: fileObj,
+        rawText: body.raw_text || null
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, ...result });
+    }
+
+    const sqAttachMatch = pathname.match(/^\/api\/v2\/tenant\/supplier-quotes\/([^/]+)\/attachment$/);
+    if (sqAttachMatch && method === 'GET') {
+      const sqRes = await query(
+        `SELECT file_name, mime_type, file_base64 FROM supplier_quotes WHERE id = $1 AND tenant_id = $2`,
+        [sqAttachMatch[1], tenantId]
+      );
+      if (sqRes.rowCount === 0 || !sqRes.rows[0].file_base64) {
+        return sendJson(404, { success: false, error: 'Anexo não encontrado neste tenant.' });
+      }
+      const row = sqRes.rows[0];
+      const buf = Buffer.from(row.file_base64, 'base64');
+      res.writeHead(200, {
+        'Content-Type': row.mime_type || 'application/octet-stream',
+        'Content-Disposition': `attachment; filename="${row.file_name || 'anexo'}"`
+      });
+      res.end(buf);
+      return true;
+    }
+
+    const sqConfirmMatch = pathname.match(/^\/api\/v2\/tenant\/supplier-quotes\/([^/]+)\/confirm$/);
+    if (sqConfirmMatch && method === 'POST') {
+      const result = await supplierQuoteImporterService.confirmImport({
+        tenantId,
+        userId: decodedUser.userId,
+        supplierQuoteId: sqConfirmMatch[1],
+        payload: body
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    // ==========================================================================
+    // 14H. CALCULADORA DE INSTALAÇÕES & ORÇAMENTOS
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/quotes/preview' && method === 'POST') {
+      try {
+        const calculated = quoteCalculatorService.calculateQuoteTotals(body);
+        return sendJson(200, { success: true, calculated });
+      } catch (err) {
+        return sendJson(err.statusCode || 400, { success: false, error: err.message });
+      }
+    }
+
+    if (pathname === '/api/v2/tenant/quotes' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      const quotes = await quoteCalculatorService.listQuotes(tenantId, {
+        status: q.status,
+        session_id: q.session_id,
+        search: q.search
+      });
+      return sendJson(200, { success: true, quotes });
+    }
+
+    if (pathname === '/api/v2/tenant/quotes' && method === 'POST') {
+      const result = await quoteCalculatorService.saveQuote({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, quote: result.quote, calculated: result.calculated });
+    }
+
+    const quoteDupMatch = pathname.match(/^\/api\/v2\/tenant\/quotes\/([^/]+)\/duplicate$/);
+    if (quoteDupMatch && method === 'POST') {
+      const result = await quoteCalculatorService.duplicateRevision({
+        tenantId,
+        quoteId: quoteDupMatch[1],
+        userId: decodedUser.userId
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, quote: result.quote });
+    }
+
+    const quoteApproveMatch = pathname.match(/^\/api\/v2\/tenant\/quotes\/([^/]+)\/approve$/);
+    if (quoteApproveMatch && method === 'POST') {
+      const result = await financialService.approveQuoteWithIntegrations({
+        tenantId,
+        quoteId: quoteApproveMatch[1],
+        userId: decodedUser.userId,
+        options: body
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result, message: 'Orçamento aprovado com integração CRM/Financeira concluída!' });
+    }
+
+    const quoteRefuseMatch = pathname.match(/^\/api\/v2\/tenant\/quotes\/([^/]+)\/refuse$/);
+    if (quoteRefuseMatch && method === 'POST') {
+      const quoteId = quoteRefuseMatch[1];
+      const qCheck = await query(`SELECT id, session_id, code FROM quotes WHERE id = $1 AND tenant_id = $2`, [quoteId, tenantId]);
+      if (qCheck.rowCount === 0) return sendJson(404, { success: false, error: 'Orçamento não encontrado neste tenant.' });
+      const qRow = qCheck.rows[0];
+      if (!body.loss_reason || !body.loss_details) {
+        return sendJson(400, { success: false, requires_loss_modal: true, error: 'Motivo e detalhes da perda são obrigatórios ao recusar orçamento.' });
+      }
+      await query(`UPDATE quotes SET status = 'recusado', updated_at = now() WHERE id = $1 AND tenant_id = $2`, [quoteId, tenantId]);
+      if (qRow.session_id) {
+        await crmAdvancedService.markLeadLost({
+          tenantId,
+          sessionId: qRow.session_id,
+          userId: decodedUser.userId,
+          loss_reason: body.loss_reason,
+          loss_details: `[${qRow.code}] ${body.loss_details}`,
+          competitor_name: body.competitor_name,
+          reactivate_at: body.reactivate_at
+        });
+      }
+      return sendJson(200, { success: true, message: 'Orçamento recusado e perda registrada no CRM.' });
+    }
+
+    const quoteDetailMatch = pathname.match(/^\/api\/v2\/tenant\/quotes\/([^/]+)$/);
+    if (quoteDetailMatch && method === 'GET') {
+      const detail = await quoteCalculatorService.getQuoteDetail(tenantId, quoteDetailMatch[1]);
+      if (!detail) return sendJson(404, { success: false, error: 'Orçamento não encontrado neste tenant.' });
+      return sendJson(200, { success: true, ...detail });
+    }
+
+    if (quoteDetailMatch && (method === 'PUT' || method === 'PATCH')) {
+      const result = await quoteCalculatorService.saveQuote({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body,
+        quoteId: quoteDetailMatch[1]
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, quote: result.quote, calculated: result.calculated });
+    }
+
+    // ==========================================================================
+    // 14I. MODELOS WORD (.DOCX) & GERADOR DE PROPOSTAS DOCX / PDF
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/proposal-templates/sample-docx' && method === 'GET') {
+      const sampleBuf = proposalDocService.generateSampleTemplateBuffer();
+      res.writeHead(200, {
+        'Content-Type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'Content-Disposition': 'attachment; filename="Modelo_Proposta_WarNat_Exemplo.docx"'
+      });
+      res.end(sampleBuf);
+      return true;
+    }
+
+    if (pathname === '/api/v2/tenant/proposal-templates' && method === 'GET') {
+      const templates = await proposalDocService.listTemplates(tenantId);
+      return sendJson(200, {
+        success: true,
+        templates,
+        supported_placeholders: proposalDocService.SUPPORTED_PLACEHOLDERS
+      });
+    }
+
+    if (pathname === '/api/v2/tenant/proposal-templates' && method === 'POST') {
+      let buf = body._file?.buffer || null;
+      let fileName = body._file?.fileName || body.file_name || 'modelo.docx';
+      if (!buf && body.file_base64) {
+        buf = Buffer.from(String(body.file_base64).replace(/^data:[^;]+;base64,/, ''), 'base64');
+      }
+      const result = await proposalDocService.uploadTemplate({
+        tenantId,
+        userId: decodedUser.userId,
+        name: body.name || fileName,
+        category_tag: body.category_tag || null,
+        fileName,
+        buffer: buf,
+        is_default: body.is_default === true || body.is_default === 'true'
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, template: result.template });
+    }
+
+    const tplMatch = pathname.match(/^\/api\/v2\/tenant\/proposal-templates\/([^/]+)$/);
+    if (tplMatch && method === 'DELETE') {
+      const upd = await query(
+        `UPDATE proposal_templates SET ativo = false, is_default = false, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id`,
+        [tplMatch[1], tenantId]
+      );
+      if (upd.rowCount === 0) return sendJson(404, { success: false, error: 'Modelo não encontrado neste tenant.' });
+      return sendJson(200, { success: true });
+    }
+
+    if (pathname === '/api/v2/tenant/proposals/generate' && method === 'POST') {
+      const { quote_id, template_id } = body;
+      if (!quote_id) return sendJson(400, { success: false, error: 'quote_id é obrigatório.' });
+      const result = await proposalDocService.generateProposalFromQuote({
+        tenantId,
+        quoteId: quote_id,
+        templateId: template_id || null,
+        userId: decodedUser.userId
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, proposal: result.proposal });
+    }
+
+    const propDlMatch = pathname.match(/^\/api\/v2\/tenant\/proposals\/([^/]+)\/download$/);
+    if (propDlMatch && method === 'GET') {
+      const format = url.parse(req.url, true).query.format === 'docx' ? 'docx' : 'pdf';
+      const pRes = await query(
+        `SELECT docx_filename, pdf_filename, docx_base64, pdf_base64 FROM generated_proposals WHERE id = $1 AND tenant_id = $2`,
+        [propDlMatch[1], tenantId]
+      );
+      if (pRes.rowCount === 0) return sendJson(404, { success: false, error: 'Proposta gerada não encontrada.' });
+      const row = pRes.rows[0];
+      const b64 = format === 'docx' ? row.docx_base64 : row.pdf_base64;
+      const fname = format === 'docx' ? row.docx_filename : row.pdf_filename;
+      const mime = format === 'docx'
+        ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        : 'application/pdf';
+      if (!b64) return sendJson(404, { success: false, error: 'Arquivo não disponível neste formato.' });
+      const buf = Buffer.from(b64, 'base64');
+      res.writeHead(200, {
+        'Content-Type': mime,
+        'Content-Disposition': `attachment; filename="${fname || `proposta.${format}`}"`
+      });
+      res.end(buf);
+      return true;
+    }
+
+    const propWaMatch = pathname.match(/^\/api\/v2\/tenant\/proposals\/([^/]+)\/send-whatsapp$/);
+    if (propWaMatch && method === 'POST') {
+      const result = await proposalDocService.sendProposalViaWhatsApp({
+        tenantId,
+        userId: decodedUser.userId,
+        proposalId: propWaMatch[1],
+        format: body.format === 'docx' ? 'docx' : 'pdf',
+        overridePhone: body.phone || null,
+        testOnlyWhitelist: Boolean(body.test_only_whitelist)
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    // ==========================================================================
+    // 14J. FLUXO DE CAIXA COMPLETO & VISÃO ESTRATÉGICA FINANCEIRA (DRE / MEI)
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/financial/bootstrap' && method === 'GET') {
+      const [accounts, categories, recurrences, cfgRes] = await Promise.all([
+        financialService.listAccountsWithBalances(tenantId),
+        financialService.ensureDefaultCategories(tenantId),
+        query(
+          `SELECT r.*, a.name as account_name, c.name as category_name
+           FROM financial_recurrences r
+           LEFT JOIN financial_accounts a ON a.id = r.account_id
+           LEFT JOIN financial_categories c ON c.id = r.category_id
+           WHERE r.tenant_id = $1 ORDER BY r.ativo DESC, r.due_day ASC`,
+          [tenantId]
+        ),
+        query(
+          `SELECT mei_annual_limit_cents, empresa_telefone, empresa_email, empresa_endereco, empresa_site
+           FROM tenant_ai_configs WHERE tenant_id = $1`,
+          [tenantId]
+        )
+      ]);
+      return sendJson(200, {
+        success: true,
+        accounts,
+        categories,
+        recurrences: recurrences.rows,
+        payment_methods: financialService.PAYMENT_METHODS,
+        settings: cfgRes.rows[0] || { mei_annual_limit_cents: 8100000 }
+      });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/settings' && (method === 'PUT' || method === 'PATCH')) {
+      const meiLimit = Math.max(0, Number(body.mei_annual_limit_cents || 8100000));
+      await query(
+        `UPDATE tenant_ai_configs
+         SET mei_annual_limit_cents = $1,
+             empresa_telefone = COALESCE($2, empresa_telefone),
+             empresa_email = COALESCE($3, empresa_email),
+             empresa_endereco = COALESCE($4, empresa_endereco),
+             empresa_site = COALESCE($5, empresa_site),
+             updated_at = now()
+         WHERE tenant_id = $6`,
+        [
+          Math.round(meiLimit),
+          body.empresa_telefone !== undefined ? (body.empresa_telefone || null) : null,
+          body.empresa_email !== undefined ? (body.empresa_email || null) : null,
+          body.empresa_endereco !== undefined ? (body.empresa_endereco || null) : null,
+          body.empresa_site !== undefined ? (body.empresa_site || null) : null,
+          tenantId
+        ]
+      );
+      return sendJson(200, { success: true });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/accounts' && method === 'GET') {
+      const accounts = await financialService.listAccountsWithBalances(tenantId);
+      return sendJson(200, { success: true, accounts });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/accounts' && method === 'POST') {
+      const result = await financialService.upsertAccount(tenantId, body);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, account: result.account });
+    }
+
+    const finAccMatch = pathname.match(/^\/api\/v2\/tenant\/financial\/accounts\/([^/]+)$/);
+    if (finAccMatch && (method === 'PUT' || method === 'PATCH')) {
+      const result = await financialService.upsertAccount(tenantId, body, finAccMatch[1]);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, account: result.account });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/categories' && method === 'GET') {
+      const categories = await financialService.ensureDefaultCategories(tenantId);
+      return sendJson(200, { success: true, categories });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/categories' && method === 'POST') {
+      const name = String(body.name || '').trim();
+      if (!name) return sendJson(400, { success: false, error: 'Nome da categoria financeira é obrigatório.' });
+      const type = body.type === 'income' ? 'income' : 'expense';
+      const dreGroup = ['revenue', 'non_operational_in', 'tax_fee', 'variable_cost', 'fixed_expense', 'owner_draw'].includes(body.dre_group)
+        ? body.dre_group
+        : (type === 'income' ? 'revenue' : 'fixed_expense');
+      const slug = slugifyCategory(name);
+      const ins = await query(
+        `INSERT INTO financial_categories (tenant_id, name, slug, type, dre_group, counts_for_mei_default, sort_order, is_default, ativo)
+         VALUES ($1,$2,$3,$4,$5,$6,50,false,true)
+         ON CONFLICT (tenant_id, slug) DO UPDATE SET name = EXCLUDED.name, dre_group = EXCLUDED.dre_group
+         RETURNING *`,
+        [tenantId, name, slug, type, dreGroup, Boolean(body.counts_for_mei_default ?? (dreGroup === 'revenue'))]
+      );
+      return sendJson(201, { success: true, category: ins.rows[0] });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/transfers' && method === 'POST') {
+      const result = await financialService.createTransfer({
+        tenantId,
+        userId: decodedUser.userId,
+        from_account_id: body.from_account_id,
+        to_account_id: body.to_account_id,
+        amount_cents: body.amount_cents,
+        date: body.date,
+        description: body.description
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, ...result });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/transactions' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      const transactions = await financialService.listTransactions(tenantId, q);
+      return sendJson(200, { success: true, transactions });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/transactions' && method === 'POST') {
+      const result = await financialService.createTransactions({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, transactions: result.transactions });
+    }
+
+    const finTxSettleMatch = pathname.match(/^\/api\/v2\/tenant\/financial\/transactions\/([^/]+)\/settle$/);
+    if (finTxSettleMatch && method === 'POST') {
+      const result = await financialService.settleTransaction({
+        tenantId,
+        id: finTxSettleMatch[1],
+        payload: body
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, transaction: result.transaction });
+    }
+
+    const finTxDelMatch = pathname.match(/^\/api\/v2\/tenant\/financial\/transactions\/([^/]+)$/);
+    if (finTxDelMatch && method === 'DELETE') {
+      const result = await financialService.cancelTransaction(tenantId, finTxDelMatch[1]);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/recurrences' && method === 'GET') {
+      const recRes = await query(
+        `SELECT r.*, a.name as account_name, c.name as category_name
+         FROM financial_recurrences r
+         LEFT JOIN financial_accounts a ON a.id = r.account_id
+         LEFT JOIN financial_categories c ON c.id = r.category_id
+         WHERE r.tenant_id = $1 ORDER BY r.ativo DESC, r.due_day ASC`,
+        [tenantId]
+      );
+      return sendJson(200, { success: true, recurrences: recRes.rows });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/recurrences' && method === 'POST') {
+      const defAcc = await financialService.ensureDefaultAccount(tenantId);
+      const desc = String(body.description || '').trim();
+      const amtCents = Math.max(0, quoteCalculatorService.toCents(body.amount_cents, -1));
+      const dueDay = Math.max(1, Math.min(31, parseInt(body.due_day || 10, 10) || 10));
+      if (!desc || amtCents <= 0) return sendJson(400, { success: false, error: 'Descrição e valor > 0 são obrigatórios.' });
+      const type = body.type === 'expense' ? 'expense' : 'income';
+      const ins = await query(
+        `INSERT INTO financial_recurrences (
+           tenant_id, account_id, category_id, type, description, amount_cents, due_day,
+           payment_method, counts_for_mei_limit, start_date, end_date, session_id, installation_id, supplier_id, ativo, created_by
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,true,$15)
+         RETURNING *`,
+        [
+          tenantId, body.account_id || defAcc.id, body.category_id || null, type, desc, amtCents, dueDay,
+          body.payment_method || 'Pix', Boolean(body.counts_for_mei_limit ?? (type === 'income')),
+          financialService.normalizeCivilDateYmd(body.start_date, financialService.todaySaoPauloYmd()),
+          body.end_date ? financialService.normalizeCivilDateYmd(body.end_date) : null,
+          body.session_id || null, body.installation_id || null, body.supplier_id || null,
+          decodedUser.userId
+        ]
+      );
+      return sendJson(201, { success: true, recurrence: ins.rows[0] });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/recurrences/generate' && method === 'POST') {
+      const result = await financialService.generateRecurrencesForMonth({
+        tenantId,
+        yearMonth: body.year_month || null,
+        userId: decodedUser.userId
+      });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    const finRecMatch = pathname.match(/^\/api\/v2\/tenant\/financial\/recurrences\/([^/]+)$/);
+    if (finRecMatch && (method === 'PUT' || method === 'PATCH')) {
+      const upd = await query(
+        `UPDATE financial_recurrences SET ativo = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3 RETURNING *`,
+        [Boolean(body.ativo), finRecMatch[1], tenantId]
+      );
+      if (upd.rowCount === 0) return sendJson(404, { success: false, error: 'Recorrência não encontrada.' });
+      return sendJson(200, { success: true, recurrence: upd.rows[0] });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/analytics' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      const analytics = await financialService.getStrategicAnalytics(tenantId, {
+        startDate: q.start_date || null,
+        endDate: q.end_date || null,
+        regime: q.regime === 'competencia' ? 'competencia' : 'caixa',
+        year: q.year || null
+      });
+      return sendJson(200, { success: true, ...analytics });
+    }
+
+    if (pathname === '/api/v2/tenant/financial/export' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      let csv;
+      let filename;
+      if (q.type === 'dre') {
+        const analytics = await financialService.getStrategicAnalytics(tenantId, {
+          startDate: q.start_date || null,
+          endDate: q.end_date || null,
+          regime: q.regime === 'competencia' ? 'competencia' : 'caixa',
+          year: q.year || null
+        });
+        csv = financialService.generateDreCsv(analytics);
+        filename = `DRE_Gerencial_${analytics.period.start}_${analytics.period.end}.csv`;
+      } else {
+        const txs = await financialService.listTransactions(tenantId, q);
+        csv = financialService.generateCashflowCsv(txs);
+        filename = `Fluxo_de_Caixa_${financialService.todaySaoPauloYmd()}.csv`;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="${filename}"`
+      });
+      res.end(csv);
+      return true;
     }
 
     // ==========================================================================

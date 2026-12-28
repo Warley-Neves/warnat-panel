@@ -16,6 +16,9 @@ const supplierService = require('../services/supplier.service');
 const crmAdvancedService = require('../services/crm-advanced.service');
 const authService = require('../database/auth.service');
 const { handleV2Routes } = require('../panel/routes/v2.routes');
+const PizZip = require('pizzip');
+const proposalDocService = require('../services/proposal-doc.service');
+const financialService = require('../services/financial.service');
 
 const WARNAT_TENANT_ID = 'd30b3dfc-a653-41b4-b0ff-158c58278c6f';
 
@@ -2258,6 +2261,555 @@ async function runTests() {
 
         const delSupFromA = await invokeAs(tokA, 'DELETE', `/api/v2/tenant/suppliers/${supB.data.supplier.id}`);
         assert.strictEqual(delSupFromA.status, 404);
+      }
+    },
+    {
+      name: '46. Catálogo Unificado, Melhor Custo Fornecedor e Importador Inteligente (CSV, XLSX, Texto e PDF Inválido)',
+      fn: async () => {
+        const tid = await createTempTenant('Catalogo Importador Teste 46');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 46', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin46_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a46@test.local', role: 'admin', nome: 'Admin 46' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const supRes = await invokeV2('POST', '/api/v2/tenant/suppliers', {
+          nome: 'Distribuidora Teste 46',
+          telefone: '31988884646',
+          cnpj: '11.222.333/0001-81'
+        });
+        assert.strictEqual(supRes.status, 201);
+        const supId = supRes.data.supplier.id;
+
+        const catItem = await invokeV2('POST', '/api/v2/tenant/catalog', {
+          name: 'Câmera Bullet IP 2MP PoE',
+          item_type: 'equipamento',
+          code_sku: 'VIP-2MP-BL',
+          brand: 'Intelbras',
+          unit: 'un',
+          default_cost_cents: 26000,
+          default_margin_percent: 40,
+          warranty_months: 12,
+          technical_spec: 'Resolução Full HD 1080p, IR 30m, IP67'
+        });
+        assert.strictEqual(catItem.status, 201);
+        const matId = catItem.data.item.id;
+
+        // 1. Importação de texto colado (WhatsApp)
+        const impText = await invokeV2('POST', '/api/v2/tenant/supplier-quotes/import', {
+          supplier_id: supId,
+          raw_text: '4x Câmera Bullet IP 2MP PoE R$ 215,00\n1x NVR 8 Canais PoE 690,00'
+        });
+        assert.strictEqual(impText.status, 201);
+        assert.strictEqual(impText.data.items.length, 2);
+        assert(impText.data.items[0].matched_material_id === matId, 'Primeiro item deve casar automaticamente com catálogo');
+
+        // 2. Importação de CSV
+        const csvBuf = Buffer.from('Produto;Qtd;Un;Unitario\nSwitch PoE 8 Portas Gigabit;1;un;320,00', 'utf8');
+        const impCsv = await invokeV2('POST', '/api/v2/tenant/supplier-quotes/import', {
+          supplier_id: supId,
+          file_name: 'cotacao_fornecedor.csv',
+          mime_type: 'text/csv',
+          file_base64: csvBuf.toString('base64')
+        });
+        assert.strictEqual(impCsv.status, 201);
+        assert(impCsv.data.items.length >= 1, 'CSV deve extrair item Switch PoE');
+
+        // 3. Importação de XLSX real em memória (via PizZip)
+        const xlsxZip = new PizZip();
+        xlsxZip.file('xl/sharedStrings.xml', '<sst><si><t>Cabo Cat6 100% Cobre 100m</t></si><si><t>cx</t></si></sst>');
+        xlsxZip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>2</v></c><c r="C1" t="s"><v>1</v></c><c r="D1"><v>410.50</v></c></row></sheetData></worksheet>');
+        const xlsxBuf = xlsxZip.generate({ type: 'nodebuffer' });
+        const impXlsx = await invokeV2('POST', '/api/v2/tenant/supplier-quotes/import', {
+          supplier_id: supId,
+          file_name: 'planilha.xlsx',
+          mime_type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          file_base64: xlsxBuf.toString('base64')
+        });
+        assert.strictEqual(impXlsx.status, 201);
+        assert(impXlsx.data.items.some(i => i.description.includes('Cat6')), 'XLSX deve extrair linha Cabo Cat6');
+
+        // 4. PDF corrompido nunca retorna 500 -> graceful manual_required preservando anexo
+        const impBadPdf = await invokeV2('POST', '/api/v2/tenant/supplier-quotes/import', {
+          supplier_id: supId,
+          file_name: 'invalido.pdf',
+          mime_type: 'application/pdf',
+          file_base64: Buffer.from('NOT_A_VALID_PDF_BYTES').toString('base64')
+        });
+        assert.strictEqual(impBadPdf.status, 201);
+        assert.strictEqual(impBadPdf.data.supplier_quote.parser_status, 'manual_required');
+        assert.strictEqual(impBadPdf.data.supplier_quote.has_attachment, true);
+
+        // Confirmar importação do texto + criar item NVR no catálogo + atualizar preço do fornecedor
+        const confirmItems = impText.data.items.map((it, i) => ({
+          ...it,
+          resolution_action: i === 0 ? 'link_catalog' : 'create_catalog',
+          matched_material_id: i === 0 ? matId : null
+        }));
+        const confRes = await invokeV2('POST', `/api/v2/tenant/supplier-quotes/${impText.data.supplier_quote.id}/confirm`, {
+          supplier_id: supId,
+          update_supplier_prices: true,
+          items: confirmItems
+        });
+        assert.strictEqual(confRes.status, 200);
+        assert.strictEqual(confRes.data.prices_updated_count, 2);
+
+        // Catálogo agora reflete o menor custo (#1 = R$ 215,00) do fornecedor
+        const catAfter = await invokeV2('GET', '/api/v2/tenant/catalog');
+        const camAfter = catAfter.data.items.find(i => i.id === matId);
+        assert(camAfter && camAfter.best_supplier && camAfter.best_supplier.best_cost_cents === 21500, 'Catálogo deve mostrar melhor custo R$ 215,00 do fornecedor');
+      }
+    },
+    {
+      name: '47. Calculadora de Orçamentos: 3 Modos, 2 Regimes, Trava 100%, Snapshot Imutável e Revisão v2',
+      fn: async () => {
+        const tid = await createTempTenant('Calculadora Teste 47');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 47', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin47_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a47@test.local', role: 'admin', nome: 'Admin 47' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        // 1. Trava Margem + Taxas >= 100%
+        const badMargin = await invokeV2('POST', '/api/v2/tenant/quotes/preview', {
+          pricing_mode: 'margem_alvo',
+          target_margin_percent: 90,
+          tax_card_percent: 10,
+          items: [{ item_type: 'mao_de_obra', quantity: 1, unit_cost_cents: 100000 }]
+        });
+        assert.strictEqual(badMargin.status, 400);
+
+        // 2. Regime Faturamento Direto + Margem Alvo + Quantidade Decimal + Desconto R$
+        const pDirect = await invokeV2('POST', '/api/v2/tenant/quotes/preview', {
+          billing_regime: 'faturamento_direto',
+          pricing_mode: 'margem_alvo',
+          target_margin_percent: 45,
+          tax_card_percent: 5,
+          warranty_reserve_percent: 0,
+          labor_own_cents: 50000,
+          partner_days: 2,
+          partner_daily_cents: 25000, // 2 * 250 = 500 => company_base_cost = 100000 (R$ 1000)
+          discount_type: 'fixed',
+          discount_value: 100, // -R$ 100
+          items: [
+            { item_type: 'equipamento', name: 'Câmera Direta', quantity: 2.5, unit_cost_cents: 20000 } // direct = 50000 (R$ 500)
+          ]
+        });
+        assert.strictEqual(pDirect.status, 200);
+        // Custo empresa = 100000 / (1 - 0.50) = 200000 - 10000 (desc) = 190000
+        assert.strictEqual(pDirect.data.calculated.direct_equipment_cents, 50000);
+        assert.strictEqual(pDirect.data.calculated.final_client_total_cents, 190000);
+
+        // 3. Markup
+        const pMarkup = await invokeV2('POST', '/api/v2/tenant/quotes/preview', {
+          billing_regime: 'pacote_fechado',
+          pricing_mode: 'markup',
+          markup_percent: 50,
+          warranty_reserve_percent: 0,
+          tax_card_percent: 0,
+          items: [{ item_type: 'equipamento', name: 'NVR', quantity: 2, unit_cost_cents: 50000 }]
+        });
+        assert.strictEqual(pMarkup.data.calculated.final_client_total_cents, 150000);
+
+        // 4. Preço fechado reverso
+        const pClosed = await invokeV2('POST', '/api/v2/tenant/quotes/preview', {
+          billing_regime: 'pacote_fechado',
+          pricing_mode: 'preco_fechado',
+          closed_price_cents: 300000,
+          warranty_reserve_percent: 0,
+          tax_card_percent: 10,
+          labor_own_cents: 120000,
+          items: []
+        });
+        // Lucro = 300000 - 120000 - 30000(10% taxa) = 150000 (50%)
+        assert.strictEqual(pClosed.data.calculated.estimated_net_profit_cents, 150000);
+        assert.strictEqual(pClosed.data.calculated.estimated_net_margin_percent, 50);
+
+        // 5. Snapshot imutável + duplicação de revisão v2
+        const cat = await invokeV2('POST', '/api/v2/tenant/catalog', { name: 'Item Snapshot 47', default_cost_cents: 10000 });
+        const qSave = await invokeV2('POST', '/api/v2/tenant/quotes', {
+          title: 'Projeto Snapshot 47',
+          billing_regime: 'pacote_fechado',
+          pricing_mode: 'markup',
+          markup_percent: 100,
+          items: [{ material_id: cat.data.item.id, item_type: 'equipamento', name: 'Item Snapshot 47', quantity: 1, unit_cost_cents: 10000 }]
+        });
+        assert.strictEqual(qSave.status, 201);
+        await invokeV2('PUT', `/api/v2/tenant/catalog/${cat.data.item.id}`, { name: 'Item Snapshot 47', default_cost_cents: 99900 });
+        const qDetail = await invokeV2('GET', `/api/v2/tenant/quotes/${qSave.data.quote.id}`);
+        assert.strictEqual(qDetail.data.items[0].unit_cost_cents, 10000, 'Alteração no catálogo não deve alterar orçamento salvo');
+
+        const qDup = await invokeV2('POST', `/api/v2/tenant/quotes/${qSave.data.quote.id}/duplicate`, {});
+        assert.strictEqual(qDup.status, 201);
+        assert.strictEqual(qDup.data.quote.code, qSave.data.quote.code);
+        assert.strictEqual(qDup.data.quote.version, 2);
+      }
+    },
+    {
+      name: '48. Modelos Word (.docx), XML Split Runs, Geração DOCX/PDF Blindada e Trava WhatsApp 3198357-9692',
+      fn: async () => {
+        const tid = await createTempTenant('Propostas Word Teste 48');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 48', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin48_${Date.now()}@test.local`]
+        );
+        await query(
+          `INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, instance_token, status)
+           VALUES ($1, 'inst-teste-48', 'tok-48', 'open')`,
+          [tid]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a48@test.local', role: 'admin', nome: 'Admin 48' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { payload = Buffer.isBuffer(str) ? str : (() => { try { return JSON.parse(str); } catch { return str; } })(); }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        // Modifica o sample .docx inserindo um run XML quebrado {{cli</w:t></w:r><w:r><w:t>ente_nome}}
+        const sampleBuf = proposalDocService.generateSampleTemplateBuffer();
+        const splitZip = new PizZip(sampleBuf);
+        const origXml = splitZip.file('word/document.xml').asText();
+        assert(origXml.includes('{{cliente_nome}}'));
+        splitZip.file('word/document.xml', origXml.replace('{{cliente_nome}}', '{{cli</w:t></w:r><w:r><w:t>ente_nome}}'));
+        const splitDocxBuf = splitZip.generate({ type: 'nodebuffer' });
+
+        const tplUp = await invokeV2('POST', '/api/v2/tenant/proposal-templates', {
+          name: 'Modelo Padrão Condomínios',
+          category_tag: 'Condomínios',
+          is_default: true,
+          file_name: 'modelo_condominios.docx',
+          file_base64: splitDocxBuf.toString('base64')
+        });
+        assert.strictEqual(tplUp.status, 201);
+        assert(tplUp.data.template.placeholders.includes('cliente_nome'), 'Validador deve detectar tags mesmo com runs XML quebrados');
+
+        const leadRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', {
+          phone: '31983579692',
+          name: 'Condomínio Solar Test 48'
+        });
+        const qRes = await invokeV2('POST', '/api/v2/tenant/quotes', {
+          session_id: leadRes.data.sessionId,
+          title: 'Sistema CFTV 8 Câmeras IP',
+          billing_regime: 'pacote_fechado',
+          pricing_mode: 'markup',
+          markup_percent: 100,
+          partner_days: 3,
+          partner_daily_cents: 27700, // R$ 277,00 interno - JAMAIS pode vazar no DOCX
+          items: [{ item_type: 'equipamento', name: 'Câmera IP VIP', quantity: 4, unit_cost_cents: 12300 }] // custo R$ 123 interno
+        });
+        assert.strictEqual(qRes.status, 201);
+
+        const genRes = await invokeV2('POST', '/api/v2/tenant/proposals/generate', {
+          quote_id: qRes.data.quote.id,
+          template_id: tplUp.data.template.id
+        });
+        assert.strictEqual(genRes.status, 201);
+        const propId = genRes.data.proposal.id;
+
+        const dlDocx = await invokeV2('GET', `/api/v2/tenant/proposals/${propId}/download?format=docx`);
+        assert.strictEqual(dlDocx.status, 200);
+        const renderedZip = new PizZip(dlDocx.data);
+        const renderedXml = renderedZip.file('word/document.xml').asText();
+        assert(renderedXml.includes('Condomínio Solar Test 48') || renderedXml.includes('Condom&#237;nio') || renderedXml.includes('Sistema CFTV'), 'DOCX gerado deve conter dados do cliente/projeto');
+        assert(!renderedXml.includes('277,00') && !renderedXml.includes('123,00'), 'Custos internos/diária do parceiro JAMAIS podem vazar no DOCX');
+
+        const dlPdf = await invokeV2('GET', `/api/v2/tenant/proposals/${propId}/download?format=pdf`);
+        assert.strictEqual(dlPdf.status, 200);
+        assert(dlPdf.data.toString('utf8', 0, 5) === '%PDF-', 'PDF gerado deve iniciar com assinatura %PDF-');
+
+        // Trava WhatsApp: bloquear outro número em modo whitelist, permitir 3198357-9692
+        const blockedWa = await invokeV2('POST', `/api/v2/tenant/proposals/${propId}/send-whatsapp`, {
+          phone: '5531999991111',
+          test_only_whitelist: true
+        });
+        assert.strictEqual(blockedWa.status, 403);
+
+        const origSendMedia = evolutionService.sendMediaMessage.bind(evolutionService);
+        let sentTo = null;
+        evolutionService.sendMediaMessage = async (_inst, to) => {
+          sentTo = to;
+          return { success: true, messageId: 'mock_prop_48' };
+        };
+        try {
+          const allowedWa = await invokeV2('POST', `/api/v2/tenant/proposals/${propId}/send-whatsapp`, {
+            phone: '31983579692',
+            test_only_whitelist: true
+          });
+          assert.strictEqual(allowedWa.status, 200);
+          assert(String(sentTo).includes('31983579692'));
+        } finally {
+          evolutionService.sendMediaMessage = origSendMedia;
+        }
+      }
+    },
+    {
+      name: '49. Fluxo de Caixa: Aprovação, Parcelas em Centavos (R$100/3x), Transferência Neutra, Atrasados, Recorrência Idempotente e Estorno',
+      fn: async () => {
+        const tid = await createTempTenant('Fluxo Caixa Teste 49');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 49', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin49_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a49@test.local', role: 'admin', nome: 'Admin 49' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const boot = await invokeV2('GET', '/api/v2/tenant/financial/bootstrap');
+        const acc1 = boot.data.accounts[0];
+        const acc2Res = await invokeV2('POST', '/api/v2/tenant/financial/accounts', {
+          name: 'Caixa Físico', account_type: 'caixa', initial_balance_cents: 50000
+        });
+        assert.strictEqual(acc2Res.status, 201);
+        const acc2 = acc2Res.data.account;
+
+        // 1. Parcelamento exato de R$ 100,00 (10000 cents) em 3x -> 3333 + 3333 + 3334 = 10000
+        const today = financialService.todaySaoPauloYmd();
+        const revCat = boot.data.categories.find(c => c.slug === 'resgate-manutencao');
+        const splitRes = await invokeV2('POST', '/api/v2/tenant/financial/transactions', {
+          type: 'income', status: 'pendente', description: 'Serviço 3x',
+          amount_cents: 10000, installments: 3, account_id: acc1.id, category_id: revCat.id,
+          due_date: today, competence_date: today
+        });
+        assert.strictEqual(splitRes.status, 201);
+        assert.deepStrictEqual(splitRes.data.transactions.map(t => Number(t.amount_cents)), [3333, 3333, 3334]);
+
+        // Dar baixa na 1a parcela -> saldo da conta sobe 3333
+        await invokeV2('POST', `/api/v2/tenant/financial/transactions/${splitRes.data.transactions[0].id}/settle`, { paid_at: today });
+        let accsAfter = await invokeV2('GET', '/api/v2/tenant/financial/accounts');
+        assert.strictEqual(accsAfter.data.accounts.find(a => a.id === acc1.id).current_balance_cents, 3333);
+
+        // 2. Transferência neutra entre acc2 (50000) -> acc1 (3333) de 10000 cents
+        const trRes = await invokeV2('POST', '/api/v2/tenant/financial/transfers', {
+          from_account_id: acc2.id, to_account_id: acc1.id, amount_cents: 10000, date: today
+        });
+        assert.strictEqual(trRes.status, 201);
+        accsAfter = await invokeV2('GET', '/api/v2/tenant/financial/accounts');
+        assert.strictEqual(accsAfter.data.accounts.find(a => a.id === acc1.id).current_balance_cents, 13333);
+        assert.strictEqual(accsAfter.data.accounts.find(a => a.id === acc2.id).current_balance_cents, 40000);
+
+        // 3. Aprovação de orçamento em Faturamento Direto: não pode incluir equipamento direto no Caixa/MEI!
+        const leadRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', { phone: '31983579692', name: 'Cliente Obra 49' });
+        const qRes = await invokeV2('POST', '/api/v2/tenant/quotes', {
+          session_id: leadRes.data.sessionId,
+          title: 'Obra Fat. Direto 49',
+          billing_regime: 'faturamento_direto',
+          pricing_mode: 'preco_fechado',
+          closed_price_cents: 200000, // R$ 2.000,00 empresa
+          partner_fixed_cents: 40000, // R$ 400,00 parceiro
+          items: [{ item_type: 'equipamento', billing_mode: 'faturamento_direto', name: 'Câmeras Direto', quantity: 4, unit_cost_cents: 25000 }] // R$ 1.000,00 direto
+        });
+        const appRes = await invokeV2('POST', `/api/v2/tenant/quotes/${qRes.data.quote.id}/approve`, {
+          create_installation: true, generate_financial: true, receivable_installments: 2, account_id: acc1.id
+        });
+        assert.strictEqual(appRes.status, 200);
+        const appIdemp = await invokeV2('POST', `/api/v2/tenant/quotes/${qRes.data.quote.id}/approve`, {
+          create_installation: true, generate_financial: true, receivable_installments: 2, account_id: acc1.id
+        });
+        assert.strictEqual(appIdemp.data.financial_created_count, 0, 'Reaprovação não pode duplicar financeiro');
+
+        const txAll = await invokeV2('GET', '/api/v2/tenant/financial/transactions');
+        const quoteTxs = txAll.data.transactions.filter(t => t.quote_id === qRes.data.quote.id);
+        const quoteIncomeSum = quoteTxs.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount_cents), 0);
+        assert.strictEqual(quoteIncomeSum, 200000, 'Equipamentos em faturamento direto não entram como receita no caixa');
+
+        // 4. Lançamento vencido ontem -> status atualizado para atrasado automaticamente
+        const yesterday = financialService.addDaysToCivilYmd(today, -1);
+        await invokeV2('POST', '/api/v2/tenant/financial/transactions', {
+          type: 'expense', status: 'pendente', description: 'Conta Vencida Ontem',
+          amount_cents: 5000, account_id: acc1.id, due_date: yesterday, competence_date: yesterday
+        });
+        const txCheckLate = await invokeV2('GET', '/api/v2/tenant/financial/transactions?status=atrasado');
+        assert(txCheckLate.data.transactions.some(t => t.description === 'Conta Vencida Ontem'), 'Lançamento com vencimento anterior a hoje deve marcar atrasado');
+
+        // 5. Recorrência mensal SLA + DAS-MEI idempotente
+        const slaCat = boot.data.categories.find(c => c.slug === 'contrato-mensal-sla');
+        await invokeV2('POST', '/api/v2/tenant/financial/recurrences', {
+          type: 'income', description: 'SLA Clínica Mensal', amount_cents: 35000, due_day: 10, start_date: today, account_id: acc1.id, category_id: slaCat.id
+        });
+        const ym = today.slice(0, 7);
+        const g1 = await invokeV2('POST', '/api/v2/tenant/financial/recurrences/generate', { year_month: ym });
+        const g2 = await invokeV2('POST', '/api/v2/tenant/financial/recurrences/generate', { year_month: ym });
+        assert.strictEqual(g1.data.created, 1);
+        assert.strictEqual(g2.data.created, 0, 'Segunda execução mensal deve ser idempotente e criar 0 lançamentos');
+
+        // 6. Cancelamento reverte saldo da conta
+        const delTx = await invokeV2('DELETE', `/api/v2/tenant/financial/transactions/${splitRes.data.transactions[0].id}`);
+        assert.strictEqual(delTx.status, 200);
+        accsAfter = await invokeV2('GET', '/api/v2/tenant/financial/accounts');
+        assert.strictEqual(accsAfter.data.accounts.find(a => a.id === acc1.id).current_balance_cents, 10000);
+      }
+    },
+    {
+      name: '50. Visão Estratégica: DRE Caixa vs Competência, Teto MEI, Orçado vs Realizado, Break-Even, CSV BOM e Multi-Tenancy',
+      fn: async () => {
+        const tid = await createTempTenant('Estrategico DRE Teste 50');
+        const tidOther = await createTempTenant('Tenant Isolado 50B');
+        tempTenants.push(tid, tidOther);
+        const uid = crypto.randomUUID();
+        const uidB = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 50', $3, 'hash', 'admin', true, now(), 'v1.0'),
+                  ($4, $5, 'Admin 50B', $6, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin50_${Date.now()}@test.local`, uidB, tidOther, `admin50b_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a50@test.local', role: 'admin', nome: 'Admin 50' });
+        const tokenB = authService.generateToken({ id: uidB, tenant_id: tidOther, email: 'b50@test.local', role: 'admin', nome: 'Admin 50B' });
+
+        const invokeWith = async (tok, method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${tok}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => {
+              if (typeof str === 'string' && !str.trim().startsWith('{')) { payload = str; return; }
+              try { payload = JSON.parse(str); } catch { payload = str; }
+            }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        // 1. Base vazia no tenant B não pode gerar NaN nem Infinity
+        const emptyAnalytics = await invokeWith(tokenB, 'GET', '/api/v2/tenant/financial/analytics');
+        assert.strictEqual(emptyAnalytics.status, 200);
+        assert.strictEqual(emptyAnalytics.data.kpis.net_profit_cents, 0);
+        assert.strictEqual(emptyAnalytics.data.kpis.break_even_cents, null);
+
+        // 2. Popular tenant A: Orçamento aprovado + Receita liquidada + Custo parceiro estourado + DAS-MEI + Aporte
+        const boot = await invokeWith(token, 'GET', '/api/v2/tenant/financial/bootstrap');
+        const acc = boot.data.accounts[0];
+        const acc2 = (await invokeWith(token, 'POST', '/api/v2/tenant/financial/accounts', { name: 'Carteira B', account_type: 'caixa', initial_balance_cents: 0 })).data.account;
+        const catBySlug = Object.fromEntries(boot.data.categories.map(c => [c.slug, c]));
+
+        const qRes = await invokeWith(token, 'POST', '/api/v2/tenant/quotes', {
+          title: 'Projeto DRE 50',
+          billing_regime: 'faturamento_direto',
+          pricing_mode: 'preco_fechado',
+          closed_price_cents: 300000, // R$ 3.000
+          partner_fixed_cents: 50000,  // Orçado custo: R$ 500
+          items: [{ item_type: 'equipamento', billing_mode: 'faturamento_direto', name: 'Cam Direto', quantity: 5, unit_cost_cents: 40000 }]
+        });
+        await invokeWith(token, 'POST', `/api/v2/tenant/quotes/${qRes.data.quote.id}/approve`, {
+          create_installation: false, generate_financial: true, receivable_installments: 1, account_id: acc.id
+        });
+        const txs = (await invokeWith(token, 'GET', '/api/v2/tenant/financial/transactions')).data.transactions;
+        const today = financialService.todaySaoPauloYmd();
+        for (const t of txs) {
+          if (t.type === 'income') {
+            await invokeWith(token, 'POST', `/api/v2/tenant/financial/transactions/${t.id}/settle`, { paid_at: today });
+          } else {
+            // Estoura custo real do parceiro (R$ 800 > R$ 500 orçado)
+            await invokeWith(token, 'POST', `/api/v2/tenant/financial/transactions/${t.id}/settle`, { paid_at: today, amount_cents: 80000 });
+          }
+        }
+
+        // Lançamento futuro pendente no mesmo mês (aparece em Competência mas NÃO em Caixa!)
+        await invokeWith(token, 'POST', '/api/v2/tenant/financial/transactions', {
+          type: 'income', status: 'pendente', description: 'Receita Pendente Comp.',
+          amount_cents: 100000, account_id: acc.id, category_id: catBySlug['resgate-manutencao'].id,
+          due_date: today, competence_date: today
+        });
+        // DAS-MEI fixo + Aporte de sócio + Transferência (os dois últimos NÃO contam no MEI)
+        await invokeWith(token, 'POST', '/api/v2/tenant/financial/transactions', {
+          type: 'expense', status: 'liquidado', description: 'DAS MEI',
+          amount_cents: 7500, account_id: acc.id, category_id: catBySlug['das-mei-tributos'].id,
+          due_date: today, competence_date: today, paid_at: today
+        });
+        await invokeWith(token, 'POST', '/api/v2/tenant/financial/transactions', {
+          type: 'income', status: 'liquidado', description: 'Aporte Capital',
+          amount_cents: 500000, account_id: acc.id, category_id: catBySlug['aporte-socio'].id,
+          due_date: today, competence_date: today, paid_at: today
+        });
+        await invokeWith(token, 'POST', '/api/v2/tenant/financial/transfers', {
+          from_account_id: acc.id, to_account_id: acc2.id, amount_cents: 50000, date: today
+        });
+
+        const startMonth = `${today.slice(0, 7)}-01`;
+        const endMonth = financialService.addDaysToCivilYmd(financialService.addMonthsToCivilYmd(startMonth, 1), -1);
+        const anCaixa = await invokeWith(token, 'GET', `/api/v2/tenant/financial/analytics?start_date=${startMonth}&end_date=${endMonth}&regime=caixa`);
+        const anComp = await invokeWith(token, 'GET', `/api/v2/tenant/financial/analytics?start_date=${startMonth}&end_date=${endMonth}&regime=competencia`);
+
+        // Regime de Caixa: Receita Bruta = 300000; Custos Variáveis = 80000; Fixas = 7500; Lucro Op = 212500
+        assert.strictEqual(anCaixa.data.dre.receita_bruta_cents, 300000);
+        assert.strictEqual(anCaixa.data.dre.custos_variaveis_cents, 80000);
+        assert.strictEqual(anCaixa.data.dre.despesas_fixas_cents, 7500);
+        assert.strictEqual(anCaixa.data.dre.resultado_operacional_cents, 212500);
+
+        // Competência inclui receita pendente (+100000 = 400000)
+        assert.strictEqual(anComp.data.dre.receita_bruta_cents, 400000);
+
+        // Termômetro MEI: soma apenas receita operacional válida (300000), ignorando aporte (500k), transferência (50k) e equipamento direto!
+        assert.strictEqual(anCaixa.data.mei_thermometer.used_cents, 300000);
+
+        // Orçado vs Realizado detecta estouro de custo
+        const bvr = anCaixa.data.budgeted_vs_realized.find(b => b.quote_id === qRes.data.quote.id);
+        assert.strictEqual(bvr.cost_overrun, true);
+        assert.strictEqual(bvr.realized_profit_cents, 220000);
+
+        // CSV UTF-8 BOM
+        const csvCaixa = await invokeWith(token, 'GET', '/api/v2/tenant/financial/export?type=cashflow');
+        const csvDre = await invokeWith(token, 'GET', `/api/v2/tenant/financial/export?type=dre&start_date=${startMonth}&end_date=${endMonth}`);
+        assert(String(csvCaixa.data).startsWith('\uFEFF'), 'CSV Fluxo de Caixa deve iniciar com BOM UTF-8');
+        assert(String(csvDre.data).startsWith('\uFEFF') && String(csvDre.data).includes('Receita Bruta'), 'CSV DRE deve iniciar com BOM UTF-8 e linhas da DRE');
+
+        // Isolamento multi-tenant
+        const crossQuote = await invokeWith(tokenB, 'GET', `/api/v2/tenant/quotes/${qRes.data.quote.id}`);
+        assert.strictEqual(crossQuote.status, 404);
       }
     }
   ];

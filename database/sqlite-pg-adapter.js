@@ -19,7 +19,10 @@ const JSON_COLUMNS = new Set([
   'payload',
   'details',
   'config',
-  'tags'
+  'tags',
+  'parser_warnings',
+  'placeholders',
+  'missing_recommended'
 ]);
 
 const BOOL_COLUMNS = new Set([
@@ -42,7 +45,15 @@ const BOOL_COLUMNS = new Set([
   'allows_direct_billing',
   'pickup_available',
   'in_stock',
-  'is_default'
+  'is_default',
+  'include_sla',
+  'financial_generated',
+  'low_confidence',
+  'prices_updated_to_supplier',
+  'sent_via_whatsapp',
+  'counts_for_mei_default',
+  'is_transfer',
+  'counts_for_mei_limit'
 ]);
 
 const SQLITE_SCHEMA_DDL = `
@@ -147,6 +158,11 @@ CREATE TABLE IF NOT EXISTS tenant_ai_configs (
   automacao_fora_expediente_msg TEXT DEFAULT 'Olá! Nosso horário de atendimento é de segunda a sábado das 08:00 às 18:00. Registramos sua mensagem e responderemos assim que retornarmos!',
   incluir_assinatura_inicio INTEGER DEFAULT 0,
   assinatura_inicio_texto TEXT,
+  mei_annual_limit_cents INTEGER DEFAULT 8100000,
+  empresa_telefone TEXT,
+  empresa_email TEXT,
+  empresa_endereco TEXT,
+  empresa_site TEXT,
   analytics_reset_at TEXT DEFAULT (now()),
   updated_at TEXT DEFAULT (now())
 );
@@ -533,7 +549,14 @@ CREATE TABLE IF NOT EXISTS materials (
   name TEXT NOT NULL,
   brand TEXT,
   model_sku TEXT,
+  code_sku TEXT,
+  item_type TEXT DEFAULT 'equipamento',
   unit TEXT DEFAULT 'un',
+  default_cost_cents INTEGER DEFAULT 0,
+  default_margin_percent REAL DEFAULT 40.00,
+  default_sale_price_cents INTEGER DEFAULT 0,
+  technical_spec TEXT,
+  warranty_months INTEGER DEFAULT 12,
   specification TEXT,
   ativo INTEGER NOT NULL DEFAULT 1,
   created_at TEXT DEFAULT (now()),
@@ -568,6 +591,244 @@ CREATE TABLE IF NOT EXISTS supplier_price_history (
   changed_at TEXT NOT NULL DEFAULT (now())
 );
 
+CREATE TABLE IF NOT EXISTS quotes (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  code TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  parent_quote_id TEXT,
+  session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+  customer_id TEXT REFERENCES customer_profiles(id) ON DELETE SET NULL,
+  crm_proposal_id TEXT REFERENCES crm_proposals(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  project_address TEXT,
+  execution_deadline TEXT,
+  payment_terms TEXT,
+  service_warranty_text TEXT DEFAULT '90 dias para serviços e mão de obra',
+  equipment_warranty_text TEXT DEFAULT '12 meses de garantia do fabricante',
+  valid_until TEXT,
+  technical_notes TEXT,
+  status TEXT NOT NULL DEFAULT 'rascunho',
+  billing_regime TEXT NOT NULL DEFAULT 'pacote_fechado',
+  pricing_mode TEXT NOT NULL DEFAULT 'margem_alvo',
+  target_margin_percent REAL DEFAULT 45.00,
+  markup_percent REAL DEFAULT 80.00,
+  closed_price_cents INTEGER,
+  labor_own_cents INTEGER DEFAULT 0,
+  partner_days REAL DEFAULT 0,
+  partner_daily_cents INTEGER DEFAULT 0,
+  partner_fixed_cents INTEGER DEFAULT 0,
+  extra_consumables_cents INTEGER DEFAULT 0,
+  travel_cost_cents INTEGER DEFAULT 0,
+  warranty_reserve_percent REAL DEFAULT 3.00,
+  tax_card_percent REAL DEFAULT 0.00,
+  discount_type TEXT DEFAULT 'fixed',
+  discount_value REAL DEFAULT 0,
+  include_sla INTEGER DEFAULT 0,
+  sla_monthly_cents INTEGER DEFAULT 0,
+  sla_description TEXT,
+  direct_equipment_cents INTEGER DEFAULT 0,
+  company_equipment_cents INTEGER DEFAULT 0,
+  operational_cost_cents INTEGER DEFAULT 0,
+  total_internal_cost_cents INTEGER DEFAULT 0,
+  subtotal_equipment_client_cents INTEGER DEFAULT 0,
+  subtotal_services_client_cents INTEGER DEFAULT 0,
+  discount_cents INTEGER DEFAULT 0,
+  final_client_total_cents INTEGER DEFAULT 0,
+  estimated_net_profit_cents INTEGER DEFAULT 0,
+  estimated_net_margin_percent REAL DEFAULT 0,
+  approved_at TEXT,
+  financial_generated INTEGER DEFAULT 0,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now()),
+  UNIQUE(tenant_id, code, version)
+);
+
+CREATE TABLE IF NOT EXISTS quote_items (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  quote_id TEXT NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+  material_id TEXT REFERENCES materials(id) ON DELETE SET NULL,
+  supplier_id TEXT REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+  line_order INTEGER DEFAULT 0,
+  item_type TEXT DEFAULT 'equipamento',
+  billing_mode TEXT,
+  name TEXT NOT NULL,
+  brand TEXT,
+  model_sku TEXT,
+  technical_spec TEXT,
+  quantity REAL NOT NULL DEFAULT 1,
+  unit TEXT DEFAULT 'un',
+  unit_cost_cents INTEGER NOT NULL DEFAULT 0,
+  unit_sale_cents INTEGER NOT NULL DEFAULT 0,
+  subtotal_cost_cents INTEGER NOT NULL DEFAULT 0,
+  subtotal_sale_cents INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS supplier_quotes (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  supplier_id TEXT REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+  quote_id TEXT REFERENCES quotes(id) ON DELETE SET NULL,
+  file_name TEXT,
+  mime_type TEXT,
+  file_size_bytes INTEGER DEFAULT 0,
+  file_base64 TEXT,
+  source_type TEXT NOT NULL DEFAULT 'text',
+  raw_text TEXT,
+  parser_status TEXT DEFAULT 'parsed',
+  parser_warnings TEXT DEFAULT '[]',
+  freight_cents INTEGER DEFAULT 0,
+  valid_until TEXT,
+  total_cents INTEGER DEFAULT 0,
+  prices_updated_to_supplier INTEGER DEFAULT 0,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS supplier_quote_items (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  supplier_quote_id TEXT NOT NULL REFERENCES supplier_quotes(id) ON DELETE CASCADE,
+  line_order INTEGER DEFAULT 0,
+  raw_line TEXT,
+  description TEXT NOT NULL,
+  brand TEXT,
+  model_sku TEXT,
+  quantity REAL DEFAULT 1,
+  unit TEXT DEFAULT 'un',
+  unit_cost_cents INTEGER DEFAULT 0,
+  subtotal_cents INTEGER DEFAULT 0,
+  confidence_score REAL DEFAULT 1.00,
+  low_confidence INTEGER DEFAULT 0,
+  resolution_action TEXT DEFAULT 'adhoc',
+  matched_material_id TEXT REFERENCES materials(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS proposal_templates (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  category_tag TEXT,
+  file_name TEXT NOT NULL,
+  file_size_bytes INTEGER NOT NULL DEFAULT 0,
+  file_base64 TEXT NOT NULL,
+  placeholders TEXT DEFAULT '[]',
+  missing_recommended TEXT DEFAULT '[]',
+  is_default INTEGER DEFAULT 0,
+  ativo INTEGER DEFAULT 1,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS generated_proposals (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  quote_id TEXT NOT NULL REFERENCES quotes(id) ON DELETE CASCADE,
+  template_id TEXT REFERENCES proposal_templates(id) ON DELETE SET NULL,
+  session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+  version INTEGER DEFAULT 1,
+  title TEXT,
+  docx_filename TEXT,
+  pdf_filename TEXT,
+  docx_base64 TEXT,
+  pdf_base64 TEXT,
+  render_engine TEXT DEFAULT 'pdfkit-docx-renderer',
+  sent_via_whatsapp INTEGER DEFAULT 0,
+  sent_whatsapp_at TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS financial_accounts (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  account_type TEXT NOT NULL DEFAULT 'corrente',
+  bank_name TEXT,
+  initial_balance_cents INTEGER NOT NULL DEFAULT 0,
+  ativo INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS financial_categories (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  type TEXT NOT NULL,
+  dre_group TEXT NOT NULL,
+  counts_for_mei_default INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER DEFAULT 0,
+  is_default INTEGER DEFAULT 0,
+  ativo INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT (now()),
+  UNIQUE(tenant_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS financial_recurrences (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+  category_id TEXT REFERENCES financial_categories(id) ON DELETE SET NULL,
+  type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  due_day INTEGER NOT NULL,
+  payment_method TEXT DEFAULT 'Pix',
+  counts_for_mei_limit INTEGER NOT NULL DEFAULT 0,
+  start_date TEXT NOT NULL,
+  end_date TEXT,
+  session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+  installation_id TEXT REFERENCES installations(id) ON DELETE SET NULL,
+  supplier_id TEXT REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+  ativo INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS financial_transactions (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  account_id TEXT NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+  category_id TEXT REFERENCES financial_categories(id) ON DELETE SET NULL,
+  type TEXT NOT NULL,
+  description TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pendente',
+  competence_date TEXT NOT NULL,
+  due_date TEXT NOT NULL,
+  paid_at TEXT,
+  payment_method TEXT DEFAULT 'Pix',
+  installment_number INTEGER DEFAULT 1,
+  installment_total INTEGER DEFAULT 1,
+  installment_group_id TEXT,
+  is_transfer INTEGER NOT NULL DEFAULT 0,
+  transfer_pair_id TEXT,
+  counts_for_mei_limit INTEGER NOT NULL DEFAULT 0,
+  session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+  quote_id TEXT REFERENCES quotes(id) ON DELETE SET NULL,
+  installation_id TEXT REFERENCES installations(id) ON DELETE SET NULL,
+  supplier_id TEXT REFERENCES tenant_suppliers(id) ON DELETE SET NULL,
+  recurrence_id TEXT REFERENCES financial_recurrences(id) ON DELETE SET NULL,
+  recurrence_period TEXT,
+  invoice_number TEXT,
+  attachment_name TEXT,
+  attachment_mime TEXT,
+  attachment_base64 TEXT,
+  notes TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_suppliers_tenant_phone ON tenant_suppliers(tenant_id, telefone_normalizado);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_flow ON chat_messages(session_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_appointments_lookup ON appointments(tenant_id, remote_jid, data_agendada DESC);
@@ -576,6 +837,15 @@ CREATE INDEX IF NOT EXISTS idx_lead_losses_session ON lead_losses(tenant_id, ses
 CREATE INDEX IF NOT EXISTS idx_lead_activities_session ON lead_activities(tenant_id, session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_installations_tenant_installed ON installations(tenant_id, installed_at DESC);
 CREATE INDEX IF NOT EXISTS idx_sup_mat_prices_best ON supplier_material_prices(tenant_id, material_id, unit_price ASC);
+CREATE INDEX IF NOT EXISTS idx_quotes_tenant_status ON quotes(tenant_id, status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_quote_items_quote ON quote_items(tenant_id, quote_id, line_order);
+CREATE INDEX IF NOT EXISTS idx_supplier_quotes_tenant ON supplier_quotes(tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_proposal_templates_tenant ON proposal_templates(tenant_id, ativo, is_default);
+CREATE INDEX IF NOT EXISTS idx_generated_proposals_quote ON generated_proposals(tenant_id, quote_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_fin_accounts_tenant ON financial_accounts(tenant_id, ativo);
+CREATE INDEX IF NOT EXISTS idx_fin_categories_tenant ON financial_categories(tenant_id, type, sort_order);
+CREATE INDEX IF NOT EXISTS idx_fin_tx_tenant_dates ON financial_transactions(tenant_id, due_date, competence_date, status);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_fin_tx_recurrence_period ON financial_transactions(tenant_id, recurrence_id, recurrence_period);
 `;
 
 function parseDateValue(v) {
@@ -916,12 +1186,28 @@ class SqlitePgAdapter {
     ensureCol('tenant_suppliers', 'min_order_value', 'REAL DEFAULT 0');
     ensureCol('tenant_suppliers', 'quality_rating', 'REAL DEFAULT 4.0');
     ensureCol('tenant_suppliers', 'reliability_rating', 'REAL DEFAULT 4.0');
+    // Extensões catálogo unificado, empresa, instalações & orçamentos/financeiro
+    ensureCol('tenant_ai_configs', 'mei_annual_limit_cents', 'INTEGER DEFAULT 8100000');
+    ensureCol('tenant_ai_configs', 'empresa_telefone', 'TEXT');
+    ensureCol('tenant_ai_configs', 'empresa_email', 'TEXT');
+    ensureCol('tenant_ai_configs', 'empresa_endereco', 'TEXT');
+    ensureCol('tenant_ai_configs', 'empresa_site', 'TEXT');
+    ensureCol('materials', 'code_sku', 'TEXT');
+    ensureCol('materials', 'item_type', "TEXT DEFAULT 'equipamento'");
+    ensureCol('materials', 'default_cost_cents', 'INTEGER DEFAULT 0');
+    ensureCol('materials', 'default_margin_percent', 'REAL DEFAULT 40.00');
+    ensureCol('materials', 'default_sale_price_cents', 'INTEGER DEFAULT 0');
+    ensureCol('materials', 'technical_spec', 'TEXT');
+    ensureCol('materials', 'warranty_months', 'INTEGER DEFAULT 12');
+    ensureCol('installations', 'quote_id', 'TEXT');
     // Índices dependentes de colunas aditivas (criados após garantir as colunas em bancos pré-existentes)
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_customer_profiles_phone_norm ON customer_profiles(tenant_id, telefone_normalizado);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_phone_norm ON chat_sessions(tenant_id, telefone_normalizado);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_last_contact ON chat_sessions(tenant_id, last_contact_at DESC);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_lifecycle ON chat_sessions(tenant_id, lifecycle_status);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_tenant_suppliers_cnpj ON tenant_suppliers(tenant_id, cnpj);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_materials_tenant_type ON materials(tenant_id, item_type, ativo);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_installations_quote ON installations(tenant_id, quote_id);`);
     // Backfill seguro em SQLite para sessões antigas
     try {
       this.db.run(`

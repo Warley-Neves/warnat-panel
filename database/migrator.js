@@ -63,7 +63,17 @@ async function runMigration() {
       'supplier_material_categories',
       'materials',
       'supplier_material_prices',
-      'supplier_price_history'
+      'supplier_price_history',
+      'quotes',
+      'quote_items',
+      'supplier_quotes',
+      'supplier_quote_items',
+      'proposal_templates',
+      'generated_proposals',
+      'financial_accounts',
+      'financial_categories',
+      'financial_recurrences',
+      'financial_transactions'
     ];
 
     // Verificação de tabelas criadas no banco

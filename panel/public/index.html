@@ -179,13 +179,13 @@
         <div class="min-w-0">
           <div class="flex items-center space-x-2">
             <h1 id="tenantCompanyName" class="text-base font-bold text-white tracking-tight truncate">Carregando...</h1>
-            <span id="tenantPlanBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-400 border border-brand-500/20 uppercase tracking-wider shrink-0">ENTERPRISE</span>
+            <span id="tenantPlanBadge" class="hidden sm:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-400 border border-brand-500/20 uppercase tracking-wider shrink-0">ENTERPRISE</span>
             <!-- DROPDOWN DE ALTERNAR EMPRESA (SUPERADMIN) -->
             <div class="relative inline-block text-left" id="tenantSwitcherContainer">
-              <button onclick="toggleTenantSwitcherDropdown(event)" id="tenantSwitcherBtn" class="hidden text-xs bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 rounded-lg px-2.5 py-1 flex items-center space-x-1.5 transition ml-1.5">
-                <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-purple-400"></i>
-                <span id="tenantSwitcherLabel">Trocar Loja</span>
-                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400"></i>
+              <button onclick="toggleTenantSwitcherDropdown(event)" id="tenantSwitcherBtn" class="hidden text-xs bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 rounded-lg px-2 sm:px-2.5 py-1 flex items-center space-x-1 transition ml-1">
+                <i data-lucide="arrow-left-right" class="w-3.5 h-3.5 text-purple-400 shrink-0"></i>
+                <span id="tenantSwitcherLabel" class="hidden md:inline">Trocar Loja</span>
+                <i data-lucide="chevron-down" class="w-3 h-3 text-slate-400 shrink-0"></i>
               </button>
               <div id="tenantSwitcherDropdown" class="hidden absolute left-0 mt-2 w-72 bg-dark-850 border border-slate-700 rounded-xl shadow-2xl z-50 p-2 space-y-1 backdrop-blur-md">
                 <div class="text-[10px] uppercase font-bold text-slate-400 px-2 py-1 flex items-center justify-between">
@@ -312,6 +312,40 @@
           <span class="flex items-center space-x-2.5 min-w-0">
             <i data-lucide="truck" class="w-4 h-4 text-amber-400 shrink-0"></i>
             <span class="truncate">Fornecedores & Preços</span>
+          </span>
+        </button>
+
+        <p class="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Comercial &amp; Financeiro</p>
+
+        <!-- ABA: EQUIPAMENTOS E ITENS -->
+        <button onclick="switchTab('catalog')" id="tabBtn-catalog" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="cpu" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+            <span class="truncate">Equipamentos e Itens</span>
+          </span>
+        </button>
+
+        <!-- ABA: ORÇAMENTOS & CALCULADORA -->
+        <button onclick="switchTab('quotes')" id="tabBtn-quotes" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="calculator" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span class="truncate">Orçamentos &amp; Calculadora</span>
+          </span>
+        </button>
+
+        <!-- ABA: MODELOS DE PROPOSTA (.DOCX) -->
+        <button onclick="switchTab('templates')" id="tabBtn-templates" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="file-text" class="w-4 h-4 text-indigo-400 shrink-0"></i>
+            <span class="truncate">Modelos de Proposta (.docx)</span>
+          </span>
+        </button>
+
+        <!-- ABA: FINANCEIRO (ESTRATÉGICO, CAIXA & DRE) -->
+        <button onclick="switchTab('financial')" id="tabBtn-financial" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="wallet" class="w-4 h-4 text-lime-400 shrink-0"></i>
+            <span class="truncate">Financeiro &amp; DRE</span>
           </span>
         </button>
 
@@ -545,7 +579,7 @@
 
             <button onclick="openNewLeadModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg shadow-emerald-600/20 transition whitespace-nowrap">
               <i data-lucide="plus" class="w-4 h-4"></i>
-              <span>+ Novo Lead</span>
+              <span>Novo Lead</span>
             </button>
 
             <button onclick="syncWhatsAppHistory()" id="btnSyncHistoryCrm" title="Sincronizar histórico completo de conversas do WhatsApp (Modo Manual)" class="bg-dark-800 hover:bg-dark-750 text-slate-300 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition whitespace-nowrap">
@@ -2479,7 +2513,7 @@
           <div class="flex flex-wrap items-center gap-2.5">
             <button type="button" onclick="openInstallationModal()" class="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg shadow-cyan-600/20 transition">
               <i data-lucide="plus" class="w-4 h-4"></i>
-              <span>+ Nova Instalação</span>
+              <span>Nova Instalação</span>
             </button>
             <button onclick="loadInstallationsTab()" class="p-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300" title="Atualizar">
               <i data-lucide="rotate-cw" class="w-4 h-4"></i>
@@ -2551,7 +2585,7 @@
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" onclick="openSupplierFullModal()" class="bg-brand-600 hover:bg-brand-500 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg transition">
               <i data-lucide="plus" class="w-4 h-4"></i>
-              <span>+ Novo Fornecedor</span>
+              <span>Novo Fornecedor</span>
             </button>
             <button type="button" onclick="openMaterialModal()" class="bg-dark-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition">
               <i data-lucide="package-plus" class="w-4 h-4 text-cyan-400"></i>
@@ -2638,6 +2672,559 @@
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================== -->
+    <!-- ABA: EQUIPAMENTOS E ITENS DE INSTALAÇÃO (CATÁLOGO UNIFICADO)             -->
+    <!-- ======================================================================== -->
+    <section id="tab-catalog" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+              <i data-lucide="cpu" class="w-5 h-5 text-cyan-400"></i>
+              <span>Equipamentos e Itens de Instalação (Catálogo Unificado)</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Catálogo integrado ao comparador de fornecedores: consulte custos padrão, garantia e aplique o menor custo ativo em 1 clique.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="openCatalogItemModal()" class="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Novo Equipamento / Item</span>
+            </button>
+            <button type="button" onclick="loadCatalogTab()" class="p-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300" title="Atualizar">
+              <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-800">
+          <input type="text" id="catSearchInput" oninput="loadCatalogTab()" placeholder="Buscar nome, SKU, marca, especificação..." class="bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+          <select id="catTypeFilter" onchange="loadCatalogTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Tipo: Todos</option>
+            <option value="equipamento">Equipamento (CFTV / NVR / Switch)</option>
+            <option value="infraestrutura">Infraestrutura (Cabo / Eletroduto)</option>
+            <option value="consumivel">Consumível / Acessório</option>
+            <option value="mao_de_obra">Mão de Obra / Serviço</option>
+          </select>
+          <select id="catCategoryFilter" onchange="loadCatalogTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Categoria: Todas</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+              <tr>
+                <th class="px-5 py-3.5">Item / SKU / Marca</th>
+                <th class="px-5 py-3.5">Tipo / Unidade</th>
+                <th class="px-5 py-3.5">Custo Padrão / Venda</th>
+                <th class="px-5 py-3.5">Melhor Fornecedor (#1)</th>
+                <th class="px-5 py-3.5">Garantia</th>
+                <th class="px-5 py-3.5 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="catalogTableBody" class="divide-y divide-slate-800 text-slate-300">
+              <tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Carregando catálogo...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================== -->
+    <!-- ABA: ORÇAMENTOS & CALCULADORA DE INSTALAÇÕES                             -->
+    <!-- ======================================================================== -->
+    <section id="tab-quotes" class="tab-content hidden fade-in space-y-6">
+      <!-- LISTAGEM DE ORÇAMENTOS -->
+      <div id="quotesListView" class="space-y-6">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div>
+              <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+                <i data-lucide="calculator" class="w-5 h-5 text-emerald-400"></i>
+                <span>Orçamentos &amp; Calculadora de Instalações</span>
+              </h3>
+              <p class="text-xs text-slate-400 mt-1">Calcule margem real, parceiro de obra, taxas, regime MEI (Faturamento Direto vs Pacote Fechado) e gere propostas DOCX/PDF.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button type="button" onclick="openSupplierQuoteImportModal()" class="bg-dark-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition">
+                <i data-lucide="upload-cloud" class="w-4 h-4"></i>
+                <span>Importar Orçamento Fornecedor</span>
+              </button>
+              <button type="button" onclick="openQuoteEditor()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg transition">
+                <i data-lucide="plus" class="w-4 h-4"></i>
+                <span>Novo Orçamento</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Total Orçamentos</p>
+              <p id="qKpiTotal" class="text-lg font-bold text-white mt-0.5">0</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Aprovados</p>
+              <p id="qKpiApproved" class="text-lg font-bold text-emerald-400 mt-0.5">0</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Taxa Aprovação</p>
+              <p id="qKpiRate" class="text-lg font-bold text-brand-400 mt-0.5">0%</p>
+            </div>
+            <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Ticket Médio</p>
+              <p id="qKpiTicket" class="text-lg font-bold text-cyan-400 mt-0.5">R$ 0,00</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-800">
+            <input type="text" id="quotesSearchInput" oninput="loadQuotesTab()" placeholder="Buscar código ORC, título ou cliente..." class="bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <select id="quotesStatusFilter" onchange="loadQuotesTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+              <option value="all">Status: Todos</option>
+              <option value="rascunho">Rascunho</option>
+              <option value="enviado">Enviado</option>
+              <option value="em_negociacao">Em Negociação</option>
+              <option value="aprovado">Aprovado</option>
+              <option value="recusado">Recusado</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+                <tr>
+                  <th class="px-5 py-3.5">Código / Versão</th>
+                  <th class="px-5 py-3.5">Projeto / Cliente</th>
+                  <th class="px-5 py-3.5">Regime</th>
+                  <th class="px-5 py-3.5">Valor Cliente</th>
+                  <th class="px-5 py-3.5">Margem Real</th>
+                  <th class="px-5 py-3.5">Status</th>
+                  <th class="px-5 py-3.5 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="quotesTableBody" class="divide-y divide-slate-800 text-slate-300">
+                <tr><td colspan="7" class="px-5 py-10 text-center text-slate-500">Carregando orçamentos...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- EDITOR CALCULADORA 2 COLUNAS -->
+      <div id="quotesEditorView" class="hidden space-y-4">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center space-x-3">
+            <button type="button" onclick="closeQuoteEditor()" class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-300">← Voltar para Lista</button>
+            <h4 id="qeHeaderTitle" class="font-bold text-white text-base">Novo Orçamento</h4>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openSupplierQuoteImportModal(true)" class="px-3 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 border border-amber-500/30 text-amber-300 text-xs font-semibold">📥 Importar do Fornecedor</button>
+            <button type="button" id="qeBtnDuplicate" onclick="duplicateCurrentQuote()" class="hidden px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Duplicar Revisão</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+          <!-- COLUNA ESQUERDA (2/3): DADOS, ITENS E CUSTOS -->
+          <div class="xl:col-span-2 space-y-5">
+            <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <h5 class="text-xs font-bold uppercase tracking-wider text-slate-300">1. Dados do Projeto e Regime de Faturamento</h5>
+              <input type="hidden" id="qeId">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Lead / Cliente do CRM</label>
+                  <select id="qeSessionId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Título do Projeto *</label>
+                  <input type="text" id="qeTitle" placeholder="Ex: CFTV IP 8 Câmeras + Organização Rack" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Regime de Orçamento</label>
+                  <select id="qeBillingRegime" onchange="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                    <option value="pacote_fechado">Pacote Fechado (Empresa Fornece Tudo)</option>
+                    <option value="faturamento_direto">Faturamento Direto Equipamentos (Blindagem MEI)</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Status</label>
+                  <select id="qeStatus" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                    <option value="rascunho">Rascunho</option>
+                    <option value="enviado">Enviado</option>
+                    <option value="em_negociacao">Em Negociação</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Endereço da Obra</label>
+                  <input type="text" id="qeAddress" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Prazo de Execução / Validade</label>
+                  <div class="grid grid-cols-2 gap-2">
+                    <input type="text" id="qeDeadline" value="3 a 5 dias úteis" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                    <input type="date" id="qeValidUntil" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                  </div>
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Forma de Pagamento</label>
+                  <input type="text" id="qePaymentTerms" value="50% de sinal na aprovação + 50% na entrega técnica (ou até 6x sem juros)" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Garantia Serviços</label>
+                  <input type="text" id="qeWarrantySvc" value="90 dias para serviços e mão de obra" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                </div>
+                <div>
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Garantia Equipamentos</label>
+                  <input type="text" id="qeWarrantyEq" value="12 meses de garantia do fabricante" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                </div>
+                <div class="sm:col-span-2">
+                  <label class="block text-[11px] text-slate-400 font-semibold mb-1">Observações Técnicas (exibidas na proposta)</label>
+                  <textarea id="qeNotes" rows="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl p-2.5 text-white"></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h5 class="text-xs font-bold uppercase tracking-wider text-slate-300">2. Equipamentos, Infraestrutura e Itens</h5>
+                <div class="flex flex-wrap items-center gap-2">
+                  <select id="qeCatalogPicker" onchange="onCatalogPickerChange()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white max-w-xs"></select>
+                  <button type="button" onclick="addSelectedCatalogItemToQuote(false)" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold">+ Catálogo</button>
+                  <button type="button" onclick="addSelectedCatalogItemToQuote(true)" id="qeBtnBestSupplierCost" title="Adicionar usando o menor custo do fornecedor #1" class="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">Usar Menor Custo Fornecedor</button>
+                  <button type="button" onclick="addBlankItemToQuote()" class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">+ Avulso</button>
+                </div>
+              </div>
+              <div id="qeBestSupplierHint" class="hidden text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-3 py-1.5"></div>
+
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                    <tr>
+                      <th class="py-2 pr-2">Item / Especif.</th>
+                      <th class="py-2 pr-2">Tipo / Regime</th>
+                      <th class="py-2 pr-2 w-20">Qtd</th>
+                      <th class="py-2 pr-2 w-20">Unid</th>
+                      <th class="py-2 pr-2 w-28">Custo Unit (R$)</th>
+                      <th class="py-2 pr-2">Venda Cliente</th>
+                      <th class="py-2 text-right"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="qeItemsBody" class="divide-y divide-slate-800/80"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-4">
+              <h5 class="text-xs font-bold uppercase tracking-wider text-slate-300">3. Custos Operacionais, Taxas &amp; Oferta SLA</h5>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div><label class="block text-[11px] text-slate-400 mb-1">Mão de Obra Própria (R$)</label><input type="number" step="0.01" min="0" id="qeLaborOwn" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Parceiro (Diárias)</label><input type="number" step="0.5" min="0" id="qePartnerDays" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Diária Parceiro (R$)</label><input type="number" step="0.01" min="0" id="qePartnerDaily" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Empreitada Parceiro (R$)</label><input type="number" step="0.01" min="0" id="qePartnerFixed" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Consumíveis Extras (R$)</label><input type="number" step="0.01" min="0" id="qeExtraCons" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Deslocamento / Comb. (R$)</label><input type="number" step="0.01" min="0" id="qeTravelCost" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Reserva Garantia (%)</label><input type="number" step="0.1" min="0" max="50" id="qeWarrantyReservePct" value="3" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Taxas / Impostos (%)</label><input type="number" step="0.1" min="0" max="95" id="qeTaxCardPct" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              </div>
+              <div class="pt-3 border-t border-slate-800 flex flex-wrap items-center gap-3 text-xs">
+                <label class="inline-flex items-center space-x-2 cursor-pointer text-white font-semibold">
+                  <input type="checkbox" id="qeIncludeSla" onchange="recalculateQuoteEditor()" class="rounded border-slate-600 text-emerald-500">
+                  <span>Incluir Oferta de SLA Mensal na Proposta</span>
+                </label>
+                <input type="number" step="0.01" min="0" id="qeSlaMonthly" placeholder="Valor SLA/mês (R$)" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-1.5 text-white w-40">
+                <input type="text" id="qeSlaDesc" placeholder="Escopo SLA (preventiva, suporte prioritário...)" class="flex-1 min-w-[200px] bg-dark-800 border border-slate-700 rounded-xl px-3 py-1.5 text-white">
+              </div>
+            </div>
+          </div>
+
+          <!-- COLUNA DIREITA (FIXA / STICKY): PAINEL FINANCEIRO INTERNO & AÇÕES -->
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 shadow-2xl space-y-4 xl:sticky xl:top-20">
+            <h5 class="text-xs font-bold uppercase tracking-wider text-brand-300 flex items-center space-x-2">
+              <i data-lucide="shield-alert" class="w-4 h-4"></i>
+              <span>Painel Financeiro Interno (Privado)</span>
+            </h5>
+
+            <div class="space-y-3 text-xs">
+              <div>
+                <label class="block text-[11px] text-slate-400 font-semibold mb-1">Modo de Precificação</label>
+                <select id="qePricingMode" onchange="togglePricingModeFields(); recalculateQuoteEditor();" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                  <option value="margem_alvo">Margem Líquida Alvo (%)</option>
+                  <option value="markup">Markup sobre Custo (%)</option>
+                  <option value="preco_fechado">Preço Fechado Reverso (R$)</option>
+                </select>
+              </div>
+              <div id="qeWrapMargin"><label class="block text-[11px] text-slate-400 mb-1">Margem Alvo (%)</label><input type="number" step="0.5" min="0" max="95" id="qeTargetMargin" value="45" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div id="qeWrapMarkup" class="hidden"><label class="block text-[11px] text-slate-400 mb-1">Markup (%)</label><input type="number" step="1" min="0" id="qeMarkupPct" value="80" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div id="qeWrapClosed" class="hidden"><label class="block text-[11px] text-slate-400 mb-1">Preço Final Desejado (R$)</label><input type="number" step="0.01" min="0" id="qeClosedPrice" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] text-slate-400 mb-1">Desconto</label>
+                  <select id="qeDiscountType" onchange="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+                    <option value="fixed">R$ Fixo</option>
+                    <option value="percent">% Percentual</option>
+                  </select>
+                </div>
+                <div><label class="block text-[11px] text-slate-400 mb-1">Valor Desconto</label><input type="number" step="0.01" min="0" id="qeDiscountVal" value="0" oninput="recalculateQuoteEditor()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-dark-800/80 border border-slate-700 space-y-2 text-xs">
+              <div class="flex justify-between"><span class="text-slate-400">Equip. Faturamento Direto:</span><span id="qeResDirectEq" class="text-cyan-300 font-semibold">R$ 0,00</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Equip. Fornecidos Empresa:</span><span id="qeResCompanyEq" class="text-slate-200">R$ 0,00</span></div>
+              <div class="flex justify-between"><span class="text-slate-400">Custos Operacionais + Taxas:</span><span id="qeResOpCost" class="text-slate-200">R$ 0,00</span></div>
+              <div class="flex justify-between pt-2 border-t border-slate-700"><span class="text-slate-300 font-semibold">Custo Total Interno Obra:</span><span id="qeResTotalCost" class="text-rose-300 font-bold">R$ 0,00</span></div>
+              <div class="flex justify-between text-sm pt-2 border-t border-slate-700"><span class="text-white font-bold">Preço Final Cliente (Empresa):</span><span id="qeResFinalPrice" class="text-emerald-400 font-black">R$ 0,00</span></div>
+              <div class="flex justify-between items-center pt-1">
+                <span class="text-slate-300 font-semibold">Lucro Líquido Estimado:</span>
+                <span id="qeResNetProfit" class="font-black px-2.5 py-0.5 rounded-full border text-xs">R$ 0,00 (0%)</span>
+              </div>
+            </div>
+
+            <div class="space-y-2 pt-2 border-t border-slate-800">
+              <button type="button" onclick="saveQuoteFromEditor()" id="qeBtnSave" class="w-full py-2.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs shadow-lg">Salvar Orçamento na Calculadora</button>
+
+              <div class="p-3 rounded-xl bg-dark-800/60 border border-slate-700/70 space-y-2">
+                <label class="block text-[10px] font-bold uppercase text-slate-400">Gerar Proposta Word (.docx) / PDF</label>
+                <select id="qeTemplateSelect" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white"></select>
+                <button type="button" onclick="generateProposalFromEditor()" id="qeBtnGenerateDoc" class="w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs">Gerar Proposta (DOCX + PDF)</button>
+                <div id="qeGeneratedDownloads" class="space-y-1.5"></div>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" onclick="openApproveQuoteModal()" class="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">✓ Aprovar</button>
+                <button type="button" onclick="refuseQuoteFromEditor()" class="py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/30 text-rose-300 font-bold text-xs">✕ Recusar</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================== -->
+    <!-- ABA: MODELOS DE PROPOSTA (.DOCX)                                         -->
+    <!-- ======================================================================== -->
+    <section id="tab-templates" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-5">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+              <i data-lucide="file-text" class="w-5 h-5 text-indigo-400"></i>
+              <span>Modelos de Proposta Word (.docx)</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Suba seus próprios arquivos Word preservando cabeçalho, logo, fontes e tabelas; preenchemos todas as tags automaticamente em DOCX e PDF.</p>
+          </div>
+          <a href="/api/v2/tenant/proposal-templates/sample-docx" onclick="downloadSampleDocx(event)" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs inline-flex items-center space-x-1.5 shadow-lg">
+            <i data-lucide="download" class="w-4 h-4"></i>
+            <span>Baixar Modelo Word Exemplo (.docx)</span>
+          </a>
+        </div>
+
+        <form onsubmit="uploadProposalTemplate(event)" class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end p-4 rounded-xl bg-dark-800/60 border border-slate-700/80">
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Nome do Modelo *</label><input type="text" id="tplUploadName" required placeholder="Ex: Proposta Condomínios" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Segmento / Tag</label><input type="text" id="tplUploadCat" placeholder="Clínicas, Comércio, SLA..." class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Arquivo Word (.docx) *</label><input type="file" id="tplUploadFile" accept=".docx" required class="w-full bg-dark-850 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-slate-300"></div>
+          <div class="flex items-center justify-between gap-2">
+            <label class="inline-flex items-center space-x-1.5 text-xs text-slate-200 cursor-pointer"><input type="checkbox" id="tplUploadDefault" class="rounded border-slate-600 text-brand-600"><span>Padrão</span></label>
+            <button type="submit" id="btnUploadTpl" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs">Enviar Modelo</button>
+          </div>
+        </form>
+
+        <div id="templatesListContainer" class="space-y-2.5"></div>
+      </div>
+
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-3">
+        <h4 class="text-sm font-bold text-white">Guia Interativo de Placeholders (Clique para Copiar)</h4>
+        <p class="text-xs text-slate-400">Custos internos de fornecedores, diária do parceiro e margem real nunca são expostos nas tags.</p>
+        <div id="placeholdersGuideGrid" class="flex flex-wrap gap-2"></div>
+      </div>
+    </section>
+
+    <!-- ======================================================================== -->
+    <!-- ABA: FINANCEIRO (ESTRATÉGICO, CAIXA, DRE & RECORRÊNCIAS)                 -->
+    <!-- ======================================================================== -->
+    <section id="tab-financial" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+              <i data-lucide="wallet" class="w-5 h-5 text-lime-400"></i>
+              <span>Financeiro, Fluxo de Caixa &amp; Visão Estratégica (DRE / MEI)</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Controle contas, parcelas, baixas, recorrências SLA, DRE Caixa vs. Competência, Termômetro MEI e Orçado vs. Realizado.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="finPeriodPreset" onchange="applyFinPeriodPreset()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white">
+              <option value="current_month">Mês Atual</option>
+              <option value="prev_month">Mês Anterior</option>
+              <option value="quarter">Trimestre Atual</option>
+              <option value="year">Ano Completo</option>
+              <option value="custom">Personalizado</option>
+            </select>
+            <input type="date" id="finStartDate" onchange="refreshFinancialTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+            <input type="date" id="finEndDate" onchange="refreshFinancialTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white">
+            <select id="finRegimeSelect" onchange="refreshFinancialTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white font-semibold">
+              <option value="caixa">Regime de Caixa</option>
+              <option value="competencia">Regime de Competência</option>
+            </select>
+            <button type="button" onclick="downloadFinancialCsv('cashflow')" class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">CSV Caixa</button>
+            <button type="button" onclick="downloadFinancialCsv('dre')" class="px-3 py-1.5 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">CSV DRE</button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-4">
+          <button type="button" onclick="switchFinSubTab('strategic')" id="finSubBtn-strategic" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white">1. Visão Estratégica</button>
+          <button type="button" onclick="switchFinSubTab('cashflow')" id="finSubBtn-cashflow" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">2. Fluxo de Caixa</button>
+          <button type="button" onclick="switchFinSubTab('dre')" id="finSubBtn-dre" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">3. DRE &amp; Obras</button>
+          <button type="button" onclick="switchFinSubTab('setup')" id="finSubBtn-setup" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">4. Contas, Categorias &amp; Recorrências</button>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 1: VISÃO ESTRATÉGICA -->
+      <div id="finSubTab-strategic" class="space-y-6">
+        <div class="grid grid-cols-2 lg:grid-cols-6 gap-3.5">
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4"><p class="text-[10px] uppercase text-slate-400 font-semibold">Saldo em Caixa</p><p id="finKpiCash" class="text-lg font-black text-white mt-1">R$ 0,00</p></div>
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4"><p class="text-[10px] uppercase text-slate-400 font-semibold">Entradas (Real / Prev.)</p><p id="finKpiIncome" class="text-sm font-bold text-emerald-400 mt-1">R$ 0,00</p><p id="finKpiOverdueIn" class="text-[10px] text-rose-400 mt-0.5"></p></div>
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4"><p class="text-[10px] uppercase text-slate-400 font-semibold">Saídas (Real / Prev.)</p><p id="finKpiExpense" class="text-sm font-bold text-rose-400 mt-1">R$ 0,00</p><p id="finKpiOverdueOut" class="text-[10px] text-amber-400 mt-0.5"></p></div>
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4"><p class="text-[10px] uppercase text-slate-400 font-semibold">Lucro Operacional</p><p id="finKpiProfit" class="text-lg font-black text-cyan-400 mt-1">R$ 0,00</p><p id="finKpiMargin" class="text-[10px] text-slate-400 mt-0.5">0%</p></div>
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4"><p class="text-[10px] uppercase text-slate-400 font-semibold">MRR SLA / Cobertura</p><p id="finKpiMrr" class="text-sm font-bold text-lime-400 mt-1">R$ 0,00</p><p id="finKpiCoverage" class="text-[10px] text-slate-400 mt-0.5">0% fixos</p></div>
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4"><p class="text-[10px] uppercase text-slate-400 font-semibold">Ponto Equilíbrio</p><p id="finKpiBreakEven" class="text-lg font-bold text-amber-300 mt-1">-</p></div>
+        </div>
+
+        <!-- TERMÔMETRO MEI + PROJEÇÃO 30/60/90 -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between">
+              <h4 class="text-sm font-bold text-white">Termômetro do Teto Anual MEI</h4>
+              <span id="finMeiBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border">0%</span>
+            </div>
+            <div class="w-full h-3.5 bg-dark-800 rounded-full overflow-hidden border border-slate-700">
+              <div id="finMeiBar" class="h-full bg-emerald-500 transition-all" style="width:0%"></div>
+            </div>
+            <div id="finMeiDetails" class="grid grid-cols-2 gap-2 text-xs text-slate-300"></div>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h4 class="text-sm font-bold text-white">Projeção de Fluxo de Caixa (30 / 60 / 90 dias)</h4>
+            <div id="finProjectionGrid" class="grid grid-cols-3 gap-3 text-xs"></div>
+          </div>
+        </div>
+
+        <!-- GRÁFICOS 12 MESES & COMPOSIÇÃO -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h4 class="text-sm font-bold text-white">Entradas vs. Saídas vs. Lucro (12 Meses)</h4>
+            <div id="finMonthlyChart" class="grid grid-cols-12 gap-1.5 items-end h-44 pt-4"></div>
+          </div>
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <h4 class="text-sm font-bold text-white">Receitas &amp; Maiores Despesas</h4>
+            <div id="finParetoBox" class="space-y-2 text-xs max-h-48 overflow-y-auto custom-scrollbar"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 2: FLUXO DE CAIXA -->
+      <div id="finSubTab-cashflow" class="hidden space-y-4">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 flex-1">
+            <input type="text" id="finTxSearch" oninput="loadFinTransactions()" placeholder="Buscar descrição, cliente..." class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+            <select id="finTxType" onchange="loadFinTransactions()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white"><option value="all">Tipo: Todos</option><option value="income">Entradas</option><option value="expense">Saídas</option></select>
+            <select id="finTxStatus" onchange="loadFinTransactions()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white"><option value="all">Status: Todos</option><option value="pendente">Pendente</option><option value="liquidado">Liquidado</option><option value="atrasado">Atrasado</option><option value="cancelado">Cancelado</option></select>
+            <select id="finTxAccountFilter" onchange="loadFinTransactions()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white"><option value="all">Conta: Todas</option></select>
+            <select id="finTxCategoryFilter" onchange="loadFinTransactions()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white"><option value="all">Categoria: Todas</option></select>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" onclick="openFinTransferModal()" class="px-3 py-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 font-semibold">⇄ Transferência</button>
+            <button type="button" onclick="openFinTxModal()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold">+ Novo Lançamento</button>
+          </div>
+        </div>
+
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+                <tr>
+                  <th class="px-4 py-3">Vencimento / Pgto</th>
+                  <th class="px-4 py-3">Descrição / Vínculo</th>
+                  <th class="px-4 py-3">Categoria / Conta</th>
+                  <th class="px-4 py-3">Valor</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="finTransactionsBody" class="divide-y divide-slate-800 text-slate-300"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 3: DRE & ORÇADO VS REALIZADO -->
+      <div id="finSubTab-dre" class="hidden space-y-6">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-3">
+          <h4 class="text-sm font-bold text-white">DRE Gerencial Estruturada (<span id="dreModeLabel">Regime de Caixa</span>)</h4>
+          <table class="w-full text-left text-xs">
+            <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] border-b border-slate-800">
+              <tr><th class="px-4 py-2.5">Linha DRE</th><th class="px-4 py-2.5 text-right">Valor (R$)</th><th class="px-4 py-2.5 text-right">Análise Vertical</th></tr>
+            </thead>
+            <tbody id="finDreTableBody" class="divide-y divide-slate-800 text-slate-200"></tbody>
+          </table>
+        </div>
+
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-3">
+          <h4 class="text-sm font-bold text-white">Lucratividade Real: Orçado vs. Realizado por Obra</h4>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] border-b border-slate-800">
+                <tr>
+                  <th class="px-4 py-2.5">Projeto / Cliente</th>
+                  <th class="px-4 py-2.5 text-right">Receita Orçada / Recebida</th>
+                  <th class="px-4 py-2.5 text-right">Custo Orçado / Pago</th>
+                  <th class="px-4 py-2.5 text-right">Lucro Previsto / Real</th>
+                  <th class="px-4 py-2.5 text-right">Desvio</th>
+                </tr>
+              </thead>
+              <tbody id="finBudgetRealizedBody" class="divide-y divide-slate-800 text-slate-300"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 4: CONTAS, CATEGORIAS, RECORRÊNCIAS E CONFIGURAÇÕES -->
+      <div id="finSubTab-setup" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between"><h4 class="text-sm font-bold text-white">Contas &amp; Carteiras</h4><button type="button" onclick="openFinAccountModal()" class="px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold">+ Conta</button></div>
+            <div id="finAccountsList" class="space-y-2 text-xs"></div>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+            <div class="flex items-center justify-between"><h4 class="text-sm font-bold text-white">Teto MEI &amp; Dados da Empresa nas Propostas</h4></div>
+            <form onsubmit="saveFinSettings(event)" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div><label class="block text-[11px] text-slate-400 mb-1">Teto Anual MEI (R$)</label><input type="number" step="0.01" id="finCfgMeiLimit" value="81000" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div><label class="block text-[11px] text-slate-400 mb-1">Telefone Empresa</label><input type="text" id="finCfgEmpTel" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div><label class="block text-[11px] text-slate-400 mb-1">E-mail Empresa</label><input type="email" id="finCfgEmpEmail" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div><label class="block text-[11px] text-slate-400 mb-1">Site</label><input type="text" id="finCfgEmpSite" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div class="sm:col-span-2"><label class="block text-[11px] text-slate-400 mb-1">Endereço Comercial</label><input type="text" id="finCfgEmpEnd" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div class="sm:col-span-2 flex justify-end"><button type="submit" class="px-4 py-2 rounded-xl bg-brand-600 text-white font-bold text-xs">Salvar Configurações</button></div>
+            </form>
+          </div>
+        </div>
+
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-white">Recorrências Mensais (SLA Clientes &amp; Despesas Fixas)</h4>
+            <div class="flex items-center gap-2">
+              <button type="button" onclick="generateMonthRecurrences()" class="px-3 py-1.5 rounded-xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 text-xs font-bold">⚡ Gerar Lançamentos do Mês</button>
+              <button type="button" onclick="openFinRecurrenceModal()" class="px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold">+ Recorrência</button>
+            </div>
+          </div>
+          <div id="finRecurrencesList" class="space-y-2 text-xs"></div>
         </div>
       </div>
     </section>
@@ -3974,6 +4561,8 @@
       <div class="px-5 pt-3 border-b border-slate-800 flex flex-wrap gap-2 shrink-0">
         <button type="button" onclick="switchLead360Tab('dados')" id="l360TabBtn-dados" class="px-3.5 py-2 rounded-t-xl text-xs font-bold bg-dark-800 text-white border-b-2 border-brand-500">Dados & Qualificação</button>
         <button type="button" onclick="switchLead360Tab('timeline')" id="l360TabBtn-timeline" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Timeline de Interações</button>
+        <button type="button" onclick="switchLead360Tab('quotes')" id="l360TabBtn-quotes" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Orçamentos &amp; Propostas</button>
+        <button type="button" onclick="switchLead360Tab('financial')" id="l360TabBtn-financial" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Financeiro do Cliente</button>
         <button type="button" onclick="switchLead360Tab('installations')" id="l360TabBtn-installations" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Instalações & Pós-Venda</button>
         <button type="button" onclick="switchLead360Tab('losses')" id="l360TabBtn-losses" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Histórico de Perdas</button>
       </div>
@@ -4038,6 +4627,19 @@
 
         <div id="l360Tab-losses" class="hidden space-y-3">
           <div id="l360LossesList" class="space-y-3"></div>
+        </div>
+
+        <div id="l360Tab-quotes" class="hidden space-y-3">
+          <div class="flex justify-between items-center">
+            <h5 class="text-xs font-bold text-white uppercase">Orçamentos &amp; Propostas Geradas</h5>
+            <button type="button" onclick="openNewQuoteForLead360()" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">+ Novo Orçamento</button>
+          </div>
+          <div id="l360QuotesList" class="space-y-2.5"></div>
+        </div>
+
+        <div id="l360Tab-financial" class="hidden space-y-3">
+          <div id="l360FinancialSummary" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs"></div>
+          <div id="l360FinancialTxList" class="space-y-2"></div>
         </div>
       </div>
     </div>
@@ -4223,6 +4825,153 @@
           <button type="button" onclick="closeSupplierPriceModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs">Cancelar</button>
           <button type="submit" id="btnSaveSupplierPrice" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Salvar Cotação</button>
         </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============================================================================ -->
+  <!-- MODAIS NOVOS: CATÁLOGO, IMPORTADOR DE ORÇAMENTO, APROVAÇÃO E FINANCEIRO       -->
+  <!-- ============================================================================ -->
+  <div id="catalogItemModal" class="hidden fixed inset-0 z-[65] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between"><h4 id="catModalTitle" class="font-bold text-white text-base">Equipamento / Item de Instalação</h4><button type="button" onclick="closeCatalogItemModal()" class="p-2 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button></div>
+      <form onsubmit="saveCatalogItemForm(event)" class="p-6 space-y-3.5 overflow-y-auto custom-scrollbar text-xs">
+        <input type="hidden" id="catFormId">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <div class="sm:col-span-2"><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Nome do Item *</label><input type="text" id="catFormName" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Tipo</label><select id="catFormType" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="equipamento">Equipamento</option><option value="infraestrutura">Infraestrutura</option><option value="consumivel">Consumível</option><option value="mao_de_obra">Mão de Obra</option></select></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Categoria</label><select id="catFormCatId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Marca</label><input type="text" id="catFormBrand" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">SKU / Modelo</label><input type="text" id="catFormSku" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Unidade</label><select id="catFormUnit" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="un">un</option><option value="m">m</option><option value="cx">cx</option><option value="kit">kit</option><option value="hora">hora</option><option value="diaria">diaria</option><option value="ponto">ponto</option></select></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Garantia (meses)</label><input type="number" min="0" id="catFormWarranty" value="12" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Custo Padrão (R$)</label><input type="number" step="0.01" min="0" id="catFormCost" value="0" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Margem Padrão (%)</label><input type="number" step="0.5" min="0" id="catFormMargin" value="40" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div class="sm:col-span-2"><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Especificação Técnica (exibida na Proposta)</label><textarea id="catFormSpec" rows="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl p-2.5 text-white"></textarea></div>
+        </div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end space-x-2"><button type="button" onclick="closeCatalogItemModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="submit" class="px-5 py-2 rounded-xl bg-cyan-600 text-white font-bold">Salvar Item</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL IMPORTADOR INTELIGENTE DE ORÇAMENTO DE FORNECEDOR -->
+  <div id="supplierQuoteImportModal" class="hidden fixed inset-0 z-[70] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <h4 class="font-bold text-white text-base flex items-center space-x-2"><i data-lucide="upload-cloud" class="w-5 h-5 text-amber-400"></i><span>Importador Inteligente de Orçamento de Fornecedor</span></h4>
+        <button type="button" onclick="closeSupplierQuoteImportModal()" class="p-2 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="p-6 space-y-4 overflow-y-auto custom-scrollbar text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Fornecedor</label><select id="sqiSupplierId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+          <div class="sm:col-span-2"><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Arquivo (PDF, XLSX, CSV, JPG, PNG)</label><input type="file" id="sqiFileInput" accept=".pdf,.xlsx,.xls,.csv,.tsv,.txt,.jpg,.jpeg,.png,.webp" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-slate-300"></div>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Ou cole o texto do orçamento (WhatsApp)</label>
+          <textarea id="sqiRawText" rows="4" placeholder="Ex:&#10;4x Câmera IP 2MP PoE R$ 210,00&#10;1x NVR 8 Canais PoE 680,00" class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-white font-mono"></textarea>
+        </div>
+        <div class="flex justify-end"><button type="button" onclick="parseSupplierQuoteAction()" id="btnSqiParse" class="px-5 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold">Analisar &amp; Extrair Itens</button></div>
+
+        <div id="sqiReviewSection" class="hidden space-y-3 pt-3 border-t border-slate-800">
+          <div id="sqiWarningsBox" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300"></div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h5 class="font-bold text-white uppercase">Conferência Editável dos Itens Extraídos</h5>
+            <button type="button" onclick="addManualRowSqi()" class="px-3 py-1 rounded-lg bg-dark-800 border border-slate-700 text-slate-200">+ Adicionar Linha Manual</button>
+          </div>
+          <div class="overflow-x-auto"><table class="w-full text-left"><thead class="text-[10px] uppercase text-slate-400 border-b border-slate-800"><tr><th class="py-2 pr-2">Descrição</th><th class="py-2 pr-2 w-16">Qtd</th><th class="py-2 pr-2 w-16">Unid</th><th class="py-2 pr-2 w-28">Custo Unit (R$)</th><th class="py-2 pr-2">Ação / Vínculo Catálogo</th><th class="py-2"></th></tr></thead><tbody id="sqiItemsBody" class="divide-y divide-slate-800"></tbody></table></div>
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
+            <label class="inline-flex items-center space-x-2 text-emerald-300 font-semibold cursor-pointer"><input type="checkbox" id="sqiUpdateSupplierPrices" class="rounded border-slate-600 text-emerald-500"><span>Atualizar preços e histórico deste fornecedor</span></label>
+            <button type="button" onclick="confirmAndSendSqiToCalculator()" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">Enviar para Calculadora de Orçamento</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL APROVAR ORÇAMENTO & GERAR FINANCEIRO/OBRA -->
+  <div id="approveQuoteModal" class="hidden fixed inset-0 z-[70] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-emerald-500/30 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
+      <h4 class="font-bold text-white text-base">Aprovar Orçamento &amp; Integrar CRM / Caixa</h4>
+      <label class="flex items-center space-x-2 text-slate-200 cursor-pointer"><input type="checkbox" id="appQCreateInst" checked class="rounded border-slate-600 text-cyan-500"><span>Criar Instalação pré-preenchida automaticamente</span></label>
+      <label class="flex items-center space-x-2 text-slate-200 cursor-pointer"><input type="checkbox" id="appQGenFin" checked class="rounded border-slate-600 text-emerald-500"><span>Gerar Contas a Receber e Contas a Pagar no Fluxo de Caixa</span></label>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block text-[11px] text-slate-400 mb-1">Parcelas Receber</label><input type="number" min="1" max="12" id="appQInstallments" value="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Conta Destino</label><select id="appQAccountId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+      </div>
+      <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800"><button type="button" onclick="closeApproveQuoteModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="button" onclick="confirmApproveQuote()" class="px-5 py-2 rounded-xl bg-emerald-600 text-white font-bold">Confirmar Aprovação</button></div>
+    </div>
+  </div>
+
+  <!-- MODAIS FINANCEIROS -->
+  <div id="finTxModal" class="hidden fixed inset-0 z-[70] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-xl shadow-2xl p-6 space-y-4 text-xs">
+      <div class="flex justify-between items-center"><h4 class="font-bold text-white text-base">Novo Lançamento Financeiro</h4><button type="button" onclick="closeFinTxModal()" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button></div>
+      <form onsubmit="saveFinTxForm(event)" class="space-y-3.5">
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-[11px] text-slate-400 mb-1">Tipo *</label><select id="ftxType" onchange="populateFinTxCategories()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="income">Entrada (Receita)</option><option value="expense">Saída (Custo / Despesa)</option></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Status</label><select id="ftxStatus" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="pendente">Pendente</option><option value="liquidado">Liquidado (Pago/Recebido)</option></select></div>
+          <div class="sm:col-span-2"><label class="block text-[11px] text-slate-400 mb-1">Descrição *</label><input type="text" id="ftxDesc" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Valor Total (R$) *</label><input type="number" step="0.01" min="0.01" required id="ftxAmount" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Parcelas</label><input type="number" min="1" max="60" id="ftxInstallments" value="1" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Conta / Carteira *</label><select id="ftxAccountId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Categoria (DRE)</label><select id="ftxCategoryId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Vencimento *</label><input type="date" id="ftxDueDate" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Competência *</label><input type="date" id="ftxCompDate" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Forma Pgto</label><select id="ftxMethod" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="Pix">Pix</option><option value="Boleto">Boleto</option><option value="Cartão Crédito">Cartão Crédito</option><option value="Cartão Débito">Cartão Débito</option><option value="Dinheiro">Dinheiro</option><option value="Transferência">Transferência</option></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Cliente / Lead (Opcional)</label><select id="ftxSessionId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800"><button type="button" onclick="closeFinTxModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 text-white font-bold">Salvar Lançamento</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="finTransferModal" class="hidden fixed inset-0 z-[70] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
+      <h4 class="font-bold text-white text-base">Transferência entre Contas (Neutra na DRE/MEI)</h4>
+      <form onsubmit="saveFinTransferForm(event)" class="space-y-3">
+        <div><label class="block text-[11px] text-slate-400 mb-1">De Conta</label><select id="ftrFrom" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Para Conta</label><select id="ftrTo" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-[11px] text-slate-400 mb-1">Valor (R$)</label><input type="number" step="0.01" min="0.01" required id="ftrAmount" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Data</label><input type="date" id="ftrDate" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800"><button type="button" onclick="closeFinTransferModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand-600 text-white font-bold">Transferir</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="finAccountModal" class="hidden fixed inset-0 z-[70] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
+      <h4 class="font-bold text-white text-base">Nova Conta Financeira / Carteira</h4>
+      <form onsubmit="saveFinAccountForm(event)" class="space-y-3">
+        <div><label class="block text-[11px] text-slate-400 mb-1">Nome da Conta *</label><input type="text" id="faName" required placeholder="Ex: Conta PJ Inter" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-[11px] text-slate-400 mb-1">Tipo</label><select id="faType" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="corrente">Conta Corrente</option><option value="poupanca">Poupança</option><option value="caixa">Caixa Físico</option><option value="cartao">Cartão Corporativo</option></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Saldo Inicial (R$)</label><input type="number" step="0.01" id="faInitial" value="0" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800"><button type="button" onclick="closeFinAccountModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand-600 text-white font-bold">Criar Conta</button></div>
+      </form>
+    </div>
+  </div>
+
+  <div id="finRecurrenceModal" class="hidden fixed inset-0 z-[70] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl p-6 space-y-4 text-xs">
+      <h4 class="font-bold text-white text-base">Nova Recorrência Mensal (SLA / Fixa)</h4>
+      <form onsubmit="saveFinRecurrenceForm(event)" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-[11px] text-slate-400 mb-1">Tipo</label><select id="frType" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="income">Entrada (SLA Mensal)</option><option value="expense">Saída (Despesa Fixa)</option></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Dia Vencimento (1-31)</label><input type="number" min="1" max="31" id="frDueDay" value="10" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        </div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Descrição *</label><input type="text" id="frDesc" required placeholder="Ex: Contrato SLA Clínica / DAS-MEI" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-[11px] text-slate-400 mb-1">Valor Mensal (R$) *</label><input type="number" step="0.01" min="0.01" required id="frAmount" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Início</label><input type="date" id="frStartDate" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div><label class="block text-[11px] text-slate-400 mb-1">Conta</label><select id="frAccountId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+          <div><label class="block text-[11px] text-slate-400 mb-1">Categoria</label><select id="frCategoryId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+        </div>
+        <div class="flex justify-end space-x-2 pt-3 border-t border-slate-800"><button type="button" onclick="closeFinRecurrenceModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="submit" class="px-5 py-2 rounded-xl bg-brand-600 text-white font-bold">Salvar Recorrência</button></div>
       </form>
     </div>
   </div>
@@ -5814,11 +6563,19 @@
           if (role === 'atendente') {
             document.getElementById('tabBtn-ai')?.classList.add('hidden');
             document.getElementById('tabBtn-suppliers')?.classList.add('hidden');
+            document.getElementById('tabBtn-catalog')?.classList.add('hidden');
+            document.getElementById('tabBtn-quotes')?.classList.add('hidden');
+            document.getElementById('tabBtn-templates')?.classList.add('hidden');
+            document.getElementById('tabBtn-financial')?.classList.add('hidden');
             document.getElementById('tabBtn-whatsapp')?.classList.add('hidden');
             document.getElementById('tabBtn-team')?.classList.add('hidden');
           } else {
             document.getElementById('tabBtn-ai')?.classList.remove('hidden');
             document.getElementById('tabBtn-suppliers')?.classList.remove('hidden');
+            document.getElementById('tabBtn-catalog')?.classList.remove('hidden');
+            document.getElementById('tabBtn-quotes')?.classList.remove('hidden');
+            document.getElementById('tabBtn-templates')?.classList.remove('hidden');
+            document.getElementById('tabBtn-financial')?.classList.remove('hidden');
             document.getElementById('tabBtn-whatsapp')?.classList.remove('hidden');
             document.getElementById('tabBtn-team')?.classList.remove('hidden');
           }
@@ -5857,7 +6614,7 @@
         if (!window._unreadPollingStarted) {
           window._unreadPollingStarted = true;
           setInterval(() => {
-            if (getToken()) {
+            if (currentToken || localStorage.getItem('warnat_saas_token')) {
               loadLeads().catch(() => {});
             }
           }, 20000);
@@ -5925,6 +6682,10 @@
       if (tab === 'losses') loadLossesTab();
       if (tab === 'installations') loadInstallationsTab();
       if (tab === 'suppliers') loadSuppliersTabModule();
+      if (tab === 'catalog') loadCatalogTab();
+      if (tab === 'quotes') loadQuotesTab();
+      if (tab === 'templates') loadTemplatesTab();
+      if (tab === 'financial') loadFinancialTab();
       if (tab === 'team') {
         loadDepartments().then(renderTeamDepts);
         loadTeamUsers();
@@ -10465,7 +11226,7 @@
 
     // 3. FICHA 360° DO LEAD / CLIENTE
     function switchLead360Tab(tabName) {
-      ['dados', 'timeline', 'installations', 'losses'].forEach(t => {
+      ['dados', 'timeline', 'installations', 'losses', 'quotes', 'financial'].forEach(t => {
         document.getElementById(`l360Tab-${t}`)?.classList.toggle('hidden', t !== tabName);
         const btn = document.getElementById(`l360TabBtn-${t}`);
         if (btn) {
@@ -10563,6 +11324,64 @@
               ${l.etapa_funil === 'perdido' && !lo.reactivated_at ? `<button type="button" onclick="reactivateLossRow('${escapeJsArg(l.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0">Reativar Lead</button>` : ''}
             </div>
           `).join('');
+
+        // Aba Orçamentos & Propostas da Ficha 360°
+        const lQuotes = res.data.quotes || [];
+        const lProps = res.data.generated_proposals || [];
+        const lQuotesBox = document.getElementById('l360QuotesList');
+        if (lQuotesBox) {
+          if (lQuotes.length === 0) {
+            lQuotesBox.innerHTML = '<p class="text-xs text-slate-500 text-center py-6">Nenhum orçamento gerado para este cliente ainda.</p>';
+          } else {
+            lQuotesBox.innerHTML = lQuotes.map(q => {
+              const qProps = lProps.filter(p => p.quote_id === q.id);
+              return `
+                <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/70 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p class="text-xs font-bold text-white">${escapeHtml(q.code)} v${q.version || 1} — ${escapeHtml(q.title)}</p>
+                      <p class="text-[11px] text-slate-400">${escapeHtml(q.billing_regime === 'faturamento_direto' ? 'Faturamento Direto' : 'Pacote Fechado')} • Total: <span class="text-emerald-300 font-bold">${formatBRL((Number(q.final_client_total_cents || 0)) / 100)}</span> • Margem: ${Number(q.estimated_net_margin_percent || 0)}%</p>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-dark-850 border border-slate-700 text-slate-200">${escapeHtml(q.status)}</span>
+                      <button type="button" onclick="closeLead360Modal(); switchTab('quotes'); openQuoteEditor('${escapeJsArg(q.id)}');" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[11px] font-semibold">Abrir</button>
+                    </div>
+                  </div>
+                  ${qProps.length > 0 ? `<div class="flex flex-wrap gap-1.5 pt-1 border-t border-slate-700/50">${qProps.map(p => `
+                    <button type="button" onclick="downloadProposalFile('${escapeJsArg(p.id)}', 'pdf')" class="px-2 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 text-[10px] font-semibold">📄 PDF v${p.version}</button>
+                    <button type="button" onclick="downloadProposalFile('${escapeJsArg(p.id)}', 'docx')" class="px-2 py-1 rounded-lg bg-dark-850 border border-slate-700 text-slate-300 text-[10px]">DOCX</button>
+                  `).join('')}</div>` : ''}
+                </div>`;
+            }).join('');
+          }
+        }
+
+        // Aba Financeiro do Cliente da Ficha 360°
+        const lFinSum = res.data.financial_summary || { total_paid_cents: 0, total_pending_cents: 0, total_overdue_cents: 0, total_expenses_cents: 0 };
+        const lFinSumBox = document.getElementById('l360FinancialSummary');
+        if (lFinSumBox) {
+          lFinSumBox.innerHTML = `
+            <div class="p-3 rounded-xl bg-dark-800 border border-slate-700"><p class="text-[10px] text-slate-400 uppercase">Pago pelo Cliente</p><p class="text-sm font-bold text-emerald-400">${formatBRL(Number(lFinSum.total_paid_cents || 0) / 100)}</p></div>
+            <div class="p-3 rounded-xl bg-dark-800 border border-slate-700"><p class="text-[10px] text-slate-400 uppercase">A Receber</p><p class="text-sm font-bold text-amber-300">${formatBRL(Number(lFinSum.total_pending_cents || 0) / 100)}</p></div>
+            <div class="p-3 rounded-xl bg-dark-800 border border-slate-700"><p class="text-[10px] text-slate-400 uppercase">Em Atraso</p><p class="text-sm font-bold text-rose-400">${formatBRL(Number(lFinSum.total_overdue_cents || 0) / 100)}</p></div>
+            <div class="p-3 rounded-xl bg-dark-800 border border-slate-700"><p class="text-[10px] text-slate-400 uppercase">Custos da Obra</p><p class="text-sm font-bold text-slate-200">${formatBRL(Number(lFinSum.total_expenses_cents || 0) / 100)}</p></div>
+          `;
+        }
+        const lFinList = res.data.financial_transactions || [];
+        const lFinTxBox = document.getElementById('l360FinancialTxList');
+        if (lFinTxBox) {
+          lFinTxBox.innerHTML = lFinList.length === 0
+            ? '<p class="text-xs text-slate-500 text-center py-6">Nenhum lançamento financeiro vinculado a este cliente.</p>'
+            : lFinList.map(tx => `
+              <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 flex items-center justify-between gap-2 text-xs">
+                <div>
+                  <p class="font-bold text-white">${escapeHtml(tx.description)}</p>
+                  <p class="text-[10px] text-slate-400">Venc.: ${escapeHtml(tx.due_date || '-')} ${tx.paid_at ? `• Pago: ${escapeHtml(tx.paid_at)}` : ''} • ${escapeHtml(tx.status)}</p>
+                </div>
+                <span class="font-bold ${tx.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}">${tx.type === 'income' ? '+' : '-'}${formatBRL(Number(tx.amount_cents || 0) / 100)}</span>
+              </div>
+            `).join('');
+        }
 
         lucide.createIcons();
       } catch (e) {
@@ -11325,6 +12144,1423 @@
           </td>
         </tr>
       `).join('');
+    }
+
+    // ============================================================================
+    // MÓDULO NATIVO: CATÁLOGO UNIFICADO, IMPORTADOR, CALCULADORA, PROPOSTAS & FINANCEIRO
+    // ============================================================================
+    let catalogItemsCache = [];
+    let quotesListCache = [];
+    let activeQuoteItems = [];
+    let activeSqiId = null;
+    let activeSqiItems = [];
+    let activeSqiIntoEditor = false;
+    let proposalTemplatesCache = [];
+    let finBootstrapCache = { accounts: [], categories: [], recurrences: [], settings: {} };
+    let activeFinSubTab = 'strategic';
+
+    function getAuthToken() {
+      return currentToken || localStorage.getItem('warnat_saas_token') || '';
+    }
+
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || '').replace(/^data:[^;]+;base64,/, ''));
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function authenticatedDownload(endpoint, fallbackName) {
+      try {
+        const res = await fetch(endpoint, { headers: { Authorization: `Bearer ${getAuthToken()}` } });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          alert('❌ ' + (err.error || `Falha ao baixar arquivo (HTTP ${res.status}).`));
+          return;
+        }
+        const blob = await res.blob();
+        let filename = fallbackName || 'arquivo';
+        const disp = res.headers.get('content-disposition') || '';
+        const fnMatch = disp.match(/filename="?([^"]+)"?/i);
+        if (fnMatch) filename = fnMatch[1];
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      } catch (e) {
+        alert('Erro de rede ao baixar arquivo.');
+      }
+    }
+
+    function parseReaisToCents(val) {
+      if (typeof val === 'number') return Number.isFinite(val) ? Math.round(val * 100) : 0;
+      const n = Number(String(val ?? '0').replace(',', '.'));
+      return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : 0;
+    }
+
+    function formatCentsBRL(cents) {
+      return formatBRL(Number(cents || 0) / 100);
+    }
+
+    // 1. CATÁLOGO UNIFICADO DE EQUIPAMENTOS E ITENS
+    async function loadCatalogTab() {
+      if (materialCategoriesCache.length === 0) {
+        const catRes = await apiFetch('/api/v2/tenant/material-categories').catch(() => ({}));
+        if (catRes.ok) materialCategoriesCache = catRes.data?.categories || [];
+      }
+      const catFilter = document.getElementById('catCategoryFilter');
+      if (catFilter && catFilter.options.length <= 1) {
+        catFilter.innerHTML = '<option value="all">Categoria: Todas</option>' +
+          materialCategoriesCache.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      }
+
+      const search = document.getElementById('catSearchInput')?.value.trim() || '';
+      const itemType = document.getElementById('catTypeFilter')?.value || 'all';
+      const categoryId = catFilter?.value || 'all';
+
+      const qs = new URLSearchParams();
+      if (search) qs.set('search', search);
+      if (itemType !== 'all') qs.set('item_type', itemType);
+      if (categoryId !== 'all') qs.set('category_id', categoryId);
+
+      const res = await apiFetch(`/api/v2/tenant/catalog?${qs.toString()}`);
+      if (!res.ok) return;
+      catalogItemsCache = res.data?.items || [];
+
+      const tbody = document.getElementById('catalogTableBody');
+      if (!tbody) return;
+      if (catalogItemsCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Nenhum item encontrado no catálogo.</td></tr>';
+        return;
+      }
+      const typeLabel = { equipamento: 'Equipamento', infraestrutura: 'Infraestrutura', consumivel: 'Consumível', mao_de_obra: 'Mão de Obra' };
+      tbody.innerHTML = catalogItemsCache.map(it => {
+        const best = it.best_supplier;
+        return `
+          <tr class="hover:bg-dark-800/50 transition">
+            <td class="px-5 py-3.5">
+              <div class="font-bold text-white">${escapeHtml(it.name)}</div>
+              <div class="text-[10px] text-slate-400">${escapeHtml(it.brand || '')} ${it.code_sku ? `• SKU: ${escapeHtml(it.code_sku)}` : ''} ${it.category_name ? `• ${escapeHtml(it.category_name)}` : ''}</div>
+              ${it.technical_spec ? `<div class="text-[10px] text-slate-500 truncate max-w-xs">${escapeHtml(it.technical_spec)}</div>` : ''}
+            </td>
+            <td class="px-5 py-3.5">${escapeHtml(typeLabel[it.item_type] || it.item_type)} • <span class="font-mono">${escapeHtml(it.unit || 'un')}</span></td>
+            <td class="px-5 py-3.5">
+              <div class="text-slate-300">Custo: <strong class="text-white">${formatCentsBRL(it.default_cost_cents)}</strong></div>
+              <div class="text-[10px] text-emerald-400">Venda sug.: ${formatCentsBRL(it.default_sale_price_cents)} (${Number(it.default_margin_percent ?? 40)}%)</div>
+            </td>
+            <td class="px-5 py-3.5">
+              ${best
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">#1 ${formatCentsBRL(best.best_cost_cents)}</span><div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(best.supplier_name)}</div>`
+                : '<span class="text-slate-500 text-[11px]">Sem cotação fornecedor</span>'}
+            </td>
+            <td class="px-5 py-3.5 text-slate-300">${Number(it.warranty_months ?? 12)} meses</td>
+            <td class="px-5 py-3.5 text-right space-x-1.5">
+              <button type="button" onclick="openCatalogItemModal('${escapeJsArg(it.id)}')" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200">Editar</button>
+              <button type="button" onclick="deleteCatalogItem('${escapeJsArg(it.id)}')" class="px-2.5 py-1 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-[11px] text-rose-300">Inativar</button>
+            </td>
+          </tr>`;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    async function openCatalogItemModal(id = null) {
+      if (materialCategoriesCache.length === 0) {
+        const catRes = await apiFetch('/api/v2/tenant/material-categories').catch(() => ({}));
+        if (catRes.ok) materialCategoriesCache = catRes.data?.categories || [];
+      }
+      const catSel = document.getElementById('catFormCatId');
+      if (catSel) {
+        catSel.innerHTML = '<option value="">Sem categoria</option>' +
+          materialCategoriesCache.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      }
+      const item = id ? catalogItemsCache.find(i => i.id === id) : null;
+      document.getElementById('catModalTitle').textContent = item ? 'Editar Equipamento / Item' : 'Novo Equipamento / Item';
+      document.getElementById('catFormId').value = item?.id || '';
+      document.getElementById('catFormName').value = item?.name || '';
+      document.getElementById('catFormType').value = item?.item_type || 'equipamento';
+      document.getElementById('catFormCatId').value = item?.category_id || '';
+      document.getElementById('catFormBrand').value = item?.brand || '';
+      document.getElementById('catFormSku').value = item?.code_sku || item?.model_sku || '';
+      document.getElementById('catFormUnit').value = item?.unit || 'un';
+      document.getElementById('catFormWarranty').value = item?.warranty_months ?? 12;
+      document.getElementById('catFormCost').value = ((Number(item?.default_cost_cents || 0)) / 100).toFixed(2);
+      document.getElementById('catFormMargin').value = item?.default_margin_percent ?? 40;
+      document.getElementById('catFormSpec').value = item?.technical_spec || '';
+      document.getElementById('catalogItemModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeCatalogItemModal() {
+      document.getElementById('catalogItemModal')?.classList.add('hidden');
+    }
+
+    async function saveCatalogItemForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('catFormId').value;
+      const payload = {
+        name: document.getElementById('catFormName').value.trim(),
+        item_type: document.getElementById('catFormType').value,
+        category_id: document.getElementById('catFormCatId').value || null,
+        brand: document.getElementById('catFormBrand').value.trim() || null,
+        code_sku: document.getElementById('catFormSku').value.trim() || null,
+        unit: document.getElementById('catFormUnit').value,
+        warranty_months: Number(document.getElementById('catFormWarranty').value || 12),
+        default_cost_cents: parseReaisToCents(document.getElementById('catFormCost').value),
+        default_margin_percent: Number(document.getElementById('catFormMargin').value || 40),
+        technical_spec: document.getElementById('catFormSpec').value.trim() || null
+      };
+      const res = await apiFetch(id ? `/api/v2/tenant/catalog/${id}` : '/api/v2/tenant/catalog', {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao salvar item.')); return; }
+      closeCatalogItemModal();
+      await loadCatalogTab();
+    }
+
+    async function deleteCatalogItem(id) {
+      if (!confirm('Inativar este item do catálogo? Orçamentos antigos permanecem intactos.')) return;
+      const res = await apiFetch(`/api/v2/tenant/catalog/${id}`, { method: 'DELETE' });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao inativar item.')); return; }
+      await loadCatalogTab();
+    }
+
+    // 2. ORÇAMENTOS & CALCULADORA DE INSTALAÇÕES
+    async function loadQuotesTab() {
+      const search = document.getElementById('quotesSearchInput')?.value.trim() || '';
+      const status = document.getElementById('quotesStatusFilter')?.value || 'all';
+      const qs = new URLSearchParams();
+      if (search) qs.set('search', search);
+      if (status !== 'all') qs.set('status', status);
+
+      const res = await apiFetch(`/api/v2/tenant/quotes?${qs.toString()}`);
+      if (!res.ok) return;
+      quotesListCache = res.data?.quotes || [];
+
+      const total = quotesListCache.length;
+      const approved = quotesListCache.filter(q => q.status === 'aprovado');
+      const rate = total > 0 ? ((approved.length / total) * 100).toFixed(1) : '0';
+      const sumCents = quotesListCache.reduce((s, q) => s + Number(q.final_client_total_cents || 0), 0);
+      const ticket = total > 0 ? Math.round(sumCents / total) : 0;
+
+      if (document.getElementById('qKpiTotal')) document.getElementById('qKpiTotal').textContent = String(total);
+      if (document.getElementById('qKpiApproved')) document.getElementById('qKpiApproved').textContent = String(approved.length);
+      if (document.getElementById('qKpiRate')) document.getElementById('qKpiRate').textContent = `${rate}%`;
+      if (document.getElementById('qKpiTicket')) document.getElementById('qKpiTicket').textContent = formatCentsBRL(ticket);
+
+      const tbody = document.getElementById('quotesTableBody');
+      if (!tbody) return;
+      if (quotesListCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="px-5 py-10 text-center text-slate-500">Nenhum orçamento cadastrado ainda. Clique em "+ Novo Orçamento".</td></tr>';
+        return;
+      }
+      const statusColors = {
+        rascunho: 'bg-slate-700/40 text-slate-300 border-slate-600/40',
+        enviado: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
+        em_negociacao: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        aprovado: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        recusado: 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+      };
+      tbody.innerHTML = quotesListCache.map(q => {
+        const margin = Number(q.estimated_net_margin_percent || 0);
+        const mCls = margin >= 40 ? 'text-emerald-400' : (margin >= 25 ? 'text-amber-300' : 'text-rose-400');
+        return `
+          <tr class="hover:bg-dark-800/50 transition">
+            <td class="px-5 py-3.5 font-mono font-bold text-white">${escapeHtml(q.code)} <span class="text-[10px] text-slate-400">v${q.version || 1}</span></td>
+            <td class="px-5 py-3.5">
+              <div class="font-bold text-white">${escapeHtml(q.title)}</div>
+              <div class="text-[10px] text-slate-400">${escapeHtml(q.client_name || 'Cliente não vinculado')}</div>
+            </td>
+            <td class="px-5 py-3.5 text-[11px]">${q.billing_regime === 'faturamento_direto' ? '<span class="text-cyan-300">Fat. Direto MEI</span>' : 'Pacote Fechado'}</td>
+            <td class="px-5 py-3.5 font-bold text-emerald-300">${formatCentsBRL(q.final_client_total_cents)}</td>
+            <td class="px-5 py-3.5 font-bold ${mCls}">${margin.toFixed(1)}% <span class="text-[10px] text-slate-400">(${formatCentsBRL(q.estimated_net_profit_cents)})</span></td>
+            <td class="px-5 py-3.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${statusColors[q.status] || 'bg-dark-800 text-slate-300 border-slate-700'}">${escapeHtml(q.status)}</span></td>
+            <td class="px-5 py-3.5 text-right"><button type="button" onclick="openQuoteEditor('${escapeJsArg(q.id)}')" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold">Abrir Calculadora</button></td>
+          </tr>`;
+      }).join('');
+    }
+
+    async function ensureQuoteEditorDependencies() {
+      const [leadsRes, catRes, tplRes] = await Promise.all([
+        allLeadsCache.length > 0 ? Promise.resolve({ ok: true, data: { leads: allLeadsCache } }) : apiFetch('/api/v2/tenant/crm/leads'),
+        apiFetch('/api/v2/tenant/catalog'),
+        apiFetch('/api/v2/tenant/proposal-templates')
+      ]);
+      if (leadsRes.ok && Array.isArray(leadsRes.data?.leads)) allLeadsCache = leadsRes.data.leads;
+      if (catRes.ok && Array.isArray(catRes.data?.items)) catalogItemsCache = catRes.data.items;
+      if (tplRes.ok && Array.isArray(tplRes.data?.templates)) proposalTemplatesCache = tplRes.data.templates;
+
+      const leadSel = document.getElementById('qeSessionId');
+      if (leadSel) {
+        leadSel.innerHTML = '<option value="">Selecione um Lead / Cliente...</option>' +
+          allLeadsCache.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.client_name || l.customer_nome || l.remote_jid)} (${escapeHtml(l.telefone_normalizado || l.remote_jid)})</option>`).join('');
+      }
+      const catPicker = document.getElementById('qeCatalogPicker');
+      if (catPicker) {
+        catPicker.innerHTML = '<option value="">Selecionar item do catálogo...</option>' +
+          catalogItemsCache.map(it => `<option value="${escapeHtml(it.id)}">${escapeHtml(it.name)} — ${formatCentsBRL(it.best_supplier ? it.best_supplier.best_cost_cents : it.default_cost_cents)}</option>`).join('');
+      }
+      const tplSel = document.getElementById('qeTemplateSelect');
+      if (tplSel) {
+        tplSel.innerHTML = '<option value="">Modelo Automático / Padrão</option>' +
+          proposalTemplatesCache.map(t => `<option value="${escapeHtml(t.id)}" ${t.is_default ? 'selected' : ''}>${escapeHtml(t.name)}${t.is_default ? ' ★' : ''}</option>`).join('');
+      }
+    }
+
+    async function openQuoteEditor(quoteId = null, prefillSessionId = null) {
+      await ensureQuoteEditorDependencies();
+      document.getElementById('quotesListView').classList.add('hidden');
+      document.getElementById('quotesEditorView').classList.remove('hidden');
+
+      if (quoteId) {
+        const res = await apiFetch(`/api/v2/tenant/quotes/${quoteId}`);
+        if (!res.ok || !res.data?.quote) { alert('❌ Orçamento não encontrado.'); closeQuoteEditor(); return; }
+        const q = res.data.quote;
+        document.getElementById('qeId').value = q.id;
+        document.getElementById('qeHeaderTitle').textContent = `${q.code} v${q.version || 1} — ${q.title}`;
+        document.getElementById('qeBtnDuplicate').classList.remove('hidden');
+        document.getElementById('qeSessionId').value = q.session_id || '';
+        document.getElementById('qeTitle').value = q.title || '';
+        document.getElementById('qeBillingRegime').value = q.billing_regime || 'pacote_fechado';
+        document.getElementById('qeStatus').value = ['rascunho', 'enviado', 'em_negociacao'].includes(q.status) ? q.status : 'rascunho';
+        document.getElementById('qeAddress').value = q.project_address || q.customer_address || q.client_address || '';
+        document.getElementById('qeDeadline').value = q.execution_deadline || '3 a 5 dias úteis';
+        document.getElementById('qeValidUntil').value = q.valid_until ? String(q.valid_until).slice(0, 10) : '';
+        document.getElementById('qePaymentTerms').value = q.payment_terms || '';
+        document.getElementById('qeWarrantySvc').value = q.service_warranty_text || '';
+        document.getElementById('qeWarrantyEq').value = q.equipment_warranty_text || '';
+        document.getElementById('qeNotes').value = q.technical_notes || '';
+        document.getElementById('qeLaborOwn').value = ((Number(q.labor_own_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qePartnerDays').value = Number(q.partner_days || 0);
+        document.getElementById('qePartnerDaily').value = ((Number(q.partner_daily_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qePartnerFixed').value = ((Number(q.partner_fixed_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qeExtraCons').value = ((Number(q.extra_consumables_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qeTravelCost').value = ((Number(q.travel_cost_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qeWarrantyReservePct').value = Number(q.warranty_reserve_percent ?? 3);
+        document.getElementById('qeTaxCardPct').value = Number(q.tax_card_percent ?? 0);
+        document.getElementById('qeIncludeSla').checked = Boolean(q.include_sla);
+        document.getElementById('qeSlaMonthly').value = ((Number(q.sla_monthly_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qeSlaDesc').value = q.sla_description || '';
+        document.getElementById('qePricingMode').value = q.pricing_mode || 'margem_alvo';
+        document.getElementById('qeTargetMargin').value = Number(q.target_margin_percent ?? 45);
+        document.getElementById('qeMarkupPct').value = Number(q.markup_percent ?? 80);
+        document.getElementById('qeClosedPrice').value = ((Number(q.closed_price_cents || 0)) / 100).toFixed(2);
+        document.getElementById('qeDiscountType').value = q.discount_type || 'fixed';
+        document.getElementById('qeDiscountVal').value = Number(q.discount_value || 0);
+
+        activeQuoteItems = (res.data.items || []).map(it => ({
+          material_id: it.material_id || null,
+          supplier_id: it.supplier_id || null,
+          item_type: it.item_type || 'equipamento',
+          billing_mode: it.billing_mode || q.billing_regime || 'pacote_fechado',
+          name: it.name,
+          brand: it.brand || null,
+          model_sku: it.model_sku || null,
+          technical_spec: it.technical_spec || '',
+          quantity: Number(it.quantity || 1),
+          unit: it.unit || 'un',
+          unit_cost_cents: Number(it.unit_cost_cents || 0)
+        }));
+        renderGeneratedProposalsDownloads(res.data.generated_proposals || []);
+      } else {
+        document.getElementById('qeId').value = '';
+        document.getElementById('qeHeaderTitle').textContent = 'Novo Orçamento na Calculadora';
+        document.getElementById('qeBtnDuplicate').classList.add('hidden');
+        document.getElementById('qeSessionId').value = prefillSessionId || '';
+        document.getElementById('qeTitle').value = '';
+        document.getElementById('qeBillingRegime').value = 'pacote_fechado';
+        document.getElementById('qeStatus').value = 'rascunho';
+        document.getElementById('qeAddress').value = '';
+        document.getElementById('qeValidUntil').value = '';
+        document.getElementById('qeNotes').value = '';
+        document.getElementById('qeLaborOwn').value = '0';
+        document.getElementById('qePartnerDays').value = '0';
+        document.getElementById('qePartnerDaily').value = '0';
+        document.getElementById('qePartnerFixed').value = '0';
+        document.getElementById('qeExtraCons').value = '0';
+        document.getElementById('qeTravelCost').value = '0';
+        document.getElementById('qeWarrantyReservePct').value = '3';
+        document.getElementById('qeTaxCardPct').value = '0';
+        document.getElementById('qeIncludeSla').checked = false;
+        document.getElementById('qeSlaMonthly').value = '';
+        document.getElementById('qeSlaDesc').value = '';
+        document.getElementById('qePricingMode').value = 'margem_alvo';
+        document.getElementById('qeTargetMargin').value = '45';
+        document.getElementById('qeMarkupPct').value = '80';
+        document.getElementById('qeClosedPrice').value = '0';
+        document.getElementById('qeDiscountType').value = 'fixed';
+        document.getElementById('qeDiscountVal').value = '0';
+        activeQuoteItems = [];
+        document.getElementById('qeGeneratedDownloads').innerHTML = '';
+        if (prefillSessionId) {
+          const lead = allLeadsCache.find(l => l.id === prefillSessionId);
+          if (lead) document.getElementById('qeAddress').value = lead.cidade_bairro || lead.customer_endereco || '';
+        }
+      }
+      togglePricingModeFields();
+      onCatalogPickerChange();
+      renderQuoteItemsRows();
+      recalculateQuoteEditor();
+      lucide.createIcons();
+    }
+
+    function closeQuoteEditor() {
+      document.getElementById('quotesEditorView').classList.add('hidden');
+      document.getElementById('quotesListView').classList.remove('hidden');
+      loadQuotesTab();
+    }
+
+    function openNewQuoteForLead360() {
+      const sid = activeLead360Id;
+      closeLead360Modal();
+      switchTab('quotes');
+      openQuoteEditor(null, sid);
+    }
+
+    function togglePricingModeFields() {
+      const mode = document.getElementById('qePricingMode')?.value || 'margem_alvo';
+      document.getElementById('qeWrapMargin')?.classList.toggle('hidden', mode !== 'margem_alvo');
+      document.getElementById('qeWrapMarkup')?.classList.toggle('hidden', mode !== 'markup');
+      document.getElementById('qeWrapClosed')?.classList.toggle('hidden', mode !== 'preco_fechado');
+    }
+
+    function onCatalogPickerChange() {
+      const id = document.getElementById('qeCatalogPicker')?.value;
+      const hint = document.getElementById('qeBestSupplierHint');
+      if (!hint) return;
+      const item = catalogItemsCache.find(i => i.id === id);
+      if (item && item.best_supplier) {
+        hint.textContent = `🏆 Menor custo #1 encontrado em "${item.best_supplier.supplier_name}": ${formatCentsBRL(item.best_supplier.best_cost_cents)}/${item.unit || 'un'}`;
+        hint.classList.remove('hidden');
+      } else {
+        hint.classList.add('hidden');
+      }
+    }
+
+    function addSelectedCatalogItemToQuote(useBestSupplier) {
+      const id = document.getElementById('qeCatalogPicker')?.value;
+      const item = catalogItemsCache.find(i => i.id === id);
+      if (!item) { alert('Selecione um item do catálogo primeiro.'); return; }
+      const useBest = Boolean(useBestSupplier && item.best_supplier);
+      const costCents = useBest ? Number(item.best_supplier.best_cost_cents || 0) : Number(item.default_cost_cents || 0);
+      activeQuoteItems.push({
+        material_id: item.id,
+        supplier_id: useBest ? item.best_supplier.supplier_id : null,
+        item_type: item.item_type || 'equipamento',
+        billing_mode: document.getElementById('qeBillingRegime')?.value || 'pacote_fechado',
+        name: item.name,
+        brand: item.brand || null,
+        model_sku: item.code_sku || item.model_sku || null,
+        technical_spec: item.technical_spec || '',
+        quantity: 1,
+        unit: item.unit || 'un',
+        unit_cost_cents: costCents
+      });
+      renderQuoteItemsRows();
+      recalculateQuoteEditor();
+    }
+
+    function addBlankItemToQuote() {
+      activeQuoteItems.push({
+        material_id: null,
+        supplier_id: null,
+        item_type: 'equipamento',
+        billing_mode: document.getElementById('qeBillingRegime')?.value || 'pacote_fechado',
+        name: 'Novo Item / Equipamento',
+        brand: null,
+        model_sku: null,
+        technical_spec: '',
+        quantity: 1,
+        unit: 'un',
+        unit_cost_cents: 0
+      });
+      renderQuoteItemsRows();
+      recalculateQuoteEditor();
+    }
+
+    function updateQuoteItemRow(idx, field, value) {
+      if (!activeQuoteItems[idx]) return;
+      if (field === 'quantity') activeQuoteItems[idx].quantity = Math.max(0.001, Number(String(value).replace(',', '.')) || 1);
+      else if (field === 'unit_cost_reais') activeQuoteItems[idx].unit_cost_cents = parseReaisToCents(value);
+      else activeQuoteItems[idx][field] = value;
+      recalculateQuoteEditor();
+    }
+
+    function removeQuoteItemRow(idx) {
+      activeQuoteItems.splice(idx, 1);
+      renderQuoteItemsRows();
+      recalculateQuoteEditor();
+    }
+
+    function computeClientQuotePreview(payload) {
+      const regime = payload.billing_regime === 'faturamento_direto' ? 'faturamento_direto' : 'pacote_fechado';
+      const mode = payload.pricing_mode || 'margem_alvo';
+      const marginPct = Math.max(0, Number(payload.target_margin_percent || 0));
+      const markupPct = Math.max(0, Number(payload.markup_percent || 0));
+      const warPct = Math.max(0, Math.min(50, Number(payload.warranty_reserve_percent || 0)));
+      const taxPct = Math.max(0, Math.min(99.99, Number(payload.tax_card_percent || 0)));
+      const opCost = Number(payload.labor_own_cents || 0)
+        + (Number(payload.partner_days || 0) > 0 && Number(payload.partner_daily_cents || 0) > 0 ? Math.round(Number(payload.partner_days) * Number(payload.partner_daily_cents)) : 0)
+        + Number(payload.partner_fixed_cents || 0)
+        + Number(payload.extra_consumables_cents || 0)
+        + Number(payload.travel_cost_cents || 0);
+
+      let directEq = 0, companyEq = 0, companySvc = 0;
+      const normItems = (payload.items || []).map(it => {
+        const qty = Math.max(0.001, Number(it.quantity || 1));
+        const uc = Math.max(0, Math.round(Number(it.unit_cost_cents || 0)));
+        const sub = Math.round(qty * uc);
+        const itemReg = it.billing_mode || regime;
+        const isDirect = itemReg === 'faturamento_direto' && it.item_type === 'equipamento';
+        if (isDirect) directEq += sub;
+        else if (it.item_type === 'mao_de_obra') companySvc += sub;
+        else companyEq += sub;
+        return { ...it, isDirect, sub };
+      });
+      const baseCost = companyEq + companySvc + opCost;
+      let gross = 0;
+      if (mode === 'margem_alvo') {
+        if ((marginPct + taxPct) >= 100) return { error: 'Margem + Taxas >= 100%' };
+        gross = baseCost > 0 ? Math.round(baseCost / (1 - ((marginPct + taxPct) / 100))) : 0;
+      } else if (mode === 'markup') {
+        gross = Math.round(baseCost * (1 + (markupPct / 100)));
+      } else {
+        gross = Math.max(0, Math.round(Number(payload.closed_price_cents || 0)));
+      }
+      let disc = 0;
+      if (payload.discount_type === 'percent') disc = Math.min(gross, Math.round(gross * (Math.min(100, Number(payload.discount_value || 0)) / 100)));
+      else disc = Math.min(gross, Math.round(Number(payload.discount_value || 0) * 100));
+
+      const finalTotal = Math.max(0, gross - disc);
+      const warRes = Math.round(finalTotal * (warPct / 100));
+      const taxCents = Math.round(finalTotal * (taxPct / 100));
+      const totalInternal = baseCost + warRes + taxCents;
+      const netProfit = finalTotal - totalInternal;
+      const netMargin = finalTotal > 0 ? Number(((netProfit / finalTotal) * 100).toFixed(2)) : 0;
+      const ratio = baseCost > 0 ? (gross / baseCost) : 1;
+      const itemSales = normItems.map(it => it.isDirect ? it.sub : Math.round(it.sub * ratio));
+      return { directEq, companyEq, opTaxes: opCost + warRes + taxCents, totalInternal, finalTotal, netProfit, netMargin, itemSales };
+    }
+
+    function collectQuoteEditorPayload() {
+      return {
+        session_id: document.getElementById('qeSessionId')?.value || null,
+        title: document.getElementById('qeTitle')?.value.trim() || '',
+        billing_regime: document.getElementById('qeBillingRegime')?.value || 'pacote_fechado',
+        status: document.getElementById('qeStatus')?.value || 'rascunho',
+        project_address: document.getElementById('qeAddress')?.value.trim() || null,
+        execution_deadline: document.getElementById('qeDeadline')?.value.trim() || null,
+        valid_until: document.getElementById('qeValidUntil')?.value || null,
+        payment_terms: document.getElementById('qePaymentTerms')?.value.trim() || null,
+        service_warranty_text: document.getElementById('qeWarrantySvc')?.value.trim() || null,
+        equipment_warranty_text: document.getElementById('qeWarrantyEq')?.value.trim() || null,
+        technical_notes: document.getElementById('qeNotes')?.value.trim() || null,
+        labor_own_cents: parseReaisToCents(document.getElementById('qeLaborOwn')?.value),
+        partner_days: Number(document.getElementById('qePartnerDays')?.value || 0),
+        partner_daily_cents: parseReaisToCents(document.getElementById('qePartnerDaily')?.value),
+        partner_fixed_cents: parseReaisToCents(document.getElementById('qePartnerFixed')?.value),
+        extra_consumables_cents: parseReaisToCents(document.getElementById('qeExtraCons')?.value),
+        travel_cost_cents: parseReaisToCents(document.getElementById('qeTravelCost')?.value),
+        warranty_reserve_percent: Number(document.getElementById('qeWarrantyReservePct')?.value || 0),
+        tax_card_percent: Number(document.getElementById('qeTaxCardPct')?.value || 0),
+        include_sla: Boolean(document.getElementById('qeIncludeSla')?.checked),
+        sla_monthly_cents: parseReaisToCents(document.getElementById('qeSlaMonthly')?.value),
+        sla_description: document.getElementById('qeSlaDesc')?.value.trim() || null,
+        pricing_mode: document.getElementById('qePricingMode')?.value || 'margem_alvo',
+        target_margin_percent: Number(document.getElementById('qeTargetMargin')?.value || 45),
+        markup_percent: Number(document.getElementById('qeMarkupPct')?.value || 80),
+        closed_price_cents: parseReaisToCents(document.getElementById('qeClosedPrice')?.value),
+        discount_type: document.getElementById('qeDiscountType')?.value || 'fixed',
+        discount_value: Number(document.getElementById('qeDiscountVal')?.value || 0),
+        items: activeQuoteItems
+      };
+    }
+
+    function renderQuoteItemsRows() {
+      const tbody = document.getElementById('qeItemsBody');
+      if (!tbody) return;
+      if (activeQuoteItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-6 text-center text-slate-500">Adicione itens do catálogo, importe do fornecedor ou clique em "+ Avulso".</td></tr>';
+        return;
+      }
+      tbody.innerHTML = activeQuoteItems.map((it, idx) => `
+        <tr>
+          <td class="py-2 pr-2">
+            <input type="text" value="${escapeHtml(it.name)}" onchange="updateQuoteItemRow(${idx}, 'name', this.value)" class="w-full bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white text-xs mb-1">
+            <input type="text" value="${escapeHtml(it.technical_spec || '')}" placeholder="Especificação na proposta..." onchange="updateQuoteItemRow(${idx}, 'technical_spec', this.value)" class="w-full bg-dark-900 border border-slate-800 rounded-lg px-2 py-1 text-slate-400 text-[10px]">
+          </td>
+          <td class="py-2 pr-2 space-y-1">
+            <select onchange="updateQuoteItemRow(${idx}, 'item_type', this.value)" class="w-full bg-dark-800 border border-slate-700 rounded-lg px-1.5 py-1 text-[11px] text-white">
+              <option value="equipamento" ${it.item_type === 'equipamento' ? 'selected' : ''}>Equipamento</option>
+              <option value="infraestrutura" ${it.item_type === 'infraestrutura' ? 'selected' : ''}>Infraestrutura</option>
+              <option value="consumivel" ${it.item_type === 'consumivel' ? 'selected' : ''}>Consumível</option>
+              <option value="mao_de_obra" ${it.item_type === 'mao_de_obra' ? 'selected' : ''}>Mão de Obra</option>
+            </select>
+            <select onchange="updateQuoteItemRow(${idx}, 'billing_mode', this.value)" class="w-full bg-dark-800 border border-slate-700 rounded-lg px-1.5 py-1 text-[10px] text-cyan-300">
+              <option value="pacote_fechado" ${it.billing_mode === 'pacote_fechado' ? 'selected' : ''}>Empresa Fornece</option>
+              <option value="faturamento_direto" ${it.billing_mode === 'faturamento_direto' ? 'selected' : ''}>Fat. Direto Cliente</option>
+            </select>
+          </td>
+          <td class="py-2 pr-2"><input type="number" step="0.01" min="0.01" value="${Number(it.quantity || 1)}" oninput="updateQuoteItemRow(${idx}, 'quantity', this.value)" class="w-16 bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2"><input type="text" value="${escapeHtml(it.unit || 'un')}" onchange="updateQuoteItemRow(${idx}, 'unit', this.value)" class="w-14 bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2"><input type="number" step="0.01" min="0" value="${(Number(it.unit_cost_cents || 0) / 100).toFixed(2)}" oninput="updateQuoteItemRow(${idx}, 'unit_cost_reais', this.value)" class="w-24 bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2 font-semibold text-emerald-300" id="qeItemSale-${idx}">R$ 0,00</td>
+          <td class="py-2 text-right"><button type="button" onclick="removeQuoteItemRow(${idx})" class="text-rose-400 hover:text-rose-300 px-1.5">✕</button></td>
+        </tr>`).join('');
+    }
+
+    function recalculateQuoteEditor() {
+      const payload = collectQuoteEditorPayload();
+      const calc = computeClientQuotePreview(payload);
+      const profitEl = document.getElementById('qeResNetProfit');
+      if (calc.error) {
+        if (profitEl) {
+          profitEl.textContent = calc.error;
+          profitEl.className = 'font-black px-2.5 py-0.5 rounded-full border text-xs bg-rose-500/20 text-rose-300 border-rose-500/40';
+        }
+        return;
+      }
+      document.getElementById('qeResDirectEq').textContent = formatCentsBRL(calc.directEq);
+      document.getElementById('qeResCompanyEq').textContent = formatCentsBRL(calc.companyEq);
+      document.getElementById('qeResOpCost').textContent = formatCentsBRL(calc.opTaxes);
+      document.getElementById('qeResTotalCost').textContent = formatCentsBRL(calc.totalInternal);
+      document.getElementById('qeResFinalPrice').textContent = formatCentsBRL(calc.finalTotal);
+
+      const badgeCls = calc.netMargin >= 40
+        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+        : (calc.netMargin >= 25 ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-rose-500/15 text-rose-300 border-rose-500/30');
+      profitEl.className = `font-black px-2.5 py-0.5 rounded-full border text-xs ${badgeCls}`;
+      profitEl.textContent = `${formatCentsBRL(calc.netProfit)} (${calc.netMargin.toFixed(1)}%)`;
+
+      calc.itemSales.forEach((cents, idx) => {
+        const el = document.getElementById(`qeItemSale-${idx}`);
+        if (el) el.textContent = formatCentsBRL(cents);
+      });
+    }
+
+    async function saveQuoteFromEditor(silent = false) {
+      const id = document.getElementById('qeId')?.value || null;
+      const payload = collectQuoteEditorPayload();
+      if (!payload.title) { alert('Informe o Título do Projeto antes de salvar.'); return null; }
+      const btn = document.getElementById('qeBtnSave');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch(id ? `/api/v2/tenant/quotes/${id}` : '/api/v2/tenant/quotes', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok || !res.data?.quote) {
+          alert('❌ ' + (res.data?.error || 'Erro ao salvar orçamento.'));
+          return null;
+        }
+        const q = res.data.quote;
+        document.getElementById('qeId').value = q.id;
+        document.getElementById('qeHeaderTitle').textContent = `${q.code} v${q.version || 1} — ${q.title}`;
+        document.getElementById('qeBtnDuplicate').classList.remove('hidden');
+        if (!silent) alert(`✅ Orçamento ${q.code} salvo com sucesso!`);
+        return q;
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function duplicateCurrentQuote() {
+      const id = document.getElementById('qeId')?.value;
+      if (!id) return;
+      const res = await apiFetch(`/api/v2/tenant/quotes/${id}/duplicate`, { method: 'POST', body: '{}' });
+      if (!res.ok || !res.data?.quote) { alert('❌ ' + (res.data?.error || 'Falha ao duplicar revisão.')); return; }
+      await openQuoteEditor(res.data.quote.id);
+      alert(`✅ Nova revisão ${res.data.quote.code} v${res.data.quote.version} criada!`);
+    }
+
+    async function openApproveQuoteModal() {
+      const id = document.getElementById('qeId')?.value || (await saveQuoteFromEditor(true))?.id;
+      if (!id) return;
+      const accRes = await apiFetch('/api/v2/tenant/financial/accounts');
+      const accounts = accRes.ok ? (accRes.data?.accounts || []) : [];
+      const accSel = document.getElementById('appQAccountId');
+      if (accSel) {
+        accSel.innerHTML = accounts.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      }
+      document.getElementById('approveQuoteModal').classList.remove('hidden');
+    }
+
+    function closeApproveQuoteModal() {
+      document.getElementById('approveQuoteModal')?.classList.add('hidden');
+    }
+
+    async function confirmApproveQuote() {
+      const id = document.getElementById('qeId')?.value;
+      if (!id) return;
+      const res = await apiFetch(`/api/v2/tenant/quotes/${id}/approve`, {
+        method: 'POST',
+        body: JSON.stringify({
+          create_installation: document.getElementById('appQCreateInst')?.checked,
+          generate_financial: document.getElementById('appQGenFin')?.checked,
+          receivable_installments: Number(document.getElementById('appQInstallments')?.value || 2),
+          account_id: document.getElementById('appQAccountId')?.value || null
+        })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao aprovar orçamento.')); return; }
+      closeApproveQuoteModal();
+      alert(`✅ ${res.data?.message || 'Orçamento aprovado!'} Lançamentos criados: ${res.data?.financial_created_count || 0}`);
+      closeQuoteEditor();
+    }
+
+    async function refuseQuoteFromEditor() {
+      const id = document.getElementById('qeId')?.value;
+      if (!id) { alert('Salve o orçamento antes de recusá-lo.'); return; }
+      const lossReason = prompt('Informe o Motivo da Perda (ex: Preço / Orçamento alto, Fechou com concorrente, Parou de responder):');
+      if (!lossReason) return;
+      const lossDetails = prompt('Detalhe o motivo da recusa/perda:');
+      if (!lossDetails) return;
+      const res = await apiFetch(`/api/v2/tenant/quotes/${id}/refuse`, {
+        method: 'POST',
+        body: JSON.stringify({ loss_reason: lossReason.trim(), loss_details: lossDetails.trim() })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao recusar orçamento.')); return; }
+      alert('✅ Orçamento marcado como recusado e perda registrada no CRM.');
+      closeQuoteEditor();
+    }
+
+    // 3. IMPORTADOR INTELIGENTE DE ORÇAMENTO DE FORNECEDOR
+    async function openSupplierQuoteImportModal(intoEditor = false) {
+      activeSqiIntoEditor = Boolean(intoEditor);
+      activeSqiId = null;
+      activeSqiItems = [];
+      document.getElementById('sqiReviewSection')?.classList.add('hidden');
+      document.getElementById('sqiRawText').value = '';
+      if (document.getElementById('sqiFileInput')) document.getElementById('sqiFileInput').value = '';
+
+      if (allSuppliersFullCache.length === 0) {
+        const supRes = await apiFetch('/api/v2/tenant/suppliers').catch(() => ({}));
+        if (supRes.ok) allSuppliersFullCache = supRes.data?.suppliers || [];
+      }
+      if (catalogItemsCache.length === 0) {
+        const catRes = await apiFetch('/api/v2/tenant/catalog').catch(() => ({}));
+        if (catRes.ok) catalogItemsCache = catRes.data?.items || [];
+      }
+
+      const supSel = document.getElementById('sqiSupplierId');
+      if (supSel) {
+        supSel.innerHTML = '<option value="">Auto-detectar por CNPJ / Opcional</option>' +
+          allSuppliersFullCache.map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nome_fantasia || s.empresa || s.nome)}</option>`).join('');
+      }
+      document.getElementById('supplierQuoteImportModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeSupplierQuoteImportModal() {
+      document.getElementById('supplierQuoteImportModal')?.classList.add('hidden');
+    }
+
+    async function parseSupplierQuoteAction() {
+      const btn = document.getElementById('btnSqiParse');
+      if (btn) btn.disabled = true;
+      try {
+        const fileEl = document.getElementById('sqiFileInput');
+        const file = fileEl?.files?.[0] || null;
+        const payload = {
+          supplier_id: document.getElementById('sqiSupplierId')?.value || null,
+          raw_text: document.getElementById('sqiRawText')?.value.trim() || null
+        };
+        if (file) {
+          payload.file_name = file.name;
+          payload.mime_type = file.type || 'application/octet-stream';
+          payload.file_base64 = await fileToBase64(file);
+        }
+        const res = await apiFetch('/api/v2/tenant/supplier-quotes/import', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao analisar orçamento.')); return; }
+        activeSqiId = res.data.supplier_quote?.id;
+        if (res.data.supplier_quote?.supplier_id && document.getElementById('sqiSupplierId')) {
+          document.getElementById('sqiSupplierId').value = res.data.supplier_quote.supplier_id;
+        }
+        const warnings = res.data.supplier_quote?.parser_warnings || [];
+        const warnBox = document.getElementById('sqiWarningsBox');
+        if (warnBox) {
+          if (warnings.length > 0) {
+            warnBox.textContent = warnings.join(' | ');
+            warnBox.classList.remove('hidden');
+          } else {
+            warnBox.classList.add('hidden');
+          }
+        }
+        activeSqiItems = (res.data.items || []).map(it => ({ ...it }));
+        renderSqiItems();
+        document.getElementById('sqiReviewSection')?.classList.remove('hidden');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderSqiItems() {
+      const tbody = document.getElementById('sqiItemsBody');
+      if (!tbody) return;
+      if (activeSqiItems.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="py-4 text-center text-slate-400">Nenhum item extraído automaticamente. Adicione linhas manuais abaixo.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = activeSqiItems.map((it, idx) => `
+        <tr class="${it.low_confidence ? 'bg-amber-500/5' : ''}">
+          <td class="py-2 pr-2"><input type="text" value="${escapeHtml(it.description || '')}" onchange="activeSqiItems[${idx}].description=this.value" class="w-full bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2"><input type="number" step="0.01" value="${Number(it.quantity || 1)}" onchange="activeSqiItems[${idx}].quantity=Number(this.value||1)" class="w-16 bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2"><input type="text" value="${escapeHtml(it.unit || 'un')}" onchange="activeSqiItems[${idx}].unit=this.value" class="w-14 bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2"><input type="number" step="0.01" value="${(Number(it.unit_cost_cents || 0) / 100).toFixed(2)}" onchange="activeSqiItems[${idx}].unit_cost_cents=parseReaisToCents(this.value)" class="w-24 bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-2 pr-2 space-y-1">
+            <select onchange="activeSqiItems[${idx}].resolution_action=this.value" class="w-full bg-dark-800 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-white">
+              <option value="link_catalog" ${it.resolution_action === 'link_catalog' ? 'selected' : ''}>Vincular ao Catálogo</option>
+              <option value="create_catalog" ${it.resolution_action === 'create_catalog' ? 'selected' : ''}>Criar Novo Item no Catálogo</option>
+              <option value="adhoc" ${it.resolution_action === 'adhoc' ? 'selected' : ''}>Usar Só Neste Orçamento</option>
+            </select>
+            <select onchange="activeSqiItems[${idx}].matched_material_id=this.value||null" class="w-full bg-dark-900 border border-slate-800 rounded-lg px-2 py-1 text-[10px] text-slate-300">
+              <option value="">(Selecionar item catálogo)</option>
+              ${catalogItemsCache.map(c => `<option value="${escapeHtml(c.id)}" ${it.matched_material_id === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+            </select>
+          </td>
+          <td class="py-2 text-right"><button type="button" onclick="activeSqiItems.splice(${idx},1); renderSqiItems();" class="text-rose-400 hover:text-rose-300">✕</button></td>
+        </tr>`).join('');
+    }
+
+    function addManualRowSqi() {
+      activeSqiItems.push({ description: 'Novo Item Fornecedor', quantity: 1, unit: 'un', unit_cost_cents: 0, resolution_action: 'adhoc', matched_material_id: null });
+      renderSqiItems();
+    }
+
+    async function confirmAndSendSqiToCalculator() {
+      if (!activeSqiId) return;
+      const supplierId = document.getElementById('sqiSupplierId')?.value || null;
+      const updatePrices = Boolean(document.getElementById('sqiUpdateSupplierPrices')?.checked);
+      const res = await apiFetch(`/api/v2/tenant/supplier-quotes/${activeSqiId}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({ supplier_id: supplierId, update_supplier_prices: updatePrices, items: activeSqiItems })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao confirmar itens importados.')); return; }
+
+      const imported = (res.data?.calculator_items || []).map(it => ({
+        material_id: it.material_id || null,
+        supplier_id: it.supplier_id || supplierId,
+        item_type: it.item_type || 'equipamento',
+        billing_mode: document.getElementById('qeBillingRegime')?.value || 'pacote_fechado',
+        name: it.name,
+        brand: it.brand || null,
+        model_sku: it.model_sku || null,
+        technical_spec: it.technical_spec || '',
+        quantity: Number(it.quantity || 1),
+        unit: it.unit || 'un',
+        unit_cost_cents: Number(it.unit_cost_cents || 0)
+      }));
+
+      closeSupplierQuoteImportModal();
+      if (!activeSqiIntoEditor) {
+        await openQuoteEditor(null);
+      }
+      activeQuoteItems.push(...imported);
+      renderQuoteItemsRows();
+      recalculateQuoteEditor();
+      alert(`✅ ${imported.length} item(ns) importado(s) para a calculadora!${res.data?.prices_updated_count ? ` (${res.data.prices_updated_count} preço(s) do fornecedor atualizados)` : ''}`);
+    }
+
+    // 4. MODELOS WORD (.DOCX) & GERADOR DE PROPOSTAS
+    async function loadTemplatesTab() {
+      const res = await apiFetch('/api/v2/tenant/proposal-templates');
+      if (!res.ok) return;
+      proposalTemplatesCache = res.data?.templates || [];
+      const tags = res.data?.supported_placeholders || [];
+
+      const listEl = document.getElementById('templatesListContainer');
+      if (listEl) {
+        listEl.innerHTML = proposalTemplatesCache.length === 0
+          ? '<p class="text-xs text-slate-500 text-center py-6">Nenhum modelo Word enviado ainda. O sistema usa o layout padrão ou envie o seu .docx acima.</p>'
+          : proposalTemplatesCache.map(t => `
+            <div class="p-4 rounded-xl bg-dark-800/80 border border-slate-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div class="flex items-center space-x-2">
+                  <span class="font-bold text-white text-sm">${escapeHtml(t.name)}</span>
+                  ${t.is_default ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Padrão</span>' : ''}
+                  ${t.category_tag ? `<span class="px-2 py-0.5 rounded-full text-[10px] bg-dark-850 border border-slate-700 text-slate-300">${escapeHtml(t.category_tag)}</span>` : ''}
+                </div>
+                <p class="text-[11px] text-slate-400 mt-1">Arquivo: ${escapeHtml(t.file_name)} • Tags detectadas: ${(t.placeholders || []).length}</p>
+                ${(t.missing_recommended || []).length > 0 ? `<p class="text-[10px] text-amber-300 mt-0.5">Tags recomendadas ausentes: ${escapeHtml(t.missing_recommended.join(', '))}</p>` : ''}
+              </div>
+              <button type="button" onclick="deleteTemplate('${escapeJsArg(t.id)}')" class="px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 text-xs font-semibold shrink-0">Excluir</button>
+            </div>`).join('');
+      }
+
+      const guide = document.getElementById('placeholdersGuideGrid');
+      if (guide) {
+        guide.innerHTML = tags.map(tag => `
+          <button type="button" onclick="copyPlaceholderTag('${escapeJsArg(tag)}')" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-[11px] font-mono text-indigo-300 transition" title="Copiar tag">${escapeHtml(tag)}</button>
+        `).join('');
+      }
+      lucide.createIcons();
+    }
+
+    function copyPlaceholderTag(tag) {
+      navigator.clipboard?.writeText(tag).catch(() => {});
+      alert(`Tag copiada: ${tag}`);
+    }
+
+    function downloadSampleDocx(e) {
+      if (e) e.preventDefault();
+      authenticatedDownload('/api/v2/tenant/proposal-templates/sample-docx', 'Modelo_Proposta_WarNat_Exemplo.docx');
+    }
+
+    async function uploadProposalTemplate(e) {
+      e.preventDefault();
+      const file = document.getElementById('tplUploadFile')?.files?.[0];
+      if (!file) { alert('Selecione um arquivo .docx.'); return; }
+      const btn = document.getElementById('btnUploadTpl');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch('/api/v2/tenant/proposal-templates', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('tplUploadName').value.trim(),
+            category_tag: document.getElementById('tplUploadCat').value.trim() || null,
+            is_default: document.getElementById('tplUploadDefault').checked,
+            file_name: file.name,
+            file_base64: await fileToBase64(file)
+          })
+        });
+        if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao enviar modelo .docx.')); return; }
+        document.getElementById('tplUploadName').value = '';
+        document.getElementById('tplUploadCat').value = '';
+        document.getElementById('tplUploadFile').value = '';
+        document.getElementById('tplUploadDefault').checked = false;
+        await loadTemplatesTab();
+        alert('✅ Modelo .docx salvo e validado!');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function deleteTemplate(id) {
+      if (!confirm('Remover este modelo de proposta?')) return;
+      const res = await apiFetch(`/api/v2/tenant/proposal-templates/${id}`, { method: 'DELETE' });
+      if (res.ok) loadTemplatesTab();
+    }
+
+    function renderGeneratedProposalsDownloads(props) {
+      const box = document.getElementById('qeGeneratedDownloads');
+      if (!box) return;
+      if (!props || props.length === 0) { box.innerHTML = ''; return; }
+      box.innerHTML = props.map(p => `
+        <div class="p-2 rounded-lg bg-dark-850 border border-slate-700/80 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+          <span class="font-semibold text-white">Proposta v${p.version || 1}</span>
+          <div class="flex items-center gap-1">
+            <button type="button" onclick="downloadProposalFile('${escapeJsArg(p.id)}', 'pdf')" class="px-2 py-0.5 rounded bg-rose-600/20 text-rose-300 border border-rose-500/30 font-semibold">PDF</button>
+            <button type="button" onclick="downloadProposalFile('${escapeJsArg(p.id)}', 'docx')" class="px-2 py-0.5 rounded bg-blue-600/20 text-blue-300 border border-blue-500/30 font-semibold">DOCX</button>
+            <button type="button" onclick="sendProposalWhatsAppFromEditor('${escapeJsArg(p.id)}')" class="px-2 py-0.5 rounded bg-emerald-600/20 text-emerald-300 border border-emerald-500/30 font-semibold">WhatsApp</button>
+          </div>
+        </div>`).join('');
+    }
+
+    async function generateProposalFromEditor() {
+      const q = await saveQuoteFromEditor(true);
+      if (!q) return;
+      const btn = document.getElementById('qeBtnGenerateDoc');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch('/api/v2/tenant/proposals/generate', {
+          method: 'POST',
+          body: JSON.stringify({
+            quote_id: q.id,
+            template_id: document.getElementById('qeTemplateSelect')?.value || null
+          })
+        });
+        if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao gerar proposta.')); return; }
+        const detail = await apiFetch(`/api/v2/tenant/quotes/${q.id}`);
+        if (detail.ok) renderGeneratedProposalsDownloads(detail.data?.generated_proposals || []);
+        alert('✅ Proposta DOCX e PDF geradas com sucesso (custos internos ocultados)!');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function downloadProposalFile(proposalId, format) {
+      authenticatedDownload(`/api/v2/tenant/proposals/${proposalId}/download?format=${format}`, `proposta.${format}`);
+    }
+
+    async function sendProposalWhatsAppFromEditor(proposalId) {
+      const override = prompt('Enviar PDF da proposta via WhatsApp.\nDeixe em branco para usar o telefone do Lead ou digite um número (ex: 31983579692):', '');
+      if (override === null) return;
+      const res = await apiFetch(`/api/v2/tenant/proposals/${proposalId}/send-whatsapp`, {
+        method: 'POST',
+        body: JSON.stringify({ format: 'pdf', phone: override.trim() || null })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao enviar proposta no WhatsApp.')); return; }
+      alert('✅ Proposta enviada via WhatsApp com sucesso!');
+    }
+
+    // 5. FINANCEIRO, FLUXO DE CAIXA, DRE & VISÃO ESTRATÉGICA
+    async function loadFinancialTab() {
+      if (!document.getElementById('finStartDate').value) applyFinPeriodPreset(false);
+      const boot = await apiFetch('/api/v2/tenant/financial/bootstrap');
+      if (boot.ok) {
+        finBootstrapCache = boot.data || finBootstrapCache;
+        const cfg = finBootstrapCache.settings || {};
+        if (document.getElementById('finCfgMeiLimit')) document.getElementById('finCfgMeiLimit').value = ((Number(cfg.mei_annual_limit_cents || 8100000)) / 100).toFixed(2);
+        if (document.getElementById('finCfgEmpTel')) document.getElementById('finCfgEmpTel').value = cfg.empresa_telefone || '';
+        if (document.getElementById('finCfgEmpEmail')) document.getElementById('finCfgEmpEmail').value = cfg.empresa_email || '';
+        if (document.getElementById('finCfgEmpSite')) document.getElementById('finCfgEmpSite').value = cfg.empresa_site || '';
+        if (document.getElementById('finCfgEmpEnd')) document.getElementById('finCfgEmpEnd').value = cfg.empresa_endereco || '';
+      }
+      populateFinFilterSelects();
+      await refreshFinancialTab();
+    }
+
+    function applyFinPeriodPreset(triggerRefresh = true) {
+      const preset = document.getElementById('finPeriodPreset')?.value || 'current_month';
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = now.getMonth();
+      const fmt = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      let start, end;
+      if (preset === 'prev_month') {
+        start = fmt(new Date(y, m - 1, 1));
+        end = fmt(new Date(y, m, 0));
+      } else if (preset === 'quarter') {
+        const qStart = Math.floor(m / 3) * 3;
+        start = fmt(new Date(y, qStart, 1));
+        end = fmt(new Date(y, qStart + 3, 0));
+      } else if (preset === 'year') {
+        start = `${y}-01-01`;
+        end = `${y}-12-31`;
+      } else if (preset === 'custom') {
+        return;
+      } else {
+        start = fmt(new Date(y, m, 1));
+        end = fmt(new Date(y, m + 1, 0));
+      }
+      document.getElementById('finStartDate').value = start;
+      document.getElementById('finEndDate').value = end;
+      if (triggerRefresh) refreshFinancialTab();
+    }
+
+    function switchFinSubTab(sub) {
+      activeFinSubTab = sub;
+      ['strategic', 'cashflow', 'dre', 'setup'].forEach(t => {
+        document.getElementById(`finSubTab-${t}`)?.classList.toggle('hidden', t !== sub);
+        const btn = document.getElementById(`finSubBtn-${t}`);
+        if (btn) {
+          btn.className = t === sub
+            ? 'px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white'
+            : 'px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700';
+        }
+      });
+      if (sub === 'cashflow') loadFinTransactions();
+    }
+
+    function populateFinFilterSelects() {
+      const accs = finBootstrapCache.accounts || [];
+      const cats = finBootstrapCache.categories || [];
+      const accFilt = document.getElementById('finTxAccountFilter');
+      if (accFilt) accFilt.innerHTML = '<option value="all">Conta: Todas</option>' + accs.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      const catFilt = document.getElementById('finTxCategoryFilter');
+      if (catFilt) catFilt.innerHTML = '<option value="all">Categoria: Todas</option>' + cats.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+    }
+
+    async function refreshFinancialTab() {
+      const start = document.getElementById('finStartDate')?.value || '';
+      const end = document.getElementById('finEndDate')?.value || '';
+      const regime = document.getElementById('finRegimeSelect')?.value || 'caixa';
+      const res = await apiFetch(`/api/v2/tenant/financial/analytics?start_date=${encodeURIComponent(start)}&end_date=${encodeURIComponent(end)}&regime=${encodeURIComponent(regime)}`);
+      if (res.ok) renderFinancialAnalytics(res.data);
+      if (activeFinSubTab === 'cashflow') await loadFinTransactions();
+      renderFinSetupLists();
+    }
+
+    function renderFinancialAnalytics(data) {
+      const k = data.kpis || {};
+      document.getElementById('finKpiCash').textContent = formatCentsBRL(k.total_cash_cents);
+      document.getElementById('finKpiIncome').textContent = `${formatCentsBRL(k.income_paid_cents)} / ${formatCentsBRL(k.income_pending_cents)}`;
+      document.getElementById('finKpiOverdueIn').textContent = k.income_overdue_cents > 0 ? `Atrasado: ${formatCentsBRL(k.income_overdue_cents)}` : 'Em dia';
+      document.getElementById('finKpiExpense').textContent = `${formatCentsBRL(k.expense_paid_cents)} / ${formatCentsBRL(k.expense_pending_cents)}`;
+      document.getElementById('finKpiOverdueOut').textContent = k.expense_overdue_cents > 0 ? `Vencido: ${formatCentsBRL(k.expense_overdue_cents)}` : 'Em dia';
+      document.getElementById('finKpiProfit').textContent = formatCentsBRL(k.net_profit_cents);
+      document.getElementById('finKpiMargin').textContent = `Margem Líquida: ${Number(k.net_margin_percent || 0).toFixed(1)}%`;
+      document.getElementById('finKpiMrr').textContent = formatCentsBRL(k.mrr_sla_cents);
+      document.getElementById('finKpiCoverage').textContent = `Cobre ${Number(k.sla_fixed_coverage_percent || 0).toFixed(1)}% das fixas`;
+      document.getElementById('finKpiBreakEven').textContent = k.break_even_cents === null ? 'N/A' : formatCentsBRL(k.break_even_cents);
+
+      // Termômetro MEI
+      const mei = data.mei_thermometer || {};
+      const pct = Math.max(0, Number(mei.percent_used || 0));
+      const meiBadge = document.getElementById('finMeiBadge');
+      const meiBar = document.getElementById('finMeiBar');
+      const lvlCls = mei.alert_level === 'exceeded_100'
+        ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+        : (mei.alert_level === 'critical_85' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40');
+      if (meiBadge) { meiBadge.className = `text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${lvlCls}`; meiBadge.textContent = `${pct.toFixed(1)}% usado`; }
+      if (meiBar) {
+        meiBar.style.width = `${Math.min(100, pct)}%`;
+        meiBar.className = `h-full transition-all ${mei.alert_level === 'exceeded_100' ? 'bg-rose-500' : (mei.alert_level === 'critical_85' ? 'bg-amber-500' : 'bg-emerald-500')}`;
+      }
+      const meiDet = document.getElementById('finMeiDetails');
+      if (meiDet) {
+        meiDet.innerHTML = `
+          <div><span class="text-slate-400">Faturado Ano (${mei.year}):</span> <strong class="text-white">${formatCentsBRL(mei.used_cents)}</strong></div>
+          <div><span class="text-slate-400">Saldo Até Teto (${formatCentsBRL(mei.limit_cents)}):</span> <strong class="${mei.remaining_cents < 0 ? 'text-rose-400' : 'text-emerald-300'}">${formatCentsBRL(mei.remaining_cents)}</strong></div>
+          <div><span class="text-slate-400">Média Mensal:</span> <strong>${formatCentsBRL(mei.monthly_avg_cents)}</strong></div>
+          <div><span class="text-slate-400">Projeção Anual:</span> <strong>${formatCentsBRL(mei.annual_forecast_cents)}</strong></div>`;
+      }
+
+      // Projeção 30/60/90
+      const projGrid = document.getElementById('finProjectionGrid');
+      if (projGrid) {
+        projGrid.innerHTML = (data.cash_projection || []).map(p => `
+          <div class="p-3 rounded-xl bg-dark-800/80 border ${p.rupture_alert ? 'border-rose-500/40 bg-rose-500/5' : 'border-slate-700'} space-y-1">
+            <p class="font-bold text-slate-300 uppercase text-[10px]">Em ${p.horizon_days} dias</p>
+            <p class="text-sm font-black ${p.rupture_alert ? 'text-rose-400' : 'text-emerald-300'}">${formatCentsBRL(p.projected_balance_cents)}</p>
+            <p class="text-[10px] text-slate-400">+${formatCentsBRL(p.receivables_cents)} / -${formatCentsBRL(p.payables_cents)}</p>
+            ${p.rupture_alert ? '<span class="text-[10px] font-bold text-rose-400">⚠️ Risco de Ruptura</span>' : ''}
+          </div>`).join('');
+      }
+
+      // Gráfico 12 meses
+      const mChart = document.getElementById('finMonthlyChart');
+      if (mChart) {
+        const series = data.monthly_series || [];
+        const maxVal = Math.max(100, ...series.map(s => Math.max(s.income_cents, s.expense_cents)));
+        mChart.innerHTML = series.map(s => {
+          const hIn = Math.max(4, Math.round((s.income_cents / maxVal) * 100));
+          const hOut = Math.max(4, Math.round((s.expense_cents / maxVal) * 100));
+          return `
+            <div class="flex flex-col items-center justify-end h-full space-y-1" title="${s.month}: +${formatCentsBRL(s.income_cents)} / -${formatCentsBRL(s.expense_cents)}">
+              <div class="flex items-end space-x-0.5 h-32 w-full justify-center">
+                <div class="w-2 bg-emerald-500/80 rounded-t" style="height:${hIn}%"></div>
+                <div class="w-2 bg-rose-500/80 rounded-t" style="height:${hOut}%"></div>
+              </div>
+              <span class="text-[9px] text-slate-400">${s.month.slice(5)}</span>
+            </div>`;
+        }).join('');
+      }
+
+      // Pareto Receitas & Despesas
+      const pareto = document.getElementById('finParetoBox');
+      if (pareto) {
+        const d = data.dre || {};
+        const revs = d.revenue_breakdown || [];
+        const exps = d.expense_pareto || [];
+        pareto.innerHTML = `
+          <p class="text-[10px] uppercase font-bold text-emerald-400">Composição de Receitas</p>
+          ${revs.length === 0 ? '<p class="text-slate-500">Sem receitas no período</p>' : revs.map(r => `<div class="flex justify-between"><span>${escapeHtml(r.name)}</span><strong class="text-emerald-300">${formatCentsBRL(r.cents)} (${r.pct}%)</strong></div>`).join('')}
+          <p class="text-[10px] uppercase font-bold text-rose-400 pt-2 border-t border-slate-800">Maiores Despesas</p>
+          ${exps.length === 0 ? '<p class="text-slate-500">Sem despesas no período</p>' : exps.map(e => `<div class="flex justify-between"><span>${escapeHtml(e.name)}</span><strong class="text-rose-300">${formatCentsBRL(e.cents)}</strong></div>`).join('')}
+        `;
+      }
+
+      // DRE Gerencial Estruturada
+      const dre = data.dre || {};
+      const vp = dre.vertical_pct || {};
+      document.getElementById('dreModeLabel').textContent = data.period?.regime === 'competencia' ? 'Regime de Competência' : 'Regime de Caixa';
+      const dreBody = document.getElementById('finDreTableBody');
+      if (dreBody) {
+        const rows = [
+          { label: '(+) Receita Bruta Operacional', val: dre.receita_bruta_cents, pct: '100.0%', cls: 'font-bold text-emerald-300' },
+          { label: '(-) Impostos e Taxas de Pagamento', val: -(dre.impostos_taxas_cents || 0), pct: `${vp.impostos_taxas || 0}%`, cls: 'text-rose-300' },
+          { label: '(=) Receita Líquida', val: dre.receita_liquida_cents, pct: `${vp.receita_liquida || 0}%`, cls: 'font-bold text-white bg-dark-800/40' },
+          { label: '(-) Custos Diretos Variáveis', val: -(dre.custos_variaveis_cents || 0), pct: `${vp.custos_variaveis || 0}%`, cls: 'text-rose-300' },
+          { label: '(=) Margem de Contribuição', val: dre.margem_contribuicao_cents, pct: `${vp.margem_contribuicao || 0}%`, cls: 'font-bold text-cyan-300 bg-dark-800/40' },
+          { label: '(-) Despesas Fixas Operacionais', val: -(dre.despesas_fixas_cents || 0), pct: `${vp.despesas_fixas || 0}%`, cls: 'text-rose-300' },
+          { label: '(=) Resultado Operacional (Lucro da Empresa)', val: dre.resultado_operacional_cents, pct: `${vp.resultado_operacional || 0}%`, cls: 'font-black text-emerald-400 bg-dark-800/70' },
+          { label: '(-) Pró-labore / Retiradas', val: -(dre.retiradas_cents || 0), pct: `${vp.retiradas || 0}%`, cls: 'text-amber-300' },
+          { label: '(=) Geração Líquida de Caixa (Lucro Retido)', val: dre.geracao_liquida_caixa_cents, pct: `${vp.geracao_liquida_caixa || 0}%`, cls: 'font-black text-white bg-dark-800' }
+        ];
+        dreBody.innerHTML = rows.map(r => `
+          <tr>
+            <td class="px-4 py-2.5 ${r.cls}">${r.label}</td>
+            <td class="px-4 py-2.5 text-right font-mono ${r.cls}">${formatCentsBRL(r.val || 0)}</td>
+            <td class="px-4 py-2.5 text-right ${r.cls}">${r.pct}</td>
+          </tr>`).join('');
+      }
+
+      // Orçado vs Realizado
+      const bvBody = document.getElementById('finBudgetRealizedBody');
+      if (bvBody) {
+        const bvr = data.budgeted_vs_realized || [];
+        bvBody.innerHTML = bvr.length === 0
+          ? '<tr><td colspan="5" class="px-4 py-8 text-center text-slate-500">Aprove um orçamento para acompanhar Orçado vs. Realizado.</td></tr>'
+          : bvr.map(o => `
+            <tr class="${o.cost_overrun ? 'bg-rose-500/10' : ''}">
+              <td class="px-4 py-2.5"><div class="font-bold text-white">${escapeHtml(o.code)} — ${escapeHtml(o.title)}</div><div class="text-[10px] text-slate-400">${escapeHtml(o.client_name)}</div></td>
+              <td class="px-4 py-2.5 text-right">${formatCentsBRL(o.budgeted_revenue_cents)} / <strong class="text-emerald-300">${formatCentsBRL(o.realized_revenue_cents)}</strong></td>
+              <td class="px-4 py-2.5 text-right">${formatCentsBRL(o.budgeted_cost_cents)} / <strong class="${o.cost_overrun ? 'text-rose-400' : 'text-slate-200'}">${formatCentsBRL(o.realized_cost_cents)}</strong></td>
+              <td class="px-4 py-2.5 text-right">${formatCentsBRL(o.budgeted_profit_cents)} / <strong class="text-cyan-300">${formatCentsBRL(o.realized_profit_cents)}</strong></td>
+              <td class="px-4 py-2.5 text-right font-bold ${o.cost_overrun ? 'text-rose-400' : 'text-emerald-400'}">${o.cost_overrun ? '⚠️ Estourou Custo' : `${o.realized_margin_percent}% real`}</td>
+            </tr>`).join('');
+      }
+    }
+
+    async function loadFinTransactions() {
+      const qs = new URLSearchParams();
+      qs.set('start_date', document.getElementById('finStartDate')?.value || '');
+      qs.set('end_date', document.getElementById('finEndDate')?.value || '');
+      const search = document.getElementById('finTxSearch')?.value.trim();
+      const type = document.getElementById('finTxType')?.value;
+      const status = document.getElementById('finTxStatus')?.value;
+      const acc = document.getElementById('finTxAccountFilter')?.value;
+      const cat = document.getElementById('finTxCategoryFilter')?.value;
+      if (search) qs.set('search', search);
+      if (type && type !== 'all') qs.set('type', type);
+      if (status && status !== 'all') qs.set('status', status);
+      if (acc && acc !== 'all') qs.set('account_id', acc);
+      if (cat && cat !== 'all') qs.set('category_id', cat);
+
+      const res = await apiFetch(`/api/v2/tenant/financial/transactions?${qs.toString()}`);
+      if (!res.ok) return;
+      const list = res.data?.transactions || [];
+      const tbody = document.getElementById('finTransactionsBody');
+      if (!tbody) return;
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-8 text-center text-slate-500">Nenhum lançamento encontrado no filtro atual.</td></tr>';
+        return;
+      }
+      const stCls = {
+        liquidado: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        pendente: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        atrasado: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+        cancelado: 'bg-slate-700/40 text-slate-400 border-slate-600/40'
+      };
+      tbody.innerHTML = list.map(tx => `
+        <tr class="hover:bg-dark-800/50 transition">
+          <td class="px-4 py-3 font-mono text-[11px]"><div>${escapeHtml(tx.due_date)}</div>${tx.paid_at ? `<div class="text-emerald-400">Pg: ${escapeHtml(tx.paid_at)}</div>` : ''}</td>
+          <td class="px-4 py-3"><div class="font-bold text-white">${escapeHtml(tx.description)}</div><div class="text-[10px] text-slate-400">${tx.client_name ? escapeHtml(tx.client_name) : ''}${tx.quote_code ? ` • ${escapeHtml(tx.quote_code)}` : ''}${tx.is_transfer ? ' • ⇄ Transferência Neutra' : ''}</div></td>
+          <td class="px-4 py-3 text-[11px]"><div>${escapeHtml(tx.category_name || '-')}</div><div class="text-slate-400">${escapeHtml(tx.account_name || '-')} • ${escapeHtml(tx.payment_method || '')}</div></td>
+          <td class="px-4 py-3 font-bold ${tx.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}">${tx.type === 'income' ? '+' : '-'}${formatCentsBRL(tx.amount_cents)}</td>
+          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${stCls[tx.status] || ''}">${escapeHtml(tx.status)}</span></td>
+          <td class="px-4 py-3 text-right space-x-1">
+            ${(tx.status === 'pendente' || tx.status === 'atrasado') ? `<button type="button" onclick="settleFinTxQuick('${escapeJsArg(tx.id)}')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[10px] font-bold">Dar Baixa</button>` : ''}
+            ${tx.status !== 'cancelado' ? `<button type="button" onclick="cancelFinTx('${escapeJsArg(tx.id)}')" class="px-2 py-1 rounded-lg bg-rose-500/10 text-rose-300 border border-rose-500/20 text-[10px]">Cancelar</button>` : ''}
+          </td>
+        </tr>`).join('');
+    }
+
+    function openFinTxModal() {
+      const today = new Date().toISOString().slice(0, 10);
+      document.getElementById('ftxDesc').value = '';
+      document.getElementById('ftxAmount').value = '';
+      document.getElementById('ftxInstallments').value = '1';
+      document.getElementById('ftxDueDate').value = today;
+      document.getElementById('ftxCompDate').value = today;
+      const accSel = document.getElementById('ftxAccountId');
+      if (accSel) accSel.innerHTML = (finBootstrapCache.accounts || []).map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      const leadSel = document.getElementById('ftxSessionId');
+      if (leadSel) leadSel.innerHTML = '<option value="">Nenhum</option>' + allLeadsCache.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.client_name || l.customer_nome || l.remote_jid)}</option>`).join('');
+      populateFinTxCategories();
+      document.getElementById('finTxModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function closeFinTxModal() { document.getElementById('finTxModal')?.classList.add('hidden'); }
+
+    function populateFinTxCategories() {
+      const t = document.getElementById('ftxType')?.value || 'income';
+      const catSel = document.getElementById('ftxCategoryId');
+      if (!catSel) return;
+      const filtered = (finBootstrapCache.categories || []).filter(c => c.type === t);
+      catSel.innerHTML = filtered.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+    }
+
+    async function saveFinTxForm(e) {
+      e.preventDefault();
+      const res = await apiFetch('/api/v2/tenant/financial/transactions', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: document.getElementById('ftxType').value,
+          status: document.getElementById('ftxStatus').value,
+          description: document.getElementById('ftxDesc').value.trim(),
+          amount_cents: parseReaisToCents(document.getElementById('ftxAmount').value),
+          installments: Number(document.getElementById('ftxInstallments').value || 1),
+          account_id: document.getElementById('ftxAccountId').value,
+          category_id: document.getElementById('ftxCategoryId').value || null,
+          due_date: document.getElementById('ftxDueDate').value,
+          competence_date: document.getElementById('ftxCompDate').value,
+          payment_method: document.getElementById('ftxMethod').value,
+          session_id: document.getElementById('ftxSessionId').value || null
+        })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao criar lançamento.')); return; }
+      closeFinTxModal();
+      await loadFinancialTab();
+    }
+
+    async function settleFinTxQuick(id) {
+      const res = await apiFetch(`/api/v2/tenant/financial/transactions/${id}/settle`, {
+        method: 'POST',
+        body: JSON.stringify({ paid_at: new Date().toISOString().slice(0, 10) })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao dar baixa.')); return; }
+      await loadFinancialTab();
+    }
+
+    async function cancelFinTx(id) {
+      if (!confirm('Cancelar este lançamento? Ele deixará de compor saldos e DRE.')) return;
+      const res = await apiFetch(`/api/v2/tenant/financial/transactions/${id}`, { method: 'DELETE' });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Falha ao cancelar lançamento.')); return; }
+      await loadFinancialTab();
+    }
+
+    function openFinTransferModal() {
+      const accs = finBootstrapCache.accounts || [];
+      const opts = accs.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      document.getElementById('ftrFrom').innerHTML = opts;
+      document.getElementById('ftrTo').innerHTML = opts;
+      if (accs.length > 1) document.getElementById('ftrTo').selectedIndex = 1;
+      document.getElementById('ftrAmount').value = '';
+      document.getElementById('ftrDate').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('finTransferModal').classList.remove('hidden');
+    }
+
+    function closeFinTransferModal() { document.getElementById('finTransferModal')?.classList.add('hidden'); }
+
+    async function saveFinTransferForm(e) {
+      e.preventDefault();
+      const res = await apiFetch('/api/v2/tenant/financial/transfers', {
+        method: 'POST',
+        body: JSON.stringify({
+          from_account_id: document.getElementById('ftrFrom').value,
+          to_account_id: document.getElementById('ftrTo').value,
+          amount_cents: parseReaisToCents(document.getElementById('ftrAmount').value),
+          date: document.getElementById('ftrDate').value
+        })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro na transferência.')); return; }
+      closeFinTransferModal();
+      await loadFinancialTab();
+    }
+
+    function openFinAccountModal() {
+      document.getElementById('faName').value = '';
+      document.getElementById('faInitial').value = '0';
+      document.getElementById('finAccountModal').classList.remove('hidden');
+    }
+
+    function closeFinAccountModal() { document.getElementById('finAccountModal')?.classList.add('hidden'); }
+
+    async function saveFinAccountForm(e) {
+      e.preventDefault();
+      const res = await apiFetch('/api/v2/tenant/financial/accounts', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: document.getElementById('faName').value.trim(),
+          account_type: document.getElementById('faType').value,
+          initial_balance_cents: parseReaisToCents(document.getElementById('faInitial').value)
+        })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao criar conta.')); return; }
+      closeFinAccountModal();
+      await loadFinancialTab();
+    }
+
+    function openFinRecurrenceModal() {
+      document.getElementById('frDesc').value = '';
+      document.getElementById('frAmount').value = '';
+      document.getElementById('frStartDate').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('frAccountId').innerHTML = (finBootstrapCache.accounts || []).map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('');
+      document.getElementById('frCategoryId').innerHTML = (finBootstrapCache.categories || []).map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      document.getElementById('finRecurrenceModal').classList.remove('hidden');
+    }
+
+    function closeFinRecurrenceModal() { document.getElementById('finRecurrenceModal')?.classList.add('hidden'); }
+
+    async function saveFinRecurrenceForm(e) {
+      e.preventDefault();
+      const res = await apiFetch('/api/v2/tenant/financial/recurrences', {
+        method: 'POST',
+        body: JSON.stringify({
+          type: document.getElementById('frType').value,
+          due_day: Number(document.getElementById('frDueDay').value || 10),
+          description: document.getElementById('frDesc').value.trim(),
+          amount_cents: parseReaisToCents(document.getElementById('frAmount').value),
+          start_date: document.getElementById('frStartDate').value,
+          account_id: document.getElementById('frAccountId').value,
+          category_id: document.getElementById('frCategoryId').value || null
+        })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao salvar recorrência.')); return; }
+      closeFinRecurrenceModal();
+      await loadFinancialTab();
+    }
+
+    async function toggleRecurrenceActive(id, active) {
+      const res = await apiFetch(`/api/v2/tenant/financial/recurrences/${id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ ativo: Boolean(active) })
+      });
+      if (res.ok) loadFinancialTab();
+    }
+
+    async function generateMonthRecurrences() {
+      const ym = (document.getElementById('finStartDate')?.value || new Date().toISOString().slice(0, 10)).slice(0, 7);
+      const res = await apiFetch('/api/v2/tenant/financial/recurrences/generate', {
+        method: 'POST',
+        body: JSON.stringify({ year_month: ym })
+      });
+      if (!res.ok) { alert('❌ Falha ao gerar recorrências.'); return; }
+      alert(`✅ Competência ${res.data?.period}: ${res.data?.created || 0} lançamento(s) gerado(s) (${res.data?.skipped || 0} já existente(s)).`);
+      await loadFinancialTab();
+    }
+
+    function renderFinSetupLists() {
+      const accBox = document.getElementById('finAccountsList');
+      if (accBox) {
+        const accs = finBootstrapCache.accounts || [];
+        accBox.innerHTML = accs.map(a => `
+          <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 flex items-center justify-between">
+            <div><p class="font-bold text-white">${escapeHtml(a.name)}</p><p class="text-[10px] text-slate-400 uppercase">${escapeHtml(a.account_type)}</p></div>
+            <span class="font-bold ${Number(a.current_balance_cents || 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'}">${formatCentsBRL(a.current_balance_cents)}</span>
+          </div>`).join('');
+      }
+      const recBox = document.getElementById('finRecurrencesList');
+      if (recBox) {
+        const recs = finBootstrapCache.recurrences || [];
+        recBox.innerHTML = recs.length === 0
+          ? '<p class="text-slate-500 text-center py-4">Nenhuma recorrência cadastrada.</p>'
+          : recs.map(r => `
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="font-bold text-white">${escapeHtml(r.description)}</p>
+                <p class="text-[10px] text-slate-400">Dia ${r.due_day} • ${escapeHtml(r.category_name || '-')} • ${escapeHtml(r.account_name || '-')}</p>
+              </div>
+              <div class="flex items-center space-x-2">
+                <span class="font-bold ${r.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}">${formatCentsBRL(r.amount_cents)}/mês</span>
+                <button type="button" onclick="toggleRecurrenceActive('${escapeJsArg(r.id)}', ${r.ativo === false})" class="px-2.5 py-1 rounded-lg border border-slate-700 text-[10px] ${r.ativo === false ? 'text-slate-400' : 'text-emerald-300'}">${r.ativo === false ? 'Ativar' : 'Ativa'}</button>
+              </div>
+            </div>`).join('');
+      }
+    }
+
+    async function saveFinSettings(e) {
+      e.preventDefault();
+      const res = await apiFetch('/api/v2/tenant/financial/settings', {
+        method: 'PUT',
+        body: JSON.stringify({
+          mei_annual_limit_cents: parseReaisToCents(document.getElementById('finCfgMeiLimit').value),
+          empresa_telefone: document.getElementById('finCfgEmpTel').value.trim(),
+          empresa_email: document.getElementById('finCfgEmpEmail').value.trim(),
+          empresa_site: document.getElementById('finCfgEmpSite').value.trim(),
+          empresa_endereco: document.getElementById('finCfgEmpEnd').value.trim()
+        })
+      });
+      if (!res.ok) { alert('❌ Erro ao salvar configurações.'); return; }
+      alert('✅ Configurações financeiras e de empresa salvas!');
+      await loadFinancialTab();
+    }
+
+    function downloadFinancialCsv(type) {
+      const start = document.getElementById('finStartDate')?.value || '';
+      const end = document.getElementById('finEndDate')?.value || '';
+      const regime = document.getElementById('finRegimeSelect')?.value || 'caixa';
+      const qs = new URLSearchParams({ type, start_date: start, end_date: end, regime });
+      authenticatedDownload(`/api/v2/tenant/financial/export?${qs.toString()}`, type === 'dre' ? 'DRE_Gerencial.csv' : 'Fluxo_de_Caixa.csv');
     }
   </script>
 
