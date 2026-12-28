@@ -13,6 +13,9 @@ const messageCache = require('../services/message-cache.service');
 const evolutionService = require('../services/evolution.service');
 const { processPendingFollowups } = require('./process_followups');
 const supplierService = require('../services/supplier.service');
+const crmAdvancedService = require('../services/crm-advanced.service');
+const authService = require('../database/auth.service');
+const { handleV2Routes } = require('../panel/routes/v2.routes');
 
 const WARNAT_TENANT_ID = 'd30b3dfc-a653-41b4-b0ff-158c58278c6f';
 
@@ -1842,6 +1845,419 @@ async function runTests() {
         assert.strictEqual(turnOut.deliveryFailed, true);
         const phantomMsgs = await query(`SELECT id FROM chat_messages WHERE session_id = $1 AND message_id = 'SIM_MSG_FAIL_40'`, [sess.id]);
         assert.strictEqual(phantomMsgs.rowCount, 0, 'Não deve gravar mensagem simulada SIM_MSG_ como entregue no chat_messages');
+      }
+    },
+    {
+      name: '41. CRM Nativo: Trava 3198357-9692, normalização única BR, dedup 409, last_contact_at e semáforo de tempo',
+      fn: async () => {
+        const {
+          isAllowedTestWhatsAppPhone,
+          calculateContactAge,
+          validateCpfCnpj
+        } = crmAdvancedService;
+
+        // 1. Trava estrita do número permitido para testes WhatsApp
+        assert.strictEqual(isAllowedTestWhatsAppPhone('3198357-9692'), true);
+        assert.strictEqual(isAllowedTestWhatsAppPhone('5531983579692'), true);
+        assert.strictEqual(isAllowedTestWhatsAppPhone('5531999999999'), false, 'Trava deve bloquear qualquer número diferente de 3198357-9692');
+
+        // 2. Validação CNPJ/CPF
+        assert.strictEqual(validateCpfCnpj('11.222.333/0001-81').valid, true);
+        assert.strictEqual(validateCpfCnpj('11.222.333/0001-00').valid, false);
+
+        // 3. Semáforo de último contato (verde <24h, amarelo 1-3d, vermelho >3d)
+        const now = new Date('2026-12-28T15:00:00Z');
+        assert.strictEqual(calculateContactAge(new Date(now.getTime() - 2 * 3600000), now).level, 'green');
+        assert.strictEqual(calculateContactAge(new Date(now.getTime() - 36 * 3600000), now).level, 'yellow');
+        const redAge = calculateContactAge(new Date(now.getTime() - 5 * 86400000), now);
+        assert.strictEqual(redAge.level, 'red');
+        assert.strictEqual(redAge.isCritical, true);
+
+        // 4. Fluxo HTTP real v2: cadastro manual com 3198357-9692, bloqueio de duplicidade 8 vs 9 dígitos e atualização atômica de last_contact_at
+        const tid = await createTempTenant('CRM Teste 41');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 41', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin41_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a@test.local', role: 'admin', nome: 'Admin 41' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const createRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', {
+          phone: '(31) 98357-9692',
+          name: 'Lead Teste Whitelist',
+          empresa: 'Clínica Teste BH',
+          cpf_cnpj: '11222333000181',
+          segmento: 'Clínica',
+          cidade_bairro: 'Barreiro, BH',
+          origem: 'Prospecção Ativa',
+          valor_estimado: 4500,
+          etapa_funil: 'qualificacao',
+          servico: 'CFTV IP 8 Câmeras'
+        });
+        assert.strictEqual(createRes.status, 201, `Esperado 201 no cadastro manual: ${JSON.stringify(createRes.data)}`);
+        assert.strictEqual(createRes.data.telefone_normalizado, '5531983579692');
+
+        // Tentativa duplicada variando 8 vs 9 dígitos BR deve ser bloqueada com 409
+        const dupRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', {
+          phone: '31 8357-9692',
+          name: 'Lead Duplicado'
+        });
+        assert.strictEqual(dupRes.status, 409, 'Cadastro duplicado sem 9º dígito deve retornar 409 Conflict');
+
+        // Retroagir last_contact_at para 5 dias atrás e validar semáforo vermelho -> registrar atividade restaura para verde
+        await query(
+          `UPDATE chat_sessions SET last_contact_at = $1 WHERE id = $2 AND tenant_id = $3`,
+          [new Date(Date.now() - 5 * 86400000).toISOString(), createRes.data.sessionId, tid]
+        );
+        const listBefore = await invokeV2('GET', '/api/v2/tenant/leads');
+        const leadBefore = listBefore.data.leads.find(l => l.id === createRes.data.sessionId);
+        assert.strictEqual(leadBefore.contact_age.level, 'red');
+
+        const actRes = await invokeV2('POST', `/api/v2/tenant/crm/leads/${createRes.data.sessionId}/activities`, {
+          activity_type: 'call',
+          title: 'Ligação de retorno realizada'
+        });
+        assert.strictEqual(actRes.status, 201);
+
+        const listAfter = await invokeV2('GET', '/api/v2/tenant/leads');
+        const leadAfter = listAfter.data.leads.find(l => l.id === createRes.data.sessionId);
+        assert.strictEqual(leadAfter.contact_age.level, 'green');
+      }
+    },
+    {
+      name: '42. Módulo de Perdas: Bloqueio sem motivo, histórico múltiplo na reativação e retorno WhatsApp 3198357-9692',
+      fn: async () => {
+        const tid = await createTempTenant('Perdas Teste 42');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        const instName = `inst_loss_${Date.now()}`;
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 42', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin42_${Date.now()}@test.local`]
+        );
+        await query(`INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, status) VALUES ($1, $2, 'open')`, [tid, instName]);
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a42@test.local', role: 'admin', nome: 'Admin 42' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const leadRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', {
+          phone: '5531983579692',
+          name: 'Lead Perda 42',
+          valor_estimado: 6200,
+          etapa_funil: 'proposta',
+          observacoes_tecnicas: 'Rack no segundo andar - nota manual protegida'
+        });
+        const sid = leadRes.data.sessionId;
+
+        // 1. Bloqueio ao tentar mover para 'perdido' sem motivo
+        const blockedStage = await invokeV2('PUT', `/api/v2/tenant/leads/${sid}/stage`, { etapa_funil: 'perdido' });
+        assert.strictEqual(blockedStage.status, 400);
+        assert.strictEqual(blockedStage.data.requires_loss_modal, true);
+
+        // 2. Registrar perda obrigatória #1
+        const loss1 = await invokeV2('POST', `/api/v2/tenant/crm/leads/${sid}/loss`, {
+          loss_reason: 'Preço / Orçamento alto',
+          loss_details: 'Achou investimento inicial elevado nesta etapa.',
+          competitor_name: 'Concorrente X'
+        });
+        assert.strictEqual(loss1.status, 201);
+
+        // 3. Reativar preservando histórico e checar dashboard
+        const reactivateRes = await invokeV2('POST', `/api/v2/tenant/crm/leads/${sid}/reactivate`, {
+          target_stage: 'negociacao',
+          notes: 'Retomado com nova condição em 6x sem juros'
+        });
+        assert.strictEqual(reactivateRes.status, 200);
+
+        // 4. Perder novamente para validar histórico múltiplo
+        const loss2 = await invokeV2('POST', `/api/v2/tenant/crm/leads/${sid}/loss`, {
+          loss_reason: 'Projeto adiado / Sem urgência',
+          loss_details: 'Adiou obra por 60 dias.'
+        });
+        assert.strictEqual(loss2.status, 201);
+
+        const dossierRes = await invokeV2('GET', `/api/v2/tenant/crm/leads/${sid}/dossier`);
+        assert.strictEqual(dossierRes.data.losses.length, 2, 'Histórico deve preservar ambas as perdas');
+
+        // 5. Simular mensagem WhatsApp recebida do número permitido 3198357-9692 enquanto perdido -> não apaga perda nem nota manual e marca lost_returned_contact
+        const webhookController = require('../controllers/webhook.controller');
+        const origDispatch = webhookController.dispatchDebouncedTurn;
+        const origHours = webhookController.checkAutomationOperatingHours;
+        webhookController.dispatchDebouncedTurn = async () => {};
+        webhookController.checkAutomationOperatingHours = () => ({ isOpen: true });
+        const origDelay = webhookController.DEBOUNCE_DELAY_MS;
+        webhookController.DEBOUNCE_DELAY_MS = 10;
+        try {
+          await webhookController.handleWebhook({
+            event: 'messages.upsert',
+            instance: instName,
+            data: {
+              key: { remoteJid: '5531983579692@s.whatsapp.net', fromMe: false, id: `MSG_LOST_RET_${Date.now()}` },
+              pushName: 'Lead Retorno',
+              message: { conversation: 'Oi, decidi retomar o projeto das câmeras!' }
+            }
+          });
+          await new Promise(r => setTimeout(r, 35));
+        } finally {
+          webhookController.dispatchDebouncedTurn = origDispatch;
+          webhookController.checkAutomationOperatingHours = origHours;
+          webhookController.DEBOUNCE_DELAY_MS = origDelay;
+        }
+
+        const afterMsg = await invokeV2('GET', `/api/v2/tenant/crm/leads/${sid}/dossier`);
+        assert.strictEqual(afterMsg.data.lead.lost_returned_contact, true, 'Deve sinalizar que lead perdido retornou contato');
+        assert.strictEqual(afterMsg.data.lead.motivo_perda, 'Projeto adiado / Sem urgência', 'Não deve apagar motivo de perda anterior');
+        assert.strictEqual(afterMsg.data.lead.observacoes_tecnicas, 'Rack no segundo andar - nota manual protegida', 'Não deve apagar notas manuais');
+        assert.strictEqual(Number(afterMsg.data.lead.valor_estimado), 6200, 'Não deve apagar valor estimado');
+
+        const dash = await invokeV2('GET', '/api/v2/tenant/crm/dashboard');
+        assert.strictEqual(dash.data.kpis.lost_count, 1);
+        assert.strictEqual(dash.data.kpis.lost_returned_count, 1);
+        assert(dash.data.loss_breakdown.length >= 2);
+      }
+    },
+    {
+      name: '43. Instalações & Pós-Venda: Idade dinâmica, garantias 90d/12m e filtros de carteira',
+      fn: async () => {
+        const { calculateInstallationAge } = crmAdvancedService;
+        const refNow = new Date('2026-12-28T15:00:00Z');
+        const age18d = calculateInstallationAge('2026-12-10', refNow);
+        assert(age18d.label.includes('18 dia'), `Esperado Há 18 dias, obtido: ${age18d.label}`);
+        const age1y2m = calculateInstallationAge('2025-10-20', refNow);
+        assert(age1y2m.years >= 1, `Esperado >= 1 ano, obtido: ${JSON.stringify(age1y2m)}`);
+
+        const tid = await createTempTenant('Instalações Teste 43');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 43', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin43_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a43@test.local', role: 'admin', nome: 'Admin 43' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const leadRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', {
+          phone: '5531983579692',
+          name: 'Cliente Instalação 43'
+        });
+        const sid = leadRes.data.sessionId;
+
+        const oldDate = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
+        const instRes = await invokeV2('POST', '/api/v2/tenant/crm/installations', {
+          session_id: sid,
+          title: 'CFTV IP 12 Câmeras + Rack',
+          service_type: 'Instalação CFTV IP',
+          installed_at: oldDate,
+          status: 'concluida',
+          equipment_summary: '12 Cams IP, NVR 16ch, HD 4TB',
+          service_value: 3500,
+          equipment_billing_mode: 'Faturamento Direto',
+          has_sla_contract: false
+        });
+        assert.strictEqual(instRes.status, 201);
+        const inst = instRes.data.installation;
+        assert.strictEqual(inst.service_warranty_status, 'expirada', 'Garantia de 90d deve estar expirada após 120 dias');
+        assert.strictEqual(inst.equipment_warranty_status, 'ativa', 'Garantia de 12m deve estar ativa após 120 dias');
+        assert.strictEqual(inst.suggest_sla_offer, true, 'Deve sugerir oferta de SLA após >30 dias sem contrato');
+
+        const filt90 = await invokeV2('GET', '/api/v2/tenant/crm/installations?min_days=90&sla=without_sla');
+        assert.strictEqual(filt90.data.installations.length, 1);
+      }
+    },
+    {
+      name: '44. Fornecedores, Categorias, Comparador #1 Melhor Preço, Histórico e Ranking sem divisão por zero',
+      fn: async () => {
+        const tid = await createTempTenant('Fornecedores Teste 44');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 44', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin44_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a44@test.local', role: 'admin', nome: 'Admin 44' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const catsRes = await invokeV2('GET', '/api/v2/tenant/material-categories');
+        const camCat = catsRes.data.categories.find(c => c.slug === 'cameras-ip');
+        assert(camCat, 'Categoria padrão Câmeras IP deve existir');
+
+        // Fornecedor com CNPJ inválido bloqueado
+        const badCnpj = await invokeV2('POST', '/api/v2/tenant/suppliers', {
+          nome: 'Fornecedor Inválido',
+          telefone: '31988887777',
+          cnpj: '11.111.111/1111-11'
+        });
+        assert.strictEqual(badCnpj.status, 400);
+
+        // Cadastrar 3 fornecedores (um ficará sem cotações para testar divisão por zero!)
+        const supA = await invokeV2('POST', '/api/v2/tenant/suppliers', {
+          nome: 'Distribuidora Alpha',
+          telefone: '31999110001',
+          cnpj: '11.222.333/0001-81',
+          issues_nfe: true,
+          allows_direct_billing: true,
+          quality_rating: 5,
+          reliability_rating: 5,
+          material_category_ids: [camCat.id]
+        });
+        const supB = await invokeV2('POST', '/api/v2/tenant/suppliers', {
+          nome: 'Distribuidora Beta',
+          telefone: '31999110002',
+          issues_nfe: true,
+          allows_direct_billing: false,
+          quality_rating: 4,
+          reliability_rating: 4,
+          material_category_ids: [camCat.id]
+        });
+        const supZero = await invokeV2('POST', '/api/v2/tenant/suppliers', {
+          nome: 'Fornecedor Sem Preço',
+          telefone: '31999110003',
+          material_category_ids: [camCat.id]
+        });
+        assert.strictEqual(supA.status, 201);
+        assert.strictEqual(supB.status, 201);
+        assert.strictEqual(supZero.status, 201);
+
+        // Filtro por tipo de material
+        const filtSup = await invokeV2('GET', `/api/v2/tenant/suppliers?category_id=${camCat.id}`);
+        assert.strictEqual(filtSup.data.suppliers.length, 3);
+
+        // Cadastrar material e cotações concorrentes
+        const matRes = await invokeV2('POST', '/api/v2/tenant/materials', {
+          name: 'Câmera Dome IP 2MP PoE',
+          category_id: camCat.id,
+          brand: 'Hikvision',
+          unit: 'un'
+        });
+        const matId = matRes.data.material.id;
+
+        await invokeV2('POST', '/api/v2/tenant/suppliers/prices', { supplier_id: supA.data.supplier.id, material_id: matId, unit_price: 200 });
+        await invokeV2('POST', '/api/v2/tenant/suppliers/prices', { supplier_id: supB.data.supplier.id, material_id: matId, unit_price: 250 });
+
+        let cmpRes = await invokeV2('GET', `/api/v2/tenant/suppliers/prices/compare?material_id=${matId}`);
+        let quotes = cmpRes.data.materials[0].quotes;
+        assert.strictEqual(quotes[0].supplier_id, supA.data.supplier.id);
+        assert.strictEqual(quotes[0].is_best_price, true);
+        assert.strictEqual(quotes[1].diff_reais, 50);
+        assert.strictEqual(quotes[1].diff_percent, 25);
+
+        // Atualizar preço de Beta para 180 -> histórico + mudança imediata do #1
+        await invokeV2('POST', '/api/v2/tenant/suppliers/prices', { supplier_id: supB.data.supplier.id, material_id: matId, unit_price: 180 });
+        cmpRes = await invokeV2('GET', `/api/v2/tenant/suppliers/prices/compare?material_id=${matId}`);
+        quotes = cmpRes.data.materials[0].quotes;
+        assert.strictEqual(quotes[0].supplier_id, supB.data.supplier.id, 'Beta deve virar #1 Melhor Preço após baixar para R$180');
+        assert(cmpRes.data.materials[0].history.length >= 3, 'Histórico de preços deve conter cotações iniciais e atualização');
+
+        // Ranking geral: supZero com 0 cotações não pode gerar NaN nem erro
+        const rankRes = await invokeV2('GET', '/api/v2/tenant/suppliers/ranking');
+        assert.strictEqual(rankRes.status, 200);
+        const zeroRow = rankRes.data.ranking.find(r => r.id === supZero.data.supplier.id);
+        assert(zeroRow && Number.isFinite(zeroRow.composite_score) && !Number.isNaN(zeroRow.composite_score), 'Score sem preços deve ser finito');
+        assert.strictEqual(zeroRow.has_prices, false);
+
+        // Soft delete de fornecedor com cotações preserva integridade referencial
+        const delSupB = await invokeV2('DELETE', `/api/v2/tenant/suppliers/${supB.data.supplier.id}`);
+        assert.strictEqual(delSupB.status, 200);
+        assert.strictEqual(delSupB.data.softDeleted, true);
+      }
+    },
+    {
+      name: '45. Isolamento multi-tenant rigoroso nos novos módulos CRM e Fornecedores',
+      fn: async () => {
+        const tidA = await createTempTenant('Tenant Isolado A');
+        const tidB = await createTempTenant('Tenant Isolado B');
+        tempTenants.push(tidA, tidB);
+        const uidA = crypto.randomUUID();
+        const uidB = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'User A', $3, 'hash', 'admin', true, now(), 'v1.0'),
+                  ($4, $5, 'User B', $6, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uidA, tidA, `ua_${Date.now()}@t.local`, uidB, tidB, `ub_${Date.now()}@t.local`]
+        );
+        const tokA = authService.generateToken({ id: uidA, tenant_id: tidA, email: 'ua@t.local', role: 'admin', nome: 'User A' });
+        const tokB = authService.generateToken({ id: uidB, tenant_id: tidB, email: 'ub@t.local', role: 'admin', nome: 'User B' });
+
+        const invokeAs = async (tok, method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${tok}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        const leadB = await invokeAs(tokB, 'POST', '/api/v2/tenant/leads/manual', { phone: '31988881111', name: 'Lead Privado B' });
+        const supB = await invokeAs(tokB, 'POST', '/api/v2/tenant/suppliers', { nome: 'Fornecedor Privado B', telefone: '31977771111' });
+
+        // Tenant A não pode acessar dossier, perda, instalação ou fornecedor do Tenant B
+        const dossierFromA = await invokeAs(tokA, 'GET', `/api/v2/tenant/crm/leads/${leadB.data.sessionId}/dossier`);
+        assert.strictEqual(dossierFromA.status, 404);
+
+        const lossFromA = await invokeAs(tokA, 'POST', `/api/v2/tenant/crm/leads/${leadB.data.sessionId}/loss`, {
+          loss_reason: 'Outro', loss_details: 'Tentativa cruzada'
+        });
+        assert.strictEqual(lossFromA.status, 404);
+
+        const instFromA = await invokeAs(tokA, 'POST', '/api/v2/tenant/crm/installations', {
+          session_id: leadB.data.sessionId, title: 'Instalação Cruzada', service_type: 'Instalação CFTV IP'
+        });
+        assert.strictEqual(instFromA.status, 404);
+
+        const delSupFromA = await invokeAs(tokA, 'DELETE', `/api/v2/tenant/suppliers/${supB.data.supplier.id}`);
+        assert.strictEqual(delSupFromA.status, 404);
       }
     }
   ];

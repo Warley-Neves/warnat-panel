@@ -311,7 +311,7 @@ class AfterHoursFollowupService {
                   );
                 }
                 await this.query(
-                  `UPDATE chat_sessions SET last_interaction = NOW() WHERE id = $1 AND tenant_id = $2`,
+                  `UPDATE chat_sessions SET last_outbound_at = NOW(), last_contact_at = NOW(), last_interaction = NOW() WHERE id = $1 AND tenant_id = $2`,
                   [row.session_id, row.tenant_id]
                 );
                 dispatchedOk = true;

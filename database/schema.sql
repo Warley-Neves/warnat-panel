@@ -605,4 +605,208 @@ BEGIN
 
     -- Marco de reinício das métricas em tempo real (TMA Médio / TME Fila)
     ALTER TABLE tenant_ai_configs ADD COLUMN IF NOT EXISTS analytics_reset_at TIMESTAMPTZ DEFAULT NOW();
+
+    -- --------------------------------------------------------------------------
+    -- 19. EXTENSÃO NATIVA DO CRM COMPLETO (LEADS, TIMELINE, PERDAS E INSTALAÇÕES)
+    -- --------------------------------------------------------------------------
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS telefone_normalizado VARCHAR(30);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS email VARCHAR(150);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS empresa VARCHAR(150);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS cpf_cnpj VARCHAR(20);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS segmento VARCHAR(80);
+    CREATE INDEX IF NOT EXISTS idx_customer_profiles_phone_norm ON customer_profiles(tenant_id, telefone_normalizado);
+
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS telefone_normalizado VARCHAR(30);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS email VARCHAR(150);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS empresa VARCHAR(150);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS cpf_cnpj VARCHAR(20);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS segmento VARCHAR(80);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS cidade_bairro VARCHAR(150);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS origem VARCHAR(60) DEFAULT 'WhatsApp Automático';
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS valor_estimado NUMERIC(12,2);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS responsavel_id UUID REFERENCES users(id) ON DELETE SET NULL;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS tags JSONB DEFAULT '[]';
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS observacoes_tecnicas TEXT;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS lifecycle_status VARCHAR(30) DEFAULT 'ativo';
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS last_inbound_at TIMESTAMPTZ;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS last_outbound_at TIMESTAMPTZ;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS last_contact_at TIMESTAMPTZ;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS next_followup_at TIMESTAMPTZ;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS lost_at TIMESTAMPTZ;
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS lost_returned_contact BOOLEAN DEFAULT FALSE;
+
+    CREATE INDEX IF NOT EXISTS idx_chat_sessions_phone_norm ON chat_sessions(tenant_id, telefone_normalizado);
+    CREATE INDEX IF NOT EXISTS idx_chat_sessions_lifecycle ON chat_sessions(tenant_id, lifecycle_status);
+    CREATE INDEX IF NOT EXISTS idx_chat_sessions_last_contact ON chat_sessions(tenant_id, last_contact_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_chat_sessions_tenant_etapa ON chat_sessions(tenant_id, etapa_funil);
+
+    -- Histórico imutável de perdas (permite múltiplas entradas se reativado e perdido novamente)
+    CREATE TABLE IF NOT EXISTS lead_losses (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        session_id UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        loss_reason VARCHAR(120) NOT NULL,
+        loss_details TEXT NOT NULL,
+        competitor_name VARCHAR(150),
+        lost_from_stage VARCHAR(50),
+        lost_value NUMERIC(12,2),
+        lost_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        reactivate_at TIMESTAMPTZ,
+        reactivated_at TIMESTAMPTZ,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_losses_tenant_lost_at ON lead_losses(tenant_id, lost_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_lead_losses_reason ON lead_losses(tenant_id, loss_reason);
+    CREATE INDEX IF NOT EXISTS idx_lead_losses_session ON lead_losses(tenant_id, session_id, lost_at DESC);
+
+    -- Timeline unificada de interações do lead/cliente
+    CREATE TABLE IF NOT EXISTS lead_activities (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        session_id UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        activity_type VARCHAR(50) NOT NULL,
+        channel VARCHAR(30) DEFAULT 'crm',
+        title VARCHAR(200) NOT NULL,
+        description TEXT,
+        metadata JSONB DEFAULT '{}',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_lead_activities_session ON lead_activities(tenant_id, session_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_lead_activities_type ON lead_activities(tenant_id, activity_type, created_at DESC);
+
+    -- Instalações e pós-venda (carteira de clientes ativos)
+    CREATE TABLE IF NOT EXISTS installations (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        session_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        customer_id UUID REFERENCES customer_profiles(id) ON DELETE SET NULL,
+        title VARCHAR(200) NOT NULL,
+        service_type VARCHAR(80) NOT NULL,
+        installed_at TIMESTAMPTZ,
+        status VARCHAR(30) NOT NULL DEFAULT 'concluida',
+        equipment_summary TEXT,
+        service_value NUMERIC(12,2),
+        equipment_billing_mode VARCHAR(50) DEFAULT 'Faturamento Direto',
+        service_warranty_until TIMESTAMPTZ,
+        equipment_warranty_until TIMESTAMPTZ,
+        has_sla_contract BOOLEAN NOT NULL DEFAULT FALSE,
+        sla_monthly_value NUMERIC(10,2),
+        next_preventive_at TIMESTAMPTZ,
+        technical_notes TEXT,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_installations_tenant_installed ON installations(tenant_id, installed_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_installations_tenant_status ON installations(tenant_id, status);
+    CREATE INDEX IF NOT EXISTS idx_installations_session ON installations(tenant_id, session_id);
+
+    -- --------------------------------------------------------------------------
+    -- 20. MÓDULO COMPLETO DE FORNECEDORES, MATERIAIS & CLASSIFICAÇÃO DE PREÇOS
+    -- --------------------------------------------------------------------------
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS razao_social VARCHAR(180);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS nome_fantasia VARCHAR(150);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS cnpj VARCHAR(20);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS inscricao_estadual VARCHAR(40);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS cidade VARCHAR(100);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS uf VARCHAR(5);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS endereco TEXT;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS vendedor_nome VARCHAR(120);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS email VARCHAR(150);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS site VARCHAR(255);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS issues_nfe BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS allows_direct_billing BOOLEAN NOT NULL DEFAULT FALSE;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS pickup_available BOOLEAN NOT NULL DEFAULT TRUE;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS avg_delivery_days INT DEFAULT 2;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS payment_terms VARCHAR(150);
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS min_order_value NUMERIC(12,2) DEFAULT 0;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS quality_rating NUMERIC(3,2) DEFAULT 4.0;
+    ALTER TABLE tenant_suppliers ADD COLUMN IF NOT EXISTS reliability_rating NUMERIC(3,2) DEFAULT 4.0;
+    CREATE INDEX IF NOT EXISTS idx_tenant_suppliers_cnpj ON tenant_suppliers(tenant_id, cnpj);
+
+    CREATE TABLE IF NOT EXISTS material_categories (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        name VARCHAR(120) NOT NULL,
+        slug VARCHAR(120) NOT NULL,
+        sort_order INT DEFAULT 0,
+        is_default BOOLEAN DEFAULT FALSE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_material_categories_tenant_slug UNIQUE(tenant_id, slug)
+    );
+    CREATE INDEX IF NOT EXISTS idx_material_categories_tenant ON material_categories(tenant_id, sort_order, name);
+
+    CREATE TABLE IF NOT EXISTS supplier_material_categories (
+        supplier_id UUID NOT NULL REFERENCES tenant_suppliers(id) ON DELETE CASCADE,
+        category_id UUID NOT NULL REFERENCES material_categories(id) ON DELETE CASCADE,
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        PRIMARY KEY (supplier_id, category_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sup_mat_cat_tenant_cat ON supplier_material_categories(tenant_id, category_id);
+
+    CREATE TABLE IF NOT EXISTS materials (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        category_id UUID REFERENCES material_categories(id) ON DELETE SET NULL,
+        name VARCHAR(180) NOT NULL,
+        brand VARCHAR(100),
+        model_sku VARCHAR(120),
+        unit VARCHAR(30) DEFAULT 'un',
+        specification TEXT,
+        ativo BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_materials_tenant_cat ON materials(tenant_id, category_id, ativo);
+    CREATE INDEX IF NOT EXISTS idx_materials_tenant_name ON materials(tenant_id, name);
+
+    CREATE TABLE IF NOT EXISTS supplier_material_prices (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        supplier_id UUID NOT NULL REFERENCES tenant_suppliers(id) ON DELETE CASCADE,
+        material_id UUID NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+        unit_price NUMERIC(12,2) NOT NULL CHECK (unit_price >= 0),
+        min_qty NUMERIC(10,2) DEFAULT 1,
+        in_stock BOOLEAN NOT NULL DEFAULT TRUE,
+        price_updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        notes TEXT,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW(),
+        CONSTRAINT uq_supplier_material_price UNIQUE(tenant_id, supplier_id, material_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_sup_mat_prices_best ON supplier_material_prices(tenant_id, material_id, unit_price ASC);
+    CREATE INDEX IF NOT EXISTS idx_sup_mat_prices_sup ON supplier_material_prices(tenant_id, supplier_id);
+
+    CREATE TABLE IF NOT EXISTS supplier_price_history (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        supplier_id UUID NOT NULL REFERENCES tenant_suppliers(id) ON DELETE CASCADE,
+        material_id UUID NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+        price_id UUID REFERENCES supplier_material_prices(id) ON DELETE SET NULL,
+        previous_price NUMERIC(12,2),
+        new_price NUMERIC(12,2) NOT NULL,
+        changed_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        notes TEXT,
+        changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_sup_price_history_lookup ON supplier_price_history(tenant_id, supplier_id, material_id, changed_at DESC);
+
+    -- Backfill seguro e idempotente de sessões existentes (sem sobrescrever dados manuais)
+    UPDATE chat_sessions
+    SET last_contact_at = COALESCE(last_contact_at, last_interaction, created_at, NOW()),
+        lifecycle_status = CASE
+            WHEN etapa_funil = 'perdido' THEN 'perdido'
+            WHEN etapa_funil IN ('ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido') THEN 'ganho'
+            ELSE COALESCE(NULLIF(lifecycle_status, ''), 'ativo')
+        END,
+        telefone_normalizado = CASE
+            WHEN (telefone_normalizado IS NULL OR telefone_normalizado = '') AND remote_jid NOT LIKE '%@lid%'
+                THEN regexp_replace(split_part(remote_jid, '@', 1), '\D', '', 'g')
+            ELSE telefone_normalizado
+        END
+    WHERE last_contact_at IS NULL
+       OR lifecycle_status IS NULL
+       OR (telefone_normalizado IS NULL AND remote_jid NOT LIKE '%@lid%');
 END $$;

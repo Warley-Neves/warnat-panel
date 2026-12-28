@@ -15,7 +15,20 @@ const passwordRecoveryService = require('../../services/password-recovery.servic
 const historySyncService = require('../../services/history-sync.service');
 const knowledgeBaseService = require('../../services/knowledge-base.service');
 const supplierService = require('../../services/supplier.service');
+const crmAdvancedService = require('../../services/crm-advanced.service');
 const { normalizePhoneDigits } = supplierService;
+const {
+  LOSS_REASONS,
+  LEAD_ORIGINS,
+  INSTALLATION_SERVICE_TYPES,
+  EQUIPMENT_BILLING_MODES,
+  VALID_FUNNEL_STAGES,
+  buildBrPhoneVariants,
+  buildBrJidCandidates,
+  validateCpfCnpj,
+  calculateContactAge,
+  slugifyCategory
+} = crmAdvancedService;
 const url = require('url');
 
 async function handleV2Routes(req, res, pathname, method, body) {
@@ -978,9 +991,28 @@ async function handleV2Routes(req, res, pathname, method, body) {
            s.closed_at,
            s.paused_until, 
            s.dados_lead, 
-           COALESCE(s.lead_score, 0) as lead_score,
+           s.lead_score, 
            s.motivo_perda,
            s.proposta_ativa_id,
+           s.telefone_normalizado,
+           s.email,
+           s.empresa,
+           s.cpf_cnpj,
+           s.segmento,
+           s.cidade_bairro,
+           COALESCE(NULLIF(TRIM(s.origem), ''), 'WhatsApp Automático') as origem,
+           s.valor_estimado,
+           s.responsavel_id,
+           ru.nome as responsavel_nome,
+           COALESCE(s.tags, '[]'::jsonb) as tags,
+           s.observacoes_tecnicas,
+           COALESCE(NULLIF(TRIM(s.lifecycle_status), ''), 'ativo') as lifecycle_status,
+           s.last_inbound_at,
+           s.last_outbound_at,
+           COALESCE(s.last_contact_at, s.last_interaction, s.created_at, now()) as last_contact_at,
+           s.next_followup_at,
+           s.lost_at,
+           COALESCE(s.lost_returned_contact, false) as lost_returned_contact,
            s.last_interaction, 
            COALESCE(s.created_at, s.last_interaction, now()) as created_at,
            CASE 
@@ -997,15 +1029,18 @@ async function handleV2Routes(req, res, pathname, method, body) {
            (SELECT count(*) FROM chat_messages m WHERE m.session_id = s.id)::int as total_mensagens,
            (SELECT count(*) FROM chat_messages m WHERE m.session_id = s.id AND (m.media_type LIKE 'call_%' OR m.content LIKE '%[Chamada%'))::int as total_chamadas,
            (SELECT count(*) FROM chat_messages m WHERE m.session_id = s.id AND (m.media_type = 'audio' OR m.content LIKE '[audio]%'))::int as total_audios,
+           (SELECT count(*) FROM installations i WHERE i.session_id = s.id AND i.tenant_id = s.tenant_id)::int as installations_count,
+           (SELECT count(*) FROM lead_losses ll WHERE ll.session_id = s.id AND ll.tenant_id = s.tenant_id)::int as losses_count,
            c.telefone as customer_phone,
            c.endereco_completo as customer_endereco
          FROM chat_sessions s
          LEFT JOIN customer_profiles c ON c.tenant_id = s.tenant_id AND c.remote_jid = s.remote_jid
          LEFT JOIN users u ON u.id = s.atendente_id
+         LEFT JOIN users ru ON ru.id = s.responsavel_id
          LEFT JOIN users lu ON lu.id = s.locked_by
          LEFT JOIN departments d ON d.id = s.department_id
          WHERE s.tenant_id = $1 
-         ORDER BY s.last_interaction DESC`,
+         ORDER BY COALESCE(s.last_contact_at, s.last_interaction, s.created_at) DESC`,
         [tenantId]
       );
 
@@ -1100,13 +1135,18 @@ async function handleV2Routes(req, res, pathname, method, body) {
         const has_unread = (isLastFromUser && isNewerThanRead) || (parseInt(l.unread_count, 10) || 0) > 0;
         const unread_count = has_unread ? Math.max(parseInt(l.unread_count, 10) || 0, 1) : 0;
 
+        const refContact = l.last_contact_at || l.last_interaction || l.created_at;
+        const contact_age = calculateContactAge(refContact);
+
         return {
           ...l,
+          lead_score: Number(l.lead_score || 0),
           client_name: clientName,
           nome_cliente: resolvedName,
           telefone_real: realPhone,
           telefone: realPhone,
           telefone_formatado: formattedPhone,
+          contact_age,
           is_lid,
           is_manual,
           has_unread,
@@ -1120,6 +1160,8 @@ async function handleV2Routes(req, res, pathname, method, body) {
 
       const stats = {
         total: leads.length,
+        ativos: leads.filter(l => l.etapa_funil !== 'perdido' && l.lifecycle_status !== 'perdido').length,
+        criticos_sem_contato: leads.filter(l => l.etapa_funil !== 'perdido' && l.lifecycle_status !== 'perdido' && !['ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido'].includes(l.etapa_funil) && l.contact_age?.isCritical).length,
         nao_lidos: leads.filter(l => l.has_unread).length,
         nao_lidos_mensagens: leads.reduce((sum, l) => sum + (l.unread_count || 0), 0),
         ia_ativa: leads.filter(l => !l.is_manual).length,
@@ -1127,6 +1169,9 @@ async function handleV2Routes(req, res, pathname, method, body) {
         chamadas: leads.filter(l => (parseInt(l.total_chamadas, 10) || 0) > 0).length,
         audios: leads.filter(l => (parseInt(l.total_audios, 10) || 0) > 0).length,
         agendados: leads.filter(l => l.etapa_funil === 'agendado' || (l.dados_lead && l.dados_lead.servico && (l.dados_lead.data_agendada || l.dados_lead.horario))).length,
+        ganhos: leads.filter(l => l.lifecycle_status === 'ganho' || ['ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido'].includes(l.etapa_funil)).length,
+        perdidos: leads.filter(l => l.etapa_funil === 'perdido' || l.lifecycle_status === 'perdido').length,
+        perdidos_retornaram: leads.filter(l => l.lost_returned_contact).length,
         concluidos: leads.filter(l => l.etapa_funil === 'concluido').length,
         qualificados: leads.filter(l => l.dados_lead && l.dados_lead.servico).length
       };
@@ -1139,54 +1184,180 @@ async function handleV2Routes(req, res, pathname, method, body) {
       });
     }
 
-    // Criar Atendimento Manual (Novo Contato/Lead)
+    // Criar Atendimento / Lead Manual (com normalização única BR, anti-duplicidade e validações estritas)
     if (pathname === '/api/v2/tenant/leads/manual' && method === 'POST') {
-      const { phone, name, initialMessage, servico, bairro_cidade, urgencia, etapa_funil } = body;
-      if (!phone) {
+      const {
+        phone, name, initialMessage, servico, bairro_cidade, urgencia, etapa_funil,
+        email, empresa, cpf_cnpj, segmento, origem, valor_estimado, responsavel_id,
+        tags, observacoes_tecnicas, next_followup_at, allow_update
+      } = body;
+      if (!phone || !String(phone).trim()) {
         return sendJson(400, { success: false, error: 'O número de telefone/WhatsApp é obrigatório.' });
       }
 
-      const cleanPhone = phone.replace(/\D/g, '');
-      const effectivePhone = cleanPhone.startsWith('55') ? cleanPhone : `55${cleanPhone}`;
-      const remoteJid = `${effectivePhone}@s.whatsapp.net`;
-      const clientName = (name || '').trim() || 'Cliente Manual';
+      const effectivePhone = normalizePhoneDigits(phone);
+      if (!effectivePhone || effectivePhone.length < 10 || effectivePhone.length > 15) {
+        return sendJson(400, { success: false, error: 'Informe um telefone válido com DDD (ex: 31999998888).' });
+      }
 
-      // 1. Dossiê do cliente permanente
-      await query(
-        `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, telefone)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (tenant_id, remote_jid)
-         DO UPDATE SET nome = COALESCE(EXCLUDED.nome, customer_profiles.nome), updated_at = now()`,
-        [tenantId, remoteJid, clientName, effectivePhone]
+      const cpfCnpjCheck = validateCpfCnpj(cpf_cnpj);
+      if (!cpfCnpjCheck.valid) {
+        return sendJson(400, { success: false, error: cpfCnpjCheck.error });
+      }
+
+      if (valor_estimado !== undefined && valor_estimado !== null && valor_estimado !== '') {
+        const numVal = Number(valor_estimado);
+        if (!Number.isFinite(numVal) || numVal < 0) {
+          return sendJson(400, { success: false, error: 'Valor estimado deve ser um número >= 0.' });
+        }
+      }
+
+      const phoneVariants = buildBrPhoneVariants(effectivePhone);
+      const jidCandidates = buildBrJidCandidates(effectivePhone);
+
+      const dupCheck = await query(
+        `SELECT id, client_name, remote_jid, etapa_funil
+         FROM chat_sessions
+         WHERE tenant_id = $1 AND (telefone_normalizado = ANY($2::text[]) OR remote_jid = ANY($3::text[]))
+         LIMIT 1`,
+        [tenantId, phoneVariants, jidCandidates]
       );
 
-      const pausedUntil = new Date(Date.now() + 60 * 60 * 1000); // 1 hora de pausa
+      if (dupCheck.rowCount > 0 && !allow_update) {
+        const existingLead = dupCheck.rows[0];
+        return sendJson(409, {
+          success: false,
+          error: `Já existe um lead cadastrado com este telefone (${existingLead.client_name || existingLead.remote_jid} — etapa "${existingLead.etapa_funil}").`,
+          duplicateSessionId: existingLead.id
+        });
+      }
+
+      const remoteJid = dupCheck.rowCount > 0 ? dupCheck.rows[0].remote_jid : `${effectivePhone}@s.whatsapp.net`;
+      const clientName = (name || '').trim() || 'Lead Manual';
+      const targetStage = etapa_funil && VALID_FUNNEL_STAGES.has(etapa_funil) && etapa_funil !== 'perdido'
+        ? etapa_funil
+        : 'novo';
+      const isManualStage = targetStage === 'manual';
+      const statusAtend = isManualStage ? 'pausa_humana' : 'ia_ativa';
+      const pausedUntil = isManualStage ? new Date(Date.now() + 60 * 60 * 1000) : null;
+      const resolvedOrigem = LEAD_ORIGINS.includes(origem) ? origem : (origem ? String(origem).trim().slice(0, 60) : 'Manual');
+      const parsedVal = valor_estimado !== undefined && valor_estimado !== null && valor_estimado !== '' ? Number(valor_estimado) : null;
+      const cleanTags = Array.isArray(tags) ? tags.map(t => String(t).trim()).filter(Boolean) : [];
+
       const leadData = {
         nome: clientName,
         servico: servico || null,
         bairro_cidade: bairro_cidade || null,
         urgencia: urgencia || 'media',
-        origem: 'painel_manual'
+        origem: resolvedOrigem
       };
 
-      // 2. Cria ou atualiza a sessão de chat
-      const sessRes = await query(
-        `INSERT INTO chat_sessions (
-           tenant_id, remote_jid, client_name, status_atendimento, etapa_funil, atendente_id, paused_until, dados_lead, last_interaction
-         ) VALUES ($1, $2, $3, 'pausa_humana', $4, $5, $6, $7, now())
-         ON CONFLICT (tenant_id, remote_jid)
-         DO UPDATE SET
-           client_name = EXCLUDED.client_name,
-           status_atendimento = 'pausa_humana',
-           etapa_funil = EXCLUDED.etapa_funil,
-           atendente_id = EXCLUDED.atendente_id,
-           paused_until = EXCLUDED.paused_until,
-           dados_lead = EXCLUDED.dados_lead,
-           last_interaction = now()
-         RETURNING id`,
-        [tenantId, remoteJid, clientName, etapa_funil || 'manual', decodedUser.userId, pausedUntil, JSON.stringify(leadData)]
-      );
-      const sessionId = sessRes.rows[0].id;
+      const client = await getClient();
+      let sessionId;
+      try {
+        await client.query('BEGIN');
+
+        await client.query(
+          `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, telefone, telefone_normalizado, email, empresa, cpf_cnpj, segmento, endereco_completo)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+           ON CONFLICT (tenant_id, remote_jid)
+           DO UPDATE SET
+             nome = COALESCE(NULLIF(EXCLUDED.nome, ''), customer_profiles.nome),
+             telefone = EXCLUDED.telefone,
+             telefone_normalizado = EXCLUDED.telefone_normalizado,
+             email = COALESCE(EXCLUDED.email, customer_profiles.email),
+             empresa = COALESCE(EXCLUDED.empresa, customer_profiles.empresa),
+             cpf_cnpj = COALESCE(EXCLUDED.cpf_cnpj, customer_profiles.cpf_cnpj),
+             segmento = COALESCE(EXCLUDED.segmento, customer_profiles.segmento),
+             endereco_completo = COALESCE(EXCLUDED.endereco_completo, customer_profiles.endereco_completo),
+             updated_at = now()`,
+          [
+            tenantId,
+            remoteJid,
+            clientName,
+            effectivePhone,
+            effectivePhone,
+            email ? String(email).trim() : null,
+            empresa ? String(empresa).trim() : null,
+            cpfCnpjCheck.formatted,
+            segmento ? String(segmento).trim() : null,
+            bairro_cidade ? String(bairro_cidade).trim() : null
+          ]
+        );
+
+        const sessRes = await client.query(
+          `INSERT INTO chat_sessions (
+             tenant_id, remote_jid, client_name, telefone_normalizado, email, empresa, cpf_cnpj, segmento,
+             cidade_bairro, origem, valor_estimado, responsavel_id, tags, observacoes_tecnicas,
+             lifecycle_status, status_atendimento, etapa_funil, atendente_id, paused_until, dados_lead,
+             last_contact_at, next_followup_at, last_interaction
+           ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'ativo',$15,$16,$17,$18,$19,now(),$20,now())
+           ON CONFLICT (tenant_id, remote_jid)
+           DO UPDATE SET
+             client_name = COALESCE(NULLIF(EXCLUDED.client_name, ''), chat_sessions.client_name),
+             telefone_normalizado = EXCLUDED.telefone_normalizado,
+             email = COALESCE(EXCLUDED.email, chat_sessions.email),
+             empresa = COALESCE(EXCLUDED.empresa, chat_sessions.empresa),
+             cpf_cnpj = COALESCE(EXCLUDED.cpf_cnpj, chat_sessions.cpf_cnpj),
+             segmento = COALESCE(EXCLUDED.segmento, chat_sessions.segmento),
+             cidade_bairro = COALESCE(EXCLUDED.cidade_bairro, chat_sessions.cidade_bairro),
+             origem = COALESCE(EXCLUDED.origem, chat_sessions.origem),
+             valor_estimado = COALESCE(EXCLUDED.valor_estimado, chat_sessions.valor_estimado),
+             responsavel_id = COALESCE(EXCLUDED.responsavel_id, chat_sessions.responsavel_id),
+             tags = EXCLUDED.tags,
+             observacoes_tecnicas = COALESCE(EXCLUDED.observacoes_tecnicas, chat_sessions.observacoes_tecnicas),
+             status_atendimento = EXCLUDED.status_atendimento,
+             etapa_funil = EXCLUDED.etapa_funil,
+             atendente_id = EXCLUDED.atendente_id,
+             paused_until = EXCLUDED.paused_until,
+             dados_lead = EXCLUDED.dados_lead,
+             last_contact_at = now(),
+             next_followup_at = COALESCE(EXCLUDED.next_followup_at, chat_sessions.next_followup_at),
+             last_interaction = now()
+           RETURNING id`,
+          [
+            tenantId,
+            remoteJid,
+            clientName,
+            effectivePhone,
+            email ? String(email).trim() : null,
+            empresa ? String(empresa).trim() : null,
+            cpfCnpjCheck.formatted,
+            segmento ? String(segmento).trim() : null,
+            bairro_cidade ? String(bairro_cidade).trim() : null,
+            resolvedOrigem,
+            parsedVal,
+            responsavel_id || decodedUser.userId || null,
+            JSON.stringify(cleanTags),
+            observacoes_tecnicas ? String(observacoes_tecnicas).trim() : null,
+            statusAtend,
+            targetStage,
+            decodedUser.userId,
+            pausedUntil,
+            JSON.stringify(leadData),
+            next_followup_at ? new Date(next_followup_at).toISOString() : null
+          ]
+        );
+        sessionId = sessRes.rows[0].id;
+
+        await crmAdvancedService.logActivity(client, {
+          tenantId,
+          sessionId,
+          userId: decodedUser.userId,
+          activityType: 'note',
+          channel: 'crm',
+          title: `Lead cadastrado manualmente (${resolvedOrigem})`,
+          description: servico ? `Interesse: ${servico}` : null,
+          metadata: { telefone_normalizado: effectivePhone, origem: resolvedOrigem, valor_estimado: parsedVal }
+        });
+
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
+      }
 
       // 3. Se houver mensagem inicial, dispara via Evolution API
       if (initialMessage && initialMessage.trim()) {
@@ -1202,6 +1373,10 @@ async function handleV2Routes(req, res, pathname, method, body) {
                VALUES ($1, $2, 'assistant', $3, $4)`,
               [sessionId, tenantId, initialMessage.trim(), sent?.messageId || null]
             );
+            await query(
+              `UPDATE chat_sessions SET last_outbound_at = now(), last_contact_at = now() WHERE id = $1 AND tenant_id = $2`,
+              [sessionId, tenantId]
+            );
           }
         } catch (sendErr) {
           console.warn('[Manual Lead] Aviso ao enviar mensagem inicial:', sendErr.message);
@@ -1211,7 +1386,8 @@ async function handleV2Routes(req, res, pathname, method, body) {
       return sendJson(201, {
         success: true,
         sessionId,
-        message: 'Atendimento manual criado com sucesso!'
+        telefone_normalizado: effectivePhone,
+        message: 'Lead cadastrado no CRM com sucesso!'
       });
     }
 
@@ -1309,45 +1485,105 @@ async function handleV2Routes(req, res, pathname, method, body) {
       });
     }
 
-    // Atualizar Etapa do Funil de Atendimento (Kanban / Fluxo)
+    // Atualizar Etapa do Funil de Atendimento (Kanban / Fluxo — bloqueia Perda sem motivo)
     const stageMatch = pathname.match(/^\/api\/v2\/tenant\/leads\/([^/]+)\/stage$/);
     if (stageMatch && method === 'PUT') {
       const sessionId = stageMatch[1];
-      const { etapa_funil, atendente_id, motivo_perda } = body;
-      if (!etapa_funil) {
-        return sendJson(400, { success: false, error: 'etapa_funil é obrigatória.' });
+      const { etapa_funil, atendente_id, motivo_perda, loss_reason, loss_details, competitor_name, reactivate_at } = body;
+      if (!etapa_funil || !VALID_FUNNEL_STAGES.has(etapa_funil)) {
+        return sendJson(400, { success: false, error: 'etapa_funil inválida ou ausente.' });
       }
+
+      if (etapa_funil === 'perdido') {
+        const reason = loss_reason || motivo_perda;
+        const details = loss_details;
+        if (!reason || !String(reason).trim() || !details || !String(details).trim()) {
+          return sendJson(400, {
+            success: false,
+            requires_loss_modal: true,
+            error: 'Não é permitido mover um lead para Perdido sem selecionar o motivo e informar os detalhes da perda.'
+          });
+        }
+        const lossResult = await crmAdvancedService.markLeadLost({
+          tenantId,
+          sessionId,
+          userId: decodedUser.userId,
+          loss_reason: reason,
+          loss_details: details,
+          competitor_name,
+          reactivate_at
+        });
+        if (!lossResult.ok) {
+          return sendJson(lossResult.status || 400, { success: false, error: lossResult.error });
+        }
+        return sendJson(200, {
+          success: true,
+          loss: lossResult.loss,
+          message: 'Lead movido para Perdido com motivo registrado no histórico.'
+        });
+      }
+
+      const prevRes = await query(`SELECT etapa_funil, lifecycle_status FROM chat_sessions WHERE id = $1 AND tenant_id = $2`, [sessionId, tenantId]);
+      if (prevRes.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Lead não encontrado neste tenant.' });
+      }
+      const prevRow = prevRes.rows[0];
+      const prevStage = prevRow.etapa_funil || 'novo';
 
       const isManualStage = (etapa_funil === 'manual');
       const isAutoStage = (etapa_funil === 'novo' || etapa_funil === 'qualificacao');
-      const isClosing = (etapa_funil === 'concluido' || etapa_funil === 'perdido');
+      const isClosing = (etapa_funil === 'concluido');
+      const isWonStage = ['ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido'].includes(etapa_funil);
+      const nextLifecycle = isWonStage
+        ? 'ganho'
+        : (prevRow.lifecycle_status === 'perdido' || prevStage === 'perdido' ? 'reativado' : 'ativo');
       const shouldCancelFollowup = isManualStage || isClosing;
       const farFuture = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
       await query(
         `UPDATE chat_sessions
          SET etapa_funil = $1, 
+             lifecycle_status = $2,
+             lost_returned_contact = false,
              status_atendimento = (CASE 
-               WHEN $2::boolean THEN 'manual'
-               WHEN $3::boolean THEN 'ia_ativa'
+               WHEN $3::boolean THEN 'manual'
+               WHEN $4::boolean THEN 'ia_ativa'
                ELSE status_atendimento
              END),
              paused_until = (CASE
-               WHEN $2::boolean THEN $4::timestamptz
-               WHEN $3::boolean THEN NULL
+               WHEN $3::boolean THEN $5::timestamptz
+               WHEN $4::boolean THEN NULL
                ELSE paused_until
              END),
-             pending_after_hours_followup = (CASE WHEN $5::boolean THEN false ELSE pending_after_hours_followup END),
-             after_hours_last_user_msg = (CASE WHEN $5::boolean THEN NULL ELSE after_hours_last_user_msg END),
-             atendente_id = COALESCE($6::uuid, atendente_id), 
-             closed_at = (CASE WHEN $7::boolean THEN now() ELSE NULL END),
-             locked_by = (CASE WHEN $7::boolean THEN NULL ELSE locked_by END),
-             locked_at = (CASE WHEN $7::boolean THEN NULL ELSE locked_at END),
-             motivo_perda = COALESCE($8, motivo_perda),
+             pending_after_hours_followup = (CASE WHEN $6::boolean THEN false ELSE pending_after_hours_followup END),
+             after_hours_last_user_msg = (CASE WHEN $6::boolean THEN NULL ELSE after_hours_last_user_msg END),
+             atendente_id = COALESCE($7::uuid, atendente_id), 
+             closed_at = (CASE WHEN $8::boolean THEN now() ELSE NULL END),
+             locked_by = (CASE WHEN $8::boolean THEN NULL ELSE locked_by END),
+             locked_at = (CASE WHEN $8::boolean THEN NULL ELSE locked_at END),
+             motivo_perda = COALESCE($9, motivo_perda),
+             last_contact_at = GREATEST(COALESCE(last_contact_at, last_interaction, created_at), now()),
              last_interaction = now()
-         WHERE id = $9 AND tenant_id = $10`,
-        [etapa_funil, isManualStage, isAutoStage, farFuture, shouldCancelFollowup, atendente_id || null, isClosing, motivo_perda || null, sessionId, tenantId]
+         WHERE id = $10 AND tenant_id = $11`,
+        [etapa_funil, nextLifecycle, isManualStage, isAutoStage, farFuture, shouldCancelFollowup, atendente_id || null, isClosing, motivo_perda || null, sessionId, tenantId]
       );
+
+      if (prevStage === 'perdido') {
+        await query(
+          `UPDATE lead_losses SET reactivated_at = now() WHERE session_id = $1 AND tenant_id = $2 AND reactivated_at IS NULL`,
+          [sessionId, tenantId]
+        ).catch(() => {});
+      }
+
+      await crmAdvancedService.logActivity(query, {
+        tenantId,
+        sessionId,
+        userId: decodedUser.userId,
+        activityType: prevStage === 'perdido' ? 'reactivation' : 'stage_change',
+        channel: 'crm',
+        title: `Etapa alterada: ${prevStage} → ${etapa_funil}`,
+        metadata: { previous_stage: prevStage, new_stage: etapa_funil }
+      }).catch(() => {});
 
       // Registra trilha de auditoria
       await query(
@@ -1525,12 +1761,24 @@ async function handleV2Routes(req, res, pathname, method, body) {
       const farFuture = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
       await query(
         `UPDATE chat_sessions 
-         SET status_atendimento = 'manual', paused_until = $1, etapa_funil = 'manual', atendente_id = $2,
+         SET status_atendimento = 'manual', paused_until = $1, etapa_funil = CASE WHEN etapa_funil IN ('ganho','instalacao','validacao','pos_venda','concluido') THEN etapa_funil ELSE 'manual' END, atendente_id = $2,
              pending_after_hours_followup = false, after_hours_last_user_msg = NULL,
-             locked_by = $2, locked_at = now(), first_human_reply_at = (CASE WHEN first_human_reply_at IS NULL OR (queued_at IS NOT NULL AND first_human_reply_at < queued_at) THEN now() ELSE first_human_reply_at END), last_interaction = now()
+             locked_by = $2, locked_at = now(),
+             first_human_reply_at = (CASE WHEN first_human_reply_at IS NULL OR (queued_at IS NOT NULL AND first_human_reply_at < queued_at) THEN now() ELSE first_human_reply_at END),
+             last_outbound_at = now(), last_contact_at = now(), last_interaction = now()
          WHERE id = $3 AND tenant_id = $4`,
         [farFuture, decodedUser.userId, sessionId, tenantId]
       );
+
+      await crmAdvancedService.logActivity(query, {
+        tenantId,
+        sessionId,
+        userId: decodedUser.userId,
+        activityType: 'whatsapp_outbound',
+        channel: 'whatsapp',
+        title: isAudio ? 'Áudio enviado pelo atendente' : 'Mensagem WhatsApp enviada pelo atendente',
+        description: finalContent.slice(0, 300)
+      }).catch(() => {});
 
       return sendJson(200, {
         success: true,
@@ -1947,12 +2195,24 @@ async function handleV2Routes(req, res, pathname, method, body) {
       const farFuture = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
       await query(
         `UPDATE chat_sessions 
-         SET status_atendimento = 'manual', paused_until = $1, etapa_funil = 'manual', atendente_id = $2,
+         SET status_atendimento = 'manual', paused_until = $1, etapa_funil = CASE WHEN etapa_funil IN ('ganho','instalacao','validacao','pos_venda','concluido') THEN etapa_funil ELSE 'manual' END, atendente_id = $2,
              pending_after_hours_followup = false, after_hours_last_user_msg = NULL,
-             locked_by = $2, locked_at = now(), first_human_reply_at = (CASE WHEN first_human_reply_at IS NULL OR (queued_at IS NOT NULL AND first_human_reply_at < queued_at) THEN now() ELSE first_human_reply_at END), last_interaction = now()
+             locked_by = $2, locked_at = now(),
+             first_human_reply_at = (CASE WHEN first_human_reply_at IS NULL OR (queued_at IS NOT NULL AND first_human_reply_at < queued_at) THEN now() ELSE first_human_reply_at END),
+             last_outbound_at = now(), last_contact_at = now(), last_interaction = now()
          WHERE id = $3 AND tenant_id = $4`,
         [farFuture, decodedUser.userId, sessionId, tenantId]
       );
+
+      await crmAdvancedService.logActivity(query, {
+        tenantId,
+        sessionId,
+        userId: decodedUser.userId,
+        activityType: 'whatsapp_outbound',
+        channel: 'whatsapp',
+        title: `Arquivo enviado pelo atendente: ${filename || 'anexo'}`,
+        description: caption || null
+      }).catch(() => {});
 
       return sendJson(200, {
         success: true,
@@ -2839,21 +3099,447 @@ async function handleV2Routes(req, res, pathname, method, body) {
     }
 
     // ==========================================================================
-    // 14D. FORNECEDORES POR TENANT (ISENTOS DE AUTOMAÇÃO IA)
+    // 14D. CRM AVANÇADO: DASHBOARD, FICHA 360°, PERDAS, REATIVAÇÃO E INSTALAÇÕES
     // ==========================================================================
-    if (pathname === '/api/v2/tenant/suppliers' && method === 'GET') {
-      const supRes = await query(
-        `SELECT id, nome, telefone, telefone_normalizado, empresa, categoria, observacoes, ativo, created_at, updated_at
-         FROM tenant_suppliers
-         WHERE tenant_id = $1
-         ORDER BY nome ASC`,
+    if (pathname === '/api/v2/tenant/crm/dashboard' && method === 'GET') {
+      const overview = await crmAdvancedService.getDashboardOverview(tenantId);
+      return sendJson(200, {
+        success: true,
+        ...overview,
+        enums: {
+          loss_reasons: LOSS_REASONS,
+          lead_origins: LEAD_ORIGINS,
+          installation_service_types: INSTALLATION_SERVICE_TYPES,
+          equipment_billing_modes: EQUIPMENT_BILLING_MODES
+        }
+      });
+    }
+
+    const crmDossierMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/leads\/([^/]+)\/dossier$/);
+    if (crmDossierMatch && method === 'GET') {
+      const sessionId = crmDossierMatch[1];
+      const dossier = await crmAdvancedService.getLead360(tenantId, sessionId);
+      if (!dossier) {
+        return sendJson(404, { success: false, error: 'Lead não encontrado neste tenant.' });
+      }
+      return sendJson(200, { success: true, ...dossier });
+    }
+
+    const crmLeadUpdateMatch = pathname.match(/^\/api\/v2\/tenant\/leads\/([^/]+)$/);
+    if (crmLeadUpdateMatch && (method === 'PUT' || method === 'PATCH')) {
+      const sessionId = crmLeadUpdateMatch[1];
+      const {
+        client_name, email, empresa, cpf_cnpj, segmento, cidade_bairro, origem,
+        valor_estimado, responsavel_id, tags, observacoes_tecnicas, next_followup_at,
+        servico, urgencia
+      } = body;
+
+      const cpfCnpjCheck = validateCpfCnpj(cpf_cnpj);
+      if (!cpfCnpjCheck.valid) {
+        return sendJson(400, { success: false, error: cpfCnpjCheck.error });
+      }
+
+      if (valor_estimado !== undefined && valor_estimado !== null && valor_estimado !== '') {
+        const numVal = Number(valor_estimado);
+        if (!Number.isFinite(numVal) || numVal < 0) {
+          return sendJson(400, { success: false, error: 'Valor estimado deve ser maior ou igual a zero.' });
+        }
+      }
+
+      const existingRes = await query(
+        `SELECT * FROM chat_sessions WHERE id = $1 AND tenant_id = $2`,
+        [sessionId, tenantId]
+      );
+      if (existingRes.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Lead não encontrado neste tenant.' });
+      }
+      const cur = existingRes.rows[0];
+      const curDados = (cur.dados_lead && typeof cur.dados_lead === 'object') ? { ...cur.dados_lead } : {};
+      if (client_name !== undefined && client_name) curDados.nome = String(client_name).trim();
+      if (servico !== undefined) curDados.servico = servico ? String(servico).trim() : null;
+      if (urgencia !== undefined) curDados.urgencia = urgencia ? String(urgencia).trim() : curDados.urgencia;
+      if (cidade_bairro !== undefined) curDados.bairro_cidade = cidade_bairro ? String(cidade_bairro).trim() : null;
+
+      const nextName = client_name !== undefined ? String(client_name).trim() : cur.client_name;
+      const nextEmail = email !== undefined ? (email ? String(email).trim() : null) : cur.email;
+      const nextEmpresa = empresa !== undefined ? (empresa ? String(empresa).trim() : null) : cur.empresa;
+      const nextDoc = cpf_cnpj !== undefined ? cpfCnpjCheck.formatted : cur.cpf_cnpj;
+      const nextSeg = segmento !== undefined ? (segmento ? String(segmento).trim() : null) : cur.segmento;
+      const nextCid = cidade_bairro !== undefined ? (cidade_bairro ? String(cidade_bairro).trim() : null) : cur.cidade_bairro;
+      const nextOrigem = origem !== undefined ? (origem ? String(origem).trim() : 'Manual') : (cur.origem || 'WhatsApp Automático');
+      const nextVal = valor_estimado !== undefined
+        ? (valor_estimado === '' || valor_estimado === null ? null : Number(valor_estimado))
+        : cur.valor_estimado;
+      const nextResp = responsavel_id !== undefined ? (responsavel_id || null) : cur.responsavel_id;
+      const nextTags = tags !== undefined
+        ? (Array.isArray(tags) ? tags.map(t => String(t).trim()).filter(Boolean) : [])
+        : (Array.isArray(cur.tags) ? cur.tags : []);
+      const nextObs = observacoes_tecnicas !== undefined ? (observacoes_tecnicas ? String(observacoes_tecnicas).trim() : null) : cur.observacoes_tecnicas;
+      const nextFol = next_followup_at !== undefined
+        ? (next_followup_at ? new Date(next_followup_at).toISOString() : null)
+        : cur.next_followup_at;
+
+      const client = await getClient();
+      let updatedLead;
+      try {
+        await client.query('BEGIN');
+        const upd = await client.query(
+          `UPDATE chat_sessions
+           SET client_name = $1, email = $2, empresa = $3, cpf_cnpj = $4, segmento = $5,
+               cidade_bairro = $6, origem = $7, valor_estimado = $8, responsavel_id = $9,
+               tags = $10, observacoes_tecnicas = $11, next_followup_at = $12, dados_lead = $13,
+               last_interaction = now()
+           WHERE id = $14 AND tenant_id = $15
+           RETURNING *`,
+          [
+            nextName, nextEmail, nextEmpresa, nextDoc, nextSeg,
+            nextCid, nextOrigem, nextVal, nextResp,
+            JSON.stringify(nextTags), nextObs, nextFol, JSON.stringify(curDados),
+            sessionId, tenantId
+          ]
+        );
+        updatedLead = upd.rows[0];
+
+        await client.query(
+          `INSERT INTO customer_profiles (tenant_id, remote_jid, nome, email, empresa, cpf_cnpj, segmento, endereco_completo)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+           ON CONFLICT (tenant_id, remote_jid)
+           DO UPDATE SET
+             nome = COALESCE(NULLIF(EXCLUDED.nome, ''), customer_profiles.nome),
+             email = EXCLUDED.email,
+             empresa = EXCLUDED.empresa,
+             cpf_cnpj = EXCLUDED.cpf_cnpj,
+             segmento = EXCLUDED.segmento,
+             endereco_completo = COALESCE(EXCLUDED.endereco_completo, customer_profiles.endereco_completo),
+             updated_at = now()`,
+          [tenantId, cur.remote_jid, nextName, nextEmail, nextEmpresa, nextDoc, nextSeg, nextCid]
+        );
+
+        await crmAdvancedService.logActivity(client, {
+          tenantId,
+          sessionId,
+          userId: decodedUser.userId,
+          activityType: 'note',
+          channel: 'crm',
+          title: 'Ficha cadastral do lead atualizada',
+          metadata: { empresa: nextEmpresa, valor_estimado: nextVal, segmento: nextSeg }
+        });
+
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
+      }
+
+      return sendJson(200, { success: true, lead: updatedLead });
+    }
+
+    const crmActivitiesMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/leads\/([^/]+)\/activities$/);
+    if (crmActivitiesMatch && method === 'POST') {
+      const sessionId = crmActivitiesMatch[1];
+      const { activity_type, channel, title, description, update_contact_timestamp, next_followup_at } = body;
+      const result = await crmAdvancedService.registerManualActivity({
+        tenantId,
+        sessionId,
+        userId: decodedUser.userId,
+        activity_type: activity_type || 'call',
+        channel: channel || 'crm',
+        title: title || 'Contato registrado no CRM',
+        description,
+        update_contact_timestamp: update_contact_timestamp !== false,
+        next_followup_at
+      });
+      if (!result.ok) {
+        return sendJson(result.status || 400, { success: false, error: result.error });
+      }
+      return sendJson(201, { success: true, message: 'Contato registrado e cronômetro atualizado!' });
+    }
+
+    const crmLossMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/leads\/([^/]+)\/loss$/);
+    if (crmLossMatch && method === 'POST') {
+      const sessionId = crmLossMatch[1];
+      const { loss_reason, loss_details, competitor_name, reactivate_at } = body;
+      const result = await crmAdvancedService.markLeadLost({
+        tenantId,
+        sessionId,
+        userId: decodedUser.userId,
+        loss_reason,
+        loss_details,
+        competitor_name,
+        reactivate_at
+      });
+      if (!result.ok) {
+        return sendJson(result.status || 400, { success: false, error: result.error });
+      }
+      return sendJson(201, { success: true, loss: result.loss, message: 'Perda registrada no histórico do CRM.' });
+    }
+
+    const crmReactivateMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/leads\/([^/]+)\/reactivate$/);
+    if (crmReactivateMatch && method === 'POST') {
+      const sessionId = crmReactivateMatch[1];
+      const { target_stage, notes } = body;
+      const result = await crmAdvancedService.reactivateLead({
+        tenantId,
+        sessionId,
+        userId: decodedUser.userId,
+        target_stage: target_stage || 'qualificacao',
+        notes
+      });
+      if (!result.ok) {
+        return sendJson(result.status || 400, { success: false, error: result.error });
+      }
+      return sendJson(200, { success: true, ...result, message: 'Lead reativado preservando histórico de perdas!' });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/losses' && method === 'GET') {
+      const parsedQuery = url.parse(req.url, true).query;
+      const losses = await crmAdvancedService.listLosses(tenantId, {
+        reason: parsedQuery.reason,
+        only_active_lost: parsedQuery.only_active === 'true',
+        search: parsedQuery.search
+      });
+      return sendJson(200, { success: true, losses, loss_reasons: LOSS_REASONS });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/installations' && method === 'GET') {
+      const parsedQuery = url.parse(req.url, true).query;
+      const installations = await crmAdvancedService.listInstallations(tenantId, {
+        status: parsedQuery.status,
+        sla: parsedQuery.sla,
+        min_days: parsedQuery.min_days,
+        search: parsedQuery.search
+      });
+      return sendJson(200, {
+        success: true,
+        installations,
+        service_types: INSTALLATION_SERVICE_TYPES,
+        billing_modes: EQUIPMENT_BILLING_MODES
+      });
+    }
+
+    if (pathname === '/api/v2/tenant/crm/installations' && method === 'POST') {
+      const result = await crmAdvancedService.createInstallation({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body
+      });
+      if (!result.ok) {
+        return sendJson(result.status || 400, { success: false, error: result.error });
+      }
+      return sendJson(201, { success: true, installation: result.installation, message: 'Instalação registrada com sucesso!' });
+    }
+
+    const instModMatch = pathname.match(/^\/api\/v2\/tenant\/crm\/installations\/([^/]+)$/);
+    if (instModMatch && (method === 'PUT' || method === 'PATCH')) {
+      const result = await crmAdvancedService.updateInstallation({
+        tenantId,
+        id: instModMatch[1],
+        payload: body
+      });
+      if (!result.ok) {
+        return sendJson(result.status || 400, { success: false, error: result.error });
+      }
+      return sendJson(200, { success: true, installation: result.installation });
+    }
+
+    if (instModMatch && method === 'DELETE') {
+      const instId = instModMatch[1];
+      const upd = await query(
+        `UPDATE installations SET status = 'cancelada', updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id, status`,
+        [instId, tenantId]
+      );
+      if (upd.rowCount === 0) {
+        return sendJson(404, { success: false, error: 'Instalação não encontrada neste tenant.' });
+      }
+      return sendJson(200, { success: true, softDeleted: true, installation: upd.rows[0] });
+    }
+
+    // ==========================================================================
+    // 14E. FORNECEDORES, TIPOS DE MATERIAIS, COMPARADOR E RANKING DE PREÇOS
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/material-categories' && method === 'GET') {
+      const categories = await crmAdvancedService.ensureDefaultMaterialCategories(tenantId);
+      return sendJson(200, { success: true, categories });
+    }
+
+    if (pathname === '/api/v2/tenant/material-categories' && method === 'POST') {
+      const name = String(body.name || '').trim();
+      if (!name) {
+        return sendJson(400, { success: false, error: 'Nome da categoria de material é obrigatório.' });
+      }
+      const slug = slugifyCategory(name);
+      const ins = await query(
+        `INSERT INTO material_categories (tenant_id, name, slug, sort_order, is_default)
+         VALUES ($1, $2, $3, 50, false)
+         ON CONFLICT (tenant_id, slug) DO UPDATE SET name = EXCLUDED.name
+         RETURNING *`,
+        [tenantId, name, slug]
+      );
+      return sendJson(201, { success: true, category: ins.rows[0] });
+    }
+
+    if (pathname === '/api/v2/tenant/materials' && method === 'GET') {
+      await crmAdvancedService.ensureDefaultMaterialCategories(tenantId);
+      const parsedQuery = url.parse(req.url, true).query;
+      const mats = await query(
+        `SELECT m.*, mc.name as category_name
+         FROM materials m
+         LEFT JOIN material_categories mc ON mc.id = m.category_id AND mc.tenant_id = m.tenant_id
+         WHERE m.tenant_id = $1 AND COALESCE(m.ativo, true) = true
+         ORDER BY m.name ASC`,
         [tenantId]
       );
-      return sendJson(200, { success: true, suppliers: supRes.rows });
+      let rows = mats.rows;
+      if (parsedQuery.category_id && parsedQuery.category_id !== 'all') {
+        rows = rows.filter(r => r.category_id === parsedQuery.category_id);
+      }
+      if (parsedQuery.search) {
+        const q = String(parsedQuery.search).toLowerCase().trim();
+        rows = rows.filter(r => (r.name || '').toLowerCase().includes(q) || (r.brand || '').toLowerCase().includes(q) || (r.model_sku || '').toLowerCase().includes(q));
+      }
+      return sendJson(200, { success: true, materials: rows });
+    }
+
+    if (pathname === '/api/v2/tenant/materials' && method === 'POST') {
+      const name = String(body.name || '').trim();
+      if (!name) {
+        return sendJson(400, { success: false, error: 'Nome do material/item é obrigatório.' });
+      }
+      const ins = await query(
+        `INSERT INTO materials (tenant_id, category_id, name, brand, model_sku, unit, specification, ativo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, true)
+         RETURNING *`,
+        [
+          tenantId,
+          body.category_id || null,
+          name,
+          body.brand ? String(body.brand).trim() : null,
+          body.model_sku ? String(body.model_sku).trim() : null,
+          body.unit ? String(body.unit).trim() : 'un',
+          body.specification ? String(body.specification).trim() : null
+        ]
+      );
+      return sendJson(201, { success: true, material: ins.rows[0] });
+    }
+
+    const matMatch = pathname.match(/^\/api\/v2\/tenant\/materials\/([^/]+)$/);
+    if (matMatch && (method === 'PUT' || method === 'PATCH')) {
+      const matId = matMatch[1];
+      const existing = await query(`SELECT * FROM materials WHERE id = $1 AND tenant_id = $2`, [matId, tenantId]);
+      if (existing.rowCount === 0) return sendJson(404, { success: false, error: 'Material não encontrado.' });
+      const cur = existing.rows[0];
+      const upd = await query(
+        `UPDATE materials
+         SET category_id = $1, name = $2, brand = $3, model_sku = $4, unit = $5, specification = $6, ativo = $7, updated_at = now()
+         WHERE id = $8 AND tenant_id = $9
+         RETURNING *`,
+        [
+          body.category_id !== undefined ? (body.category_id || null) : cur.category_id,
+          body.name !== undefined ? String(body.name).trim() : cur.name,
+          body.brand !== undefined ? (body.brand ? String(body.brand).trim() : null) : cur.brand,
+          body.model_sku !== undefined ? (body.model_sku ? String(body.model_sku).trim() : null) : cur.model_sku,
+          body.unit !== undefined ? (body.unit ? String(body.unit).trim() : 'un') : cur.unit,
+          body.specification !== undefined ? (body.specification ? String(body.specification).trim() : null) : cur.specification,
+          body.ativo !== undefined ? Boolean(body.ativo) : cur.ativo,
+          matId,
+          tenantId
+        ]
+      );
+      return sendJson(200, { success: true, material: upd.rows[0] });
+    }
+
+    if (matMatch && method === 'DELETE') {
+      const matId = matMatch[1];
+      const refCheck = await query(
+        `SELECT count(*)::int as c FROM supplier_material_prices WHERE tenant_id = $1 AND material_id = $2`,
+        [tenantId, matId]
+      );
+      if (Number(refCheck.rows[0]?.c || 0) > 0) {
+        await query(`UPDATE materials SET ativo = false, updated_at = now() WHERE id = $1 AND tenant_id = $2`, [matId, tenantId]);
+        return sendJson(200, { success: true, softDeleted: true, message: 'Material arquivado preservando cotações históricas.' });
+      }
+      const del = await query(`DELETE FROM materials WHERE id = $1 AND tenant_id = $2 RETURNING id`, [matId, tenantId]);
+      if (del.rowCount === 0) return sendJson(404, { success: false, error: 'Material não encontrado.' });
+      return sendJson(200, { success: true, deleted: del.rows[0] });
+    }
+
+    // Rotas específicas de preços/ranking ANTES de supMatch (/suppliers/:id)
+    if (pathname === '/api/v2/tenant/suppliers/prices/compare' && method === 'GET') {
+      const parsedQuery = url.parse(req.url, true).query;
+      const items = await crmAdvancedService.compareMaterialPrices(tenantId, {
+        materialId: parsedQuery.material_id || null,
+        categoryId: parsedQuery.category_id || null,
+        search: parsedQuery.search || null
+      });
+      return sendJson(200, { success: true, materials: items });
+    }
+
+    if (pathname === '/api/v2/tenant/suppliers/prices' && method === 'POST') {
+      const { supplier_id, material_id, unit_price, min_qty, in_stock, notes } = body;
+      if (!supplier_id || !material_id || unit_price === undefined || unit_price === null || unit_price === '') {
+        return sendJson(400, { success: false, error: 'Fornecedor, material e preço unitário são obrigatórios.' });
+      }
+      const result = await crmAdvancedService.upsertSupplierPrice({
+        tenantId,
+        userId: decodedUser.userId,
+        supplier_id,
+        material_id,
+        unit_price,
+        min_qty: min_qty || 1,
+        in_stock: in_stock !== false,
+        notes
+      });
+      if (!result.ok) {
+        return sendJson(result.status || 400, { success: false, error: result.error });
+      }
+      return sendJson(200, { success: true, price: result.price, previousPrice: result.previousPrice, message: 'Cotação atualizada com registro no histórico!' });
+    }
+
+    if (pathname === '/api/v2/tenant/suppliers/ranking' && method === 'GET') {
+      const parsedQuery = url.parse(req.url, true).query;
+      const ranking = await crmAdvancedService.computeSuppliersRanking(tenantId, {
+        categoryId: parsedQuery.category_id || null
+      });
+      return sendJson(200, { success: true, ranking });
+    }
+
+    if (pathname === '/api/v2/tenant/suppliers' && method === 'GET') {
+      const parsedQuery = url.parse(req.url, true).query;
+      let suppliers = await crmAdvancedService.computeSuppliersRanking(tenantId, {
+        categoryId: parsedQuery.category_id || null
+      });
+      if (parsedQuery.issues_nfe === 'true') {
+        suppliers = suppliers.filter(s => s.issues_nfe !== false);
+      }
+      if (parsedQuery.direct_billing === 'true') {
+        suppliers = suppliers.filter(s => Boolean(s.allows_direct_billing));
+      }
+      if (parsedQuery.search) {
+        const q = String(parsedQuery.search).toLowerCase().trim();
+        suppliers = suppliers.filter(s =>
+          (s.nome || '').toLowerCase().includes(q) ||
+          (s.empresa || '').toLowerCase().includes(q) ||
+          (s.nome_fantasia || '').toLowerCase().includes(q) ||
+          (s.razao_social || '').toLowerCase().includes(q) ||
+          (s.cnpj || '').toLowerCase().includes(q) ||
+          (s.cidade || '').toLowerCase().includes(q) ||
+          (s.telefone || '').includes(q)
+        );
+      }
+      return sendJson(200, { success: true, suppliers });
     }
 
     if (pathname === '/api/v2/tenant/suppliers' && method === 'POST') {
-      const { nome, telefone, empresa, categoria, observacoes } = body;
+      const {
+        nome, telefone, empresa, categoria, observacoes,
+        razao_social, nome_fantasia, cnpj, inscricao_estadual, cidade, uf, endereco,
+        vendedor_nome, email, site, issues_nfe, allows_direct_billing, pickup_available,
+        avg_delivery_days, payment_terms, min_order_value, quality_rating, reliability_rating,
+        material_category_ids
+      } = body;
+
       if (!nome || !telefone) {
         return sendJson(400, { success: false, error: 'Nome e telefone WhatsApp do fornecedor são obrigatórios.' });
       }
@@ -2862,85 +3548,239 @@ async function handleV2Routes(req, res, pathname, method, body) {
         return sendJson(400, { success: false, error: 'Informe um telefone válido com DDD (ex: 31999998888).' });
       }
 
-      const insRes = await query(
-        `INSERT INTO tenant_suppliers (tenant_id, nome, telefone, telefone_normalizado, empresa, categoria, observacoes, ativo)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, true)
-         ON CONFLICT (tenant_id, telefone_normalizado)
-         DO UPDATE SET nome = EXCLUDED.nome,
-                       telefone = EXCLUDED.telefone,
-                       empresa = EXCLUDED.empresa,
-                       categoria = EXCLUDED.categoria,
-                       observacoes = EXCLUDED.observacoes,
-                       ativo = true,
-                       updated_at = now()
-         RETURNING *`,
-        [
-          tenantId,
-          String(nome).trim(),
-          String(telefone).trim(),
-          normalized,
-          empresa ? String(empresa).trim() : null,
-          categoria ? String(categoria).trim() : null,
-          observacoes ? String(observacoes).trim() : null
-        ]
-      );
+      const cnpjCheck = cnpj && String(cnpj).trim() ? validateCpfCnpj(cnpj) : { valid: true, formatted: null };
+      if (!cnpjCheck.valid || (cnpj && String(cnpj).replace(/\D/g, '').length !== 14)) {
+        return sendJson(400, { success: false, error: 'CNPJ inválido. Informe os 14 dígitos válidos do CNPJ.' });
+      }
+
+      const minOrder = min_order_value !== undefined && min_order_value !== null && min_order_value !== '' ? Number(min_order_value) : 0;
+      const avgDays = avg_delivery_days !== undefined && avg_delivery_days !== null && avg_delivery_days !== '' ? parseInt(avg_delivery_days, 10) : 2;
+      if (!Number.isFinite(minOrder) || minOrder < 0) {
+        return sendJson(400, { success: false, error: 'Pedido mínimo deve ser >= 0.' });
+      }
+      if (!Number.isFinite(avgDays) || avgDays < 0) {
+        return sendJson(400, { success: false, error: 'Prazo médio de entrega deve ser >= 0 dias.' });
+      }
+      const qRate = quality_rating !== undefined && quality_rating !== '' ? Math.max(1, Math.min(5, Number(quality_rating) || 4)) : 4.0;
+      const rRate = reliability_rating !== undefined && reliability_rating !== '' ? Math.max(1, Math.min(5, Number(reliability_rating) || 4)) : 4.0;
+
+      const client = await getClient();
+      let savedSup;
+      try {
+        await client.query('BEGIN');
+        const insRes = await client.query(
+          `INSERT INTO tenant_suppliers (
+             tenant_id, nome, telefone, telefone_normalizado, empresa, categoria, observacoes,
+             razao_social, nome_fantasia, cnpj, inscricao_estadual, cidade, uf, endereco,
+             vendedor_nome, email, site, issues_nfe, allows_direct_billing, pickup_available,
+             avg_delivery_days, payment_terms, min_order_value, quality_rating, reliability_rating, ativo
+           )
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,true)
+           ON CONFLICT (tenant_id, telefone_normalizado)
+           DO UPDATE SET nome = EXCLUDED.nome,
+                         telefone = EXCLUDED.telefone,
+                         empresa = COALESCE(EXCLUDED.empresa, tenant_suppliers.empresa),
+                         categoria = COALESCE(EXCLUDED.categoria, tenant_suppliers.categoria),
+                         observacoes = COALESCE(EXCLUDED.observacoes, tenant_suppliers.observacoes),
+                         razao_social = COALESCE(EXCLUDED.razao_social, tenant_suppliers.razao_social),
+                         nome_fantasia = COALESCE(EXCLUDED.nome_fantasia, tenant_suppliers.nome_fantasia),
+                         cnpj = COALESCE(EXCLUDED.cnpj, tenant_suppliers.cnpj),
+                         inscricao_estadual = COALESCE(EXCLUDED.inscricao_estadual, tenant_suppliers.inscricao_estadual),
+                         cidade = COALESCE(EXCLUDED.cidade, tenant_suppliers.cidade),
+                         uf = COALESCE(EXCLUDED.uf, tenant_suppliers.uf),
+                         endereco = COALESCE(EXCLUDED.endereco, tenant_suppliers.endereco),
+                         vendedor_nome = COALESCE(EXCLUDED.vendedor_nome, tenant_suppliers.vendedor_nome),
+                         email = COALESCE(EXCLUDED.email, tenant_suppliers.email),
+                         site = COALESCE(EXCLUDED.site, tenant_suppliers.site),
+                         issues_nfe = EXCLUDED.issues_nfe,
+                         allows_direct_billing = EXCLUDED.allows_direct_billing,
+                         pickup_available = EXCLUDED.pickup_available,
+                         avg_delivery_days = EXCLUDED.avg_delivery_days,
+                         payment_terms = COALESCE(EXCLUDED.payment_terms, tenant_suppliers.payment_terms),
+                         min_order_value = EXCLUDED.min_order_value,
+                         quality_rating = EXCLUDED.quality_rating,
+                         reliability_rating = EXCLUDED.reliability_rating,
+                         ativo = true,
+                         updated_at = now()
+           RETURNING *`,
+          [
+            tenantId,
+            String(nome).trim(),
+            String(telefone).trim(),
+            normalized,
+            empresa ? String(empresa).trim() : (nome_fantasia ? String(nome_fantasia).trim() : null),
+            categoria ? String(categoria).trim() : null,
+            observacoes ? String(observacoes).trim() : null,
+            razao_social ? String(razao_social).trim() : null,
+            nome_fantasia ? String(nome_fantasia).trim() : null,
+            cnpjCheck.formatted,
+            inscricao_estadual ? String(inscricao_estadual).trim() : null,
+            cidade ? String(cidade).trim() : null,
+            uf ? String(uf).trim().toUpperCase().slice(0, 5) : null,
+            endereco ? String(endereco).trim() : null,
+            vendedor_nome ? String(vendedor_nome).trim() : null,
+            email ? String(email).trim() : null,
+            site ? String(site).trim() : null,
+            issues_nfe !== false,
+            Boolean(allows_direct_billing),
+            pickup_available !== false,
+            avgDays,
+            payment_terms ? String(payment_terms).trim() : null,
+            minOrder,
+            qRate,
+            rRate
+          ]
+        );
+        savedSup = insRes.rows[0];
+
+        if (Array.isArray(material_category_ids)) {
+          await client.query(`DELETE FROM supplier_material_categories WHERE supplier_id = $1 AND tenant_id = $2`, [savedSup.id, tenantId]);
+          for (const catId of material_category_ids) {
+            if (!catId) continue;
+            await client.query(
+              `INSERT INTO supplier_material_categories (supplier_id, category_id, tenant_id)
+               SELECT $1, id, $2 FROM material_categories WHERE id = $3 AND tenant_id = $2
+               ON CONFLICT DO NOTHING`,
+              [savedSup.id, tenantId, catId]
+            );
+          }
+        }
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
+      }
 
       await supplierService.muteMatchingSessions(tenantId, normalized);
 
       return sendJson(201, {
         success: true,
-        supplier: insRes.rows[0],
-        message: `Fornecedor "${insRes.rows[0].nome}" cadastrado e bloqueado para a automação IA.`
+        supplier: savedSup,
+        message: `Fornecedor "${savedSup.nome}" cadastrado e bloqueado para a automação IA.`
       });
     }
 
     const supMatch = pathname.match(/^\/api\/v2\/tenant\/suppliers\/([^/]+)$/);
-    if (supMatch && method === 'PUT') {
+    if (supMatch && (method === 'PUT' || method === 'PATCH')) {
       const supId = supMatch[1];
-      const { nome, telefone, empresa, categoria, observacoes, ativo } = body;
       const existing = await query(`SELECT * FROM tenant_suppliers WHERE id = $1 AND tenant_id = $2`, [supId, tenantId]);
       if (existing.rowCount === 0) {
         return sendJson(404, { success: false, error: 'Fornecedor não encontrado neste tenant.' });
       }
       const cur = existing.rows[0];
-      const nextPhone = telefone ? String(telefone).trim() : cur.telefone;
-      const nextNorm = telefone ? normalizePhoneDigits(telefone) : cur.telefone_normalizado;
-      const nextAtivo = ativo !== undefined ? Boolean(ativo) : cur.ativo;
 
-      const updRes = await query(
-        `UPDATE tenant_suppliers
-         SET nome = $1,
-             telefone = $2,
-             telefone_normalizado = $3,
-             empresa = $4,
-             categoria = $5,
-             observacoes = $6,
-             ativo = $7,
-             updated_at = now()
-         WHERE id = $8 AND tenant_id = $9
-         RETURNING *`,
-        [
-          nome !== undefined ? String(nome).trim() : cur.nome,
-          nextPhone,
-          nextNorm,
-          empresa !== undefined ? (empresa ? String(empresa).trim() : null) : cur.empresa,
-          categoria !== undefined ? (categoria ? String(categoria).trim() : null) : cur.categoria,
-          observacoes !== undefined ? (observacoes ? String(observacoes).trim() : null) : cur.observacoes,
-          nextAtivo,
-          supId,
-          tenantId
-        ]
-      );
+      if (body.cnpj && String(body.cnpj).trim()) {
+        const cnpjCheck = validateCpfCnpj(body.cnpj);
+        if (!cnpjCheck.valid || String(body.cnpj).replace(/\D/g, '').length !== 14) {
+          return sendJson(400, { success: false, error: 'CNPJ inválido. Informe os 14 dígitos válidos.' });
+        }
+        body._formattedCnpj = cnpjCheck.formatted;
+      }
+
+      const nextPhone = body.telefone ? String(body.telefone).trim() : cur.telefone;
+      const nextNorm = body.telefone ? normalizePhoneDigits(body.telefone) : cur.telefone_normalizado;
+      const nextAtivo = body.ativo !== undefined ? Boolean(body.ativo) : cur.ativo;
+
+      const client = await getClient();
+      let updSup;
+      try {
+        await client.query('BEGIN');
+        const updRes = await client.query(
+          `UPDATE tenant_suppliers
+           SET nome = $1, telefone = $2, telefone_normalizado = $3, empresa = $4, categoria = $5,
+               observacoes = $6, razao_social = $7, nome_fantasia = $8, cnpj = $9,
+               inscricao_estadual = $10, cidade = $11, uf = $12, endereco = $13,
+               vendedor_nome = $14, email = $15, site = $16,
+               issues_nfe = $17, allows_direct_billing = $18, pickup_available = $19,
+               avg_delivery_days = $20, payment_terms = $21, min_order_value = $22,
+               quality_rating = $23, reliability_rating = $24, ativo = $25, updated_at = now()
+           WHERE id = $26 AND tenant_id = $27
+           RETURNING *`,
+          [
+            body.nome !== undefined ? String(body.nome).trim() : cur.nome,
+            nextPhone,
+            nextNorm,
+            body.empresa !== undefined ? (body.empresa ? String(body.empresa).trim() : null) : cur.empresa,
+            body.categoria !== undefined ? (body.categoria ? String(body.categoria).trim() : null) : cur.categoria,
+            body.observacoes !== undefined ? (body.observacoes ? String(body.observacoes).trim() : null) : cur.observacoes,
+            body.razao_social !== undefined ? (body.razao_social ? String(body.razao_social).trim() : null) : cur.razao_social,
+            body.nome_fantasia !== undefined ? (body.nome_fantasia ? String(body.nome_fantasia).trim() : null) : cur.nome_fantasia,
+            body._formattedCnpj !== undefined ? body._formattedCnpj : (body.cnpj === '' ? null : cur.cnpj),
+            body.inscricao_estadual !== undefined ? (body.inscricao_estadual ? String(body.inscricao_estadual).trim() : null) : cur.inscricao_estadual,
+            body.cidade !== undefined ? (body.cidade ? String(body.cidade).trim() : null) : cur.cidade,
+            body.uf !== undefined ? (body.uf ? String(body.uf).trim().toUpperCase().slice(0, 5) : null) : cur.uf,
+            body.endereco !== undefined ? (body.endereco ? String(body.endereco).trim() : null) : cur.endereco,
+            body.vendedor_nome !== undefined ? (body.vendedor_nome ? String(body.vendedor_nome).trim() : null) : cur.vendedor_nome,
+            body.email !== undefined ? (body.email ? String(body.email).trim() : null) : cur.email,
+            body.site !== undefined ? (body.site ? String(body.site).trim() : null) : cur.site,
+            body.issues_nfe !== undefined ? Boolean(body.issues_nfe) : Boolean(cur.issues_nfe !== false),
+            body.allows_direct_billing !== undefined ? Boolean(body.allows_direct_billing) : Boolean(cur.allows_direct_billing),
+            body.pickup_available !== undefined ? Boolean(body.pickup_available) : Boolean(cur.pickup_available !== false),
+            body.avg_delivery_days !== undefined ? Math.max(0, parseInt(body.avg_delivery_days, 10) || 0) : (cur.avg_delivery_days ?? 2),
+            body.payment_terms !== undefined ? (body.payment_terms ? String(body.payment_terms).trim() : null) : cur.payment_terms,
+            body.min_order_value !== undefined ? Math.max(0, Number(body.min_order_value) || 0) : Number(cur.min_order_value || 0),
+            body.quality_rating !== undefined ? Math.max(1, Math.min(5, Number(body.quality_rating) || 4)) : Number(cur.quality_rating || 4),
+            body.reliability_rating !== undefined ? Math.max(1, Math.min(5, Number(body.reliability_rating) || 4)) : Number(cur.reliability_rating || 4),
+            nextAtivo,
+            supId,
+            tenantId
+          ]
+        );
+        updSup = updRes.rows[0];
+
+        if (Array.isArray(body.material_category_ids)) {
+          await client.query(`DELETE FROM supplier_material_categories WHERE supplier_id = $1 AND tenant_id = $2`, [supId, tenantId]);
+          for (const catId of body.material_category_ids) {
+            if (!catId) continue;
+            await client.query(
+              `INSERT INTO supplier_material_categories (supplier_id, category_id, tenant_id)
+               SELECT $1, id, $2 FROM material_categories WHERE id = $3 AND tenant_id = $2
+               ON CONFLICT DO NOTHING`,
+              [supId, tenantId, catId]
+            );
+          }
+        }
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw txErr;
+      } finally {
+        client.release();
+      }
 
       if (nextAtivo) {
         await supplierService.muteMatchingSessions(tenantId, nextNorm);
       }
 
-      return sendJson(200, { success: true, supplier: updRes.rows[0] });
+      return sendJson(200, { success: true, supplier: updSup });
     }
 
     if (supMatch && method === 'DELETE') {
       const supId = supMatch[1];
+      const refCheck = await query(
+        `SELECT (SELECT count(*)::int FROM supplier_material_prices WHERE tenant_id = $1 AND supplier_id = $2) as p_count,
+                (SELECT count(*)::int FROM supplier_price_history WHERE tenant_id = $1 AND supplier_id = $2) as h_count`,
+        [tenantId, supId]
+      );
+      const hasLinkedPrices = Number(refCheck.rows[0]?.p_count || 0) > 0 || Number(refCheck.rows[0]?.h_count || 0) > 0;
+      if (hasLinkedPrices) {
+        const upd = await query(
+          `UPDATE tenant_suppliers SET ativo = false, updated_at = now() WHERE id = $1 AND tenant_id = $2 RETURNING id, nome, ativo`,
+          [supId, tenantId]
+        );
+        if (upd.rowCount === 0) {
+          return sendJson(404, { success: false, error: 'Fornecedor não encontrado neste tenant.' });
+        }
+        return sendJson(200, {
+          success: true,
+          softDeleted: true,
+          supplier: upd.rows[0],
+          message: `Fornecedor "${upd.rows[0].nome}" inativado preservando histórico de cotações.`
+        });
+      }
+
       const delRes = await query(
         `DELETE FROM tenant_suppliers WHERE id = $1 AND tenant_id = $2 RETURNING id, nome`,
         [supId, tenantId]

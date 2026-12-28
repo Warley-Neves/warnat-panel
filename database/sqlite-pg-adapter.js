@@ -12,12 +12,14 @@ const JSON_COLUMNS = new Set([
   'regras_agendamento',
   'automacao_dias_semana',
   'metadados',
+  'metadata',
   'dados_lead',
   'dias_semana',
   'itens',
   'payload',
   'details',
-  'config'
+  'config',
+  'tags'
 ]);
 
 const BOOL_COLUMNS = new Set([
@@ -33,7 +35,14 @@ const BOOL_COLUMNS = new Set([
   'is_locked',
   'is_paused',
   'has_unread',
-  'incluir_assinatura_inicio'
+  'incluir_assinatura_inicio',
+  'lost_returned_contact',
+  'has_sla_contract',
+  'issues_nfe',
+  'allows_direct_billing',
+  'pickup_available',
+  'in_stock',
+  'is_default'
 ]);
 
 const SQLITE_SCHEMA_DDL = `
@@ -148,6 +157,11 @@ CREATE TABLE IF NOT EXISTS customer_profiles (
   remote_jid TEXT NOT NULL,
   nome TEXT,
   telefone TEXT,
+  telefone_normalizado TEXT,
+  email TEXT,
+  empresa TEXT,
+  cpf_cnpj TEXT,
+  segmento TEXT,
   endereco_completo TEXT,
   perfil_resumo TEXT,
   metadados TEXT DEFAULT '{}',
@@ -218,6 +232,24 @@ CREATE TABLE IF NOT EXISTS chat_sessions (
   lead_score INTEGER DEFAULT 0,
   motivo_perda TEXT,
   proposta_ativa_id TEXT REFERENCES crm_proposals(id) ON DELETE SET NULL,
+  telefone_normalizado TEXT,
+  email TEXT,
+  empresa TEXT,
+  cpf_cnpj TEXT,
+  segmento TEXT,
+  cidade_bairro TEXT,
+  origem TEXT DEFAULT 'WhatsApp Automático',
+  valor_estimado REAL,
+  responsavel_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  tags TEXT DEFAULT '[]',
+  observacoes_tecnicas TEXT,
+  lifecycle_status TEXT DEFAULT 'ativo',
+  last_inbound_at TEXT,
+  last_outbound_at TEXT,
+  last_contact_at TEXT,
+  next_followup_at TEXT,
+  lost_at TEXT,
+  lost_returned_contact INTEGER DEFAULT 0,
   last_interaction TEXT DEFAULT (now()),
   created_at TEXT DEFAULT (now()),
   UNIQUE(tenant_id, remote_jid)
@@ -401,14 +433,149 @@ CREATE TABLE IF NOT EXISTS tenant_suppliers (
   empresa TEXT,
   categoria TEXT,
   observacoes TEXT,
+  razao_social TEXT,
+  nome_fantasia TEXT,
+  cnpj TEXT,
+  inscricao_estadual TEXT,
+  cidade TEXT,
+  uf TEXT,
+  endereco TEXT,
+  vendedor_nome TEXT,
+  email TEXT,
+  site TEXT,
+  issues_nfe INTEGER NOT NULL DEFAULT 1,
+  allows_direct_billing INTEGER NOT NULL DEFAULT 0,
+  pickup_available INTEGER NOT NULL DEFAULT 1,
+  avg_delivery_days INTEGER DEFAULT 2,
+  payment_terms TEXT,
+  min_order_value REAL DEFAULT 0,
+  quality_rating REAL DEFAULT 4.0,
+  reliability_rating REAL DEFAULT 4.0,
   ativo INTEGER NOT NULL DEFAULT 1,
   created_at TEXT DEFAULT (now()),
   updated_at TEXT DEFAULT (now())
 );
+
+CREATE TABLE IF NOT EXISTS lead_losses (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+  loss_reason TEXT NOT NULL,
+  loss_details TEXT NOT NULL,
+  competitor_name TEXT,
+  lost_from_stage TEXT,
+  lost_value REAL,
+  lost_at TEXT NOT NULL DEFAULT (now()),
+  reactivate_at TEXT,
+  reactivated_at TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS lead_activities (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  activity_type TEXT NOT NULL,
+  channel TEXT DEFAULT 'crm',
+  title TEXT NOT NULL,
+  description TEXT,
+  metadata TEXT DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS installations (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  session_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+  customer_id TEXT REFERENCES customer_profiles(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  service_type TEXT NOT NULL,
+  installed_at TEXT,
+  status TEXT NOT NULL DEFAULT 'concluida',
+  equipment_summary TEXT,
+  service_value REAL,
+  equipment_billing_mode TEXT DEFAULT 'Faturamento Direto',
+  service_warranty_until TEXT,
+  equipment_warranty_until TEXT,
+  has_sla_contract INTEGER NOT NULL DEFAULT 0,
+  sla_monthly_value REAL,
+  next_preventive_at TEXT,
+  technical_notes TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS material_categories (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  slug TEXT NOT NULL,
+  sort_order INTEGER DEFAULT 0,
+  is_default INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (now()),
+  UNIQUE(tenant_id, slug)
+);
+
+CREATE TABLE IF NOT EXISTS supplier_material_categories (
+  supplier_id TEXT NOT NULL REFERENCES tenant_suppliers(id) ON DELETE CASCADE,
+  category_id TEXT NOT NULL REFERENCES material_categories(id) ON DELETE CASCADE,
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  PRIMARY KEY (supplier_id, category_id)
+);
+
+CREATE TABLE IF NOT EXISTS materials (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  category_id TEXT REFERENCES material_categories(id) ON DELETE SET NULL,
+  name TEXT NOT NULL,
+  brand TEXT,
+  model_sku TEXT,
+  unit TEXT DEFAULT 'un',
+  specification TEXT,
+  ativo INTEGER NOT NULL DEFAULT 1,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS supplier_material_prices (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  supplier_id TEXT NOT NULL REFERENCES tenant_suppliers(id) ON DELETE CASCADE,
+  material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  unit_price REAL NOT NULL,
+  min_qty REAL DEFAULT 1,
+  in_stock INTEGER NOT NULL DEFAULT 1,
+  price_updated_at TEXT NOT NULL DEFAULT (now()),
+  notes TEXT,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now()),
+  UNIQUE(tenant_id, supplier_id, material_id)
+);
+
+CREATE TABLE IF NOT EXISTS supplier_price_history (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  supplier_id TEXT NOT NULL REFERENCES tenant_suppliers(id) ON DELETE CASCADE,
+  material_id TEXT NOT NULL REFERENCES materials(id) ON DELETE CASCADE,
+  price_id TEXT REFERENCES supplier_material_prices(id) ON DELETE SET NULL,
+  previous_price REAL,
+  new_price REAL NOT NULL,
+  changed_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  notes TEXT,
+  changed_at TEXT NOT NULL DEFAULT (now())
+);
+
 CREATE UNIQUE INDEX IF NOT EXISTS uq_tenant_suppliers_tenant_phone ON tenant_suppliers(tenant_id, telefone_normalizado);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_flow ON chat_messages(session_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_appointments_lookup ON appointments(tenant_id, remote_jid, data_agendada DESC);
 CREATE INDEX IF NOT EXISTS idx_agenda_bloqueios_tenant ON agenda_bloqueios(tenant_id, data);
+CREATE INDEX IF NOT EXISTS idx_lead_losses_session ON lead_losses(tenant_id, session_id, lost_at DESC);
+CREATE INDEX IF NOT EXISTS idx_lead_activities_session ON lead_activities(tenant_id, session_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_installations_tenant_installed ON installations(tenant_id, installed_at DESC);
+CREATE INDEX IF NOT EXISTS idx_sup_mat_prices_best ON supplier_material_prices(tenant_id, material_id, unit_price ASC);
 `;
 
 function parseDateValue(v) {
@@ -706,6 +873,68 @@ class SqlitePgAdapter {
     };
     ensureCol('tenant_ai_configs', 'incluir_assinatura_inicio', 'INTEGER DEFAULT 0');
     ensureCol('tenant_ai_configs', 'assinatura_inicio_texto', 'TEXT');
+    // Extensões CRM nativo
+    ensureCol('customer_profiles', 'telefone_normalizado', 'TEXT');
+    ensureCol('customer_profiles', 'email', 'TEXT');
+    ensureCol('customer_profiles', 'empresa', 'TEXT');
+    ensureCol('customer_profiles', 'cpf_cnpj', 'TEXT');
+    ensureCol('customer_profiles', 'segmento', 'TEXT');
+    ensureCol('chat_sessions', 'telefone_normalizado', 'TEXT');
+    ensureCol('chat_sessions', 'email', 'TEXT');
+    ensureCol('chat_sessions', 'empresa', 'TEXT');
+    ensureCol('chat_sessions', 'cpf_cnpj', 'TEXT');
+    ensureCol('chat_sessions', 'segmento', 'TEXT');
+    ensureCol('chat_sessions', 'cidade_bairro', 'TEXT');
+    ensureCol('chat_sessions', 'origem', "TEXT DEFAULT 'WhatsApp Automático'");
+    ensureCol('chat_sessions', 'valor_estimado', 'REAL');
+    ensureCol('chat_sessions', 'responsavel_id', 'TEXT');
+    ensureCol('chat_sessions', 'tags', "TEXT DEFAULT '[]'");
+    ensureCol('chat_sessions', 'observacoes_tecnicas', 'TEXT');
+    ensureCol('chat_sessions', 'lifecycle_status', "TEXT DEFAULT 'ativo'");
+    ensureCol('chat_sessions', 'last_inbound_at', 'TEXT');
+    ensureCol('chat_sessions', 'last_outbound_at', 'TEXT');
+    ensureCol('chat_sessions', 'last_contact_at', 'TEXT');
+    ensureCol('chat_sessions', 'next_followup_at', 'TEXT');
+    ensureCol('chat_sessions', 'lost_at', 'TEXT');
+    ensureCol('chat_sessions', 'lost_returned_contact', 'INTEGER DEFAULT 0');
+    // Extensões módulo de fornecedores
+    ensureCol('tenant_suppliers', 'razao_social', 'TEXT');
+    ensureCol('tenant_suppliers', 'nome_fantasia', 'TEXT');
+    ensureCol('tenant_suppliers', 'cnpj', 'TEXT');
+    ensureCol('tenant_suppliers', 'inscricao_estadual', 'TEXT');
+    ensureCol('tenant_suppliers', 'cidade', 'TEXT');
+    ensureCol('tenant_suppliers', 'uf', 'TEXT');
+    ensureCol('tenant_suppliers', 'endereco', 'TEXT');
+    ensureCol('tenant_suppliers', 'vendedor_nome', 'TEXT');
+    ensureCol('tenant_suppliers', 'email', 'TEXT');
+    ensureCol('tenant_suppliers', 'site', 'TEXT');
+    ensureCol('tenant_suppliers', 'issues_nfe', 'INTEGER NOT NULL DEFAULT 1');
+    ensureCol('tenant_suppliers', 'allows_direct_billing', 'INTEGER NOT NULL DEFAULT 0');
+    ensureCol('tenant_suppliers', 'pickup_available', 'INTEGER NOT NULL DEFAULT 1');
+    ensureCol('tenant_suppliers', 'avg_delivery_days', 'INTEGER DEFAULT 2');
+    ensureCol('tenant_suppliers', 'payment_terms', 'TEXT');
+    ensureCol('tenant_suppliers', 'min_order_value', 'REAL DEFAULT 0');
+    ensureCol('tenant_suppliers', 'quality_rating', 'REAL DEFAULT 4.0');
+    ensureCol('tenant_suppliers', 'reliability_rating', 'REAL DEFAULT 4.0');
+    // Índices dependentes de colunas aditivas (criados após garantir as colunas em bancos pré-existentes)
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_customer_profiles_phone_norm ON customer_profiles(tenant_id, telefone_normalizado);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_phone_norm ON chat_sessions(tenant_id, telefone_normalizado);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_last_contact ON chat_sessions(tenant_id, last_contact_at DESC);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_lifecycle ON chat_sessions(tenant_id, lifecycle_status);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_tenant_suppliers_cnpj ON tenant_suppliers(tenant_id, cnpj);`);
+    // Backfill seguro em SQLite para sessões antigas
+    try {
+      this.db.run(`
+        UPDATE chat_sessions
+        SET last_contact_at = COALESCE(last_contact_at, last_interaction, created_at, now()),
+            lifecycle_status = CASE
+              WHEN etapa_funil = 'perdido' THEN 'perdido'
+              WHEN etapa_funil IN ('ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido') THEN 'ganho'
+              ELSE COALESCE(NULLIF(lifecycle_status, ''), 'ativo')
+            END
+        WHERE last_contact_at IS NULL OR lifecycle_status IS NULL;
+      `);
+    } catch {}
   }
 
   _registerFunctions() {
@@ -835,6 +1064,7 @@ class SqlitePgAdapter {
     // garantimos que o schema SQLite idempotente está aplicado sem falhar em DDL específico do Postgres.
     if ((!params || params.length === 0) && (trimmed.includes('DO $$') || (trimmed.match(/;/g) || []).length > 3)) {
       this.db.run(SQLITE_SCHEMA_DDL);
+      this._ensureAdditiveColumns();
       this.schedulePersist();
       return { rows: [], rowCount: 0 };
     }

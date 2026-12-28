@@ -970,12 +970,19 @@ class AiEngineService {
     if (dadosLead.faixa_investimento) leadScore += 25;
 
     const nextEtapa = (!existingEtapa || existingEtapa === 'novo') ? 'qualificacao' : existingEtapa;
+    const localQualificado = dadosLead.endereco_completo || dadosLead.bairro_cidade || null;
 
     await query(
       `UPDATE chat_sessions 
-       SET dados_lead = $1, client_name = COALESCE(NULLIF($2, ''), client_name), etapa_funil = $3, lead_score = $4, last_interaction = now()
-       WHERE id = $5 AND tenant_id = $6`,
-      [JSON.stringify(dadosLead), dadosLead.nome, nextEtapa, leadScore, sessionId, tenantId]
+       SET dados_lead = $1,
+           client_name = COALESCE(NULLIF($2, ''), client_name),
+           etapa_funil = $3,
+           lead_score = $4,
+           cidade_bairro = COALESCE(NULLIF($5, ''), cidade_bairro),
+           last_contact_at = GREATEST(COALESCE(last_contact_at, last_interaction, created_at), now()),
+           last_interaction = now()
+       WHERE id = $6 AND tenant_id = $7`,
+      [JSON.stringify(dadosLead), dadosLead.nome, nextEtapa, leadScore, localQualificado, sessionId, tenantId]
     );
 
     // Atualiza ou cria customer_profile
@@ -2153,7 +2160,10 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
 
         await client.query(
           `UPDATE chat_sessions 
-           SET etapa_funil = 'agendado', client_name = COALESCE($1, client_name), last_interaction = now()
+           SET etapa_funil = CASE WHEN etapa_funil IN ('ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido') THEN etapa_funil ELSE 'agendado' END,
+               client_name = COALESCE($1, client_name),
+               last_contact_at = now(),
+               last_interaction = now()
            WHERE id = $2 AND tenant_id = $3`,
           [finalClientName, sessionId, tenantId]
         );
@@ -2437,11 +2447,27 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     await query(
       `UPDATE chat_sessions
        SET etapa_funil = $1,
+           lifecycle_status = CASE
+             WHEN $1 = 'perdido' THEN 'perdido'
+             WHEN $1 IN ('ganho', 'instalacao', 'validacao', 'pos_venda', 'concluido') THEN 'ganho'
+             ELSE lifecycle_status
+           END,
            motivo_perda = COALESCE($2, motivo_perda),
+           lost_at = CASE WHEN $1 = 'perdido' THEN COALESCE(lost_at, now()) ELSE lost_at END,
+           last_contact_at = now(),
            last_interaction = now()
        WHERE id = $3 AND tenant_id = $4`,
       [etapa_funil, motivo_perda || null, sessionId, tenantId]
     );
+
+    if (etapa_funil === 'perdido') {
+      const reasonText = (motivo_perda && String(motivo_perda).trim()) || 'Outro';
+      await query(
+        `INSERT INTO lead_losses (tenant_id, session_id, loss_reason, loss_details, lost_from_stage, lost_at)
+         VALUES ($1, $2, $3, $4, $5, now())`,
+        [tenantId, sessionId, reasonText.slice(0, 120), reasonText, previousStage]
+      ).catch(() => {});
+    }
 
     return {
       success: true,
@@ -3167,10 +3193,12 @@ Configuração atual do painel: ${aiConfig?.diretrizes_funil || 'Seguir qualific
         [sessionId, tenantId, finalAssistantText.trim(), sentMediaType, sendRes.messageId]
       );
 
-      // 7. Atualiza interação na sessão (limpa queued_at quando IA responde diretamente, evitando falso atraso no TME)
+      // 7. Atualiza interação e rastreamento exato de último contato (outbound)
       await query(
         `UPDATE chat_sessions
-         SET last_interaction = now(),
+         SET last_outbound_at = now(),
+             last_contact_at = now(),
+             last_interaction = now(),
              queued_at = (CASE WHEN status_atendimento = 'ia_ativa' THEN NULL ELSE COALESCE(queued_at, now()) END)
          WHERE id = $1 AND tenant_id = $2`,
         [sessionId, tenantId]

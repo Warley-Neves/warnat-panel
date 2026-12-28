@@ -97,6 +97,13 @@ async function processPendingFollowups({ tenantId = null, limit = 50, dryRun = f
           [row.session_id, row.tenant_id, finalFollowupMsg, sendRes.messageId || null]
         );
 
+        await query(
+          `UPDATE chat_sessions
+           SET last_outbound_at = NOW(), last_contact_at = NOW(), last_interaction = NOW()
+           WHERE id = $1 AND tenant_id = $2`,
+          [row.session_id, row.tenant_id]
+        ).catch(() => {});
+
         summary.sent++;
         summary.items.push({ id: row.id, status: 'enviado' });
       } else {

@@ -290,6 +290,31 @@
           </span>
         </button>
 
+        <!-- ABA 3B: NÃO FECHADOS / ANÁLISE DE PERDAS -->
+        <button onclick="switchTab('losses')" id="tabBtn-losses" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="trending-down" class="w-4 h-4 text-rose-400 shrink-0"></i>
+            <span class="truncate">Não Fechados / Perdas</span>
+          </span>
+          <span id="navLossesBadge" class="ml-2 text-[10px] px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-300 font-bold border border-rose-500/20 shrink-0 hidden">0</span>
+        </button>
+
+        <!-- ABA 3C: INSTALAÇÕES & CARTEIRA DE CLIENTES -->
+        <button onclick="switchTab('installations')" id="tabBtn-installations" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="wrench" class="w-4 h-4 text-cyan-400 shrink-0"></i>
+            <span class="truncate">Instalações & Clientes</span>
+          </span>
+        </button>
+
+        <!-- ABA 3D: FORNECEDORES & COMPARADOR DE PREÇOS -->
+        <button onclick="switchTab('suppliers')" id="tabBtn-suppliers" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="truck" class="w-4 h-4 text-amber-400 shrink-0"></i>
+            <span class="truncate">Fornecedores & Preços</span>
+          </span>
+        </button>
+
         <p class="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Configurações</p>
 
         <!-- ABA 4: REGRAS DA IA & HORÁRIOS -->
@@ -297,14 +322,6 @@
           <span class="flex items-center space-x-2.5 min-w-0">
             <i data-lucide="sliders" class="w-4 h-4 shrink-0"></i>
             <span class="truncate">Regras da IA & Horários</span>
-          </span>
-        </button>
-
-        <!-- ATALHO FORNECEDORES -->
-        <button onclick="openSuppliersSection()" id="tabBtn-suppliers" class="w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
-          <span class="flex items-center space-x-2.5 min-w-0">
-            <i data-lucide="truck" class="w-4 h-4 text-rose-400 shrink-0"></i>
-            <span class="truncate">Fornecedores (Sem IA)</span>
           </span>
         </button>
 
@@ -441,18 +458,114 @@
 
       </div>
 
-      <!-- BARRA DE CONTROLE, FILTROS E AÇÕES RÁPIDAS -->
-      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col md:flex-row items-center justify-between gap-4">
-        
-        <!-- BUSCA RÁPIDA -->
-        <div class="relative w-full md:w-80">
-          <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-3 text-slate-400"></i>
-          <input type="text" id="crmSearchInput" oninput="filterCrmLeads()" placeholder="Buscar cliente, WhatsApp ou serviço..." class="w-full bg-dark-800 border border-slate-700 rounded-xl pl-10 pr-4 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+      <!-- PAINEL EXECUTIVO CRM: CONVERSÃO, PIPELINE, PERDAS & COMPRAS -->
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <!-- RESUMO EXECUTIVO DE KPIS -->
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-brand-400"></i>
+              <span>Inteligência Comercial</span>
+            </h4>
+            <button type="button" onclick="loadCrmDashboard()" class="text-[11px] text-slate-400 hover:text-white flex items-center space-x-1">
+              <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+              <span>Atualizar</span>
+            </button>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Sem Contato &gt;3d</p>
+              <p id="execCriticalNoContact" class="text-lg font-bold text-rose-400 mt-0.5">0</p>
+            </div>
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Taxa Conversão</p>
+              <p id="execConversionRate" class="text-lg font-bold text-emerald-400 mt-0.5">0%</p>
+            </div>
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/60">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Pipeline Ativo</p>
+              <p id="execPipelineValue" class="text-base font-bold text-brand-400 mt-0.5">R$ 0</p>
+            </div>
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/60 cursor-pointer hover:border-cyan-500/40 transition" onclick="switchTab('installations')">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Instalações / Alertas</p>
+              <p id="execInstallsSummary" class="text-base font-bold text-cyan-400 mt-0.5">0 / 0</p>
+            </div>
+          </div>
         </div>
 
-        <!-- FILTRO DE STATUS & ALTERNÂNCIA KANBAN / TABELA -->
-        <div class="flex items-center space-x-3 w-full md:w-auto justify-end">
-          
+        <!-- RANKING / GRÁFICO DE MOTIVOS DE PERDA -->
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+              <i data-lucide="pie-chart" class="w-4 h-4 text-rose-400"></i>
+              <span>Motivos de Perda</span>
+            </h4>
+            <button type="button" onclick="switchTab('losses')" class="text-[11px] text-rose-400 hover:text-rose-300 font-semibold">Ver Todos →</button>
+          </div>
+          <div id="execLossChartContainer" class="space-y-2 max-h-[140px] overflow-y-auto custom-scrollbar pr-1">
+            <p class="text-xs text-slate-500 py-4 text-center">Nenhuma perda registrada ainda.</p>
+          </div>
+        </div>
+
+        <!-- INTELIGÊNCIA DE COMPRAS (TOP FORNECEDORES) -->
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold text-white uppercase tracking-wider flex items-center space-x-2">
+              <i data-lucide="award" class="w-4 h-4 text-amber-400"></i>
+              <span>Compras & Fornecedores</span>
+            </h4>
+            <button type="button" onclick="switchTab('suppliers')" class="text-[11px] text-amber-400 hover:text-amber-300 font-semibold">Comparar Preços →</button>
+          </div>
+          <div id="execTopSuppliersContainer" class="space-y-2 max-h-[140px] overflow-y-auto custom-scrollbar pr-1">
+            <p class="text-xs text-slate-500 py-4 text-center">Carregando ranking...</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- BARRA DE CONTROLE, FILTROS E AÇÕES RÁPIDAS -->
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 shadow-xl space-y-3">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <!-- BUSCA RÁPIDA -->
+          <div class="relative w-full lg:w-80">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3.5 top-2.5 text-slate-400"></i>
+            <input type="text" id="crmSearchInput" oninput="filterCrmLeads()" placeholder="Buscar nome, empresa, telefone, CNPJ..." class="w-full bg-dark-800 border border-slate-700 rounded-xl pl-10 pr-4 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+          </div>
+
+          <!-- BOTÕES DE AÇÃO -->
+          <div class="flex flex-wrap items-center gap-2 justify-end">
+            <div class="flex bg-dark-800 p-1 rounded-xl border border-slate-700">
+              <button onclick="setCrmViewMode('kanban')" id="crmBtnKanban" title="Visão Kanban (Fluxo Visual)" class="px-3 py-1 text-xs font-semibold rounded-lg bg-brand-600 text-white flex items-center space-x-1.5 transition">
+                <i data-lucide="kanban" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Kanban</span>
+              </button>
+              <button onclick="setCrmViewMode('table')" id="crmBtnTable" title="Visão Tabela Completa" class="px-3 py-1 text-xs font-semibold rounded-lg text-slate-400 hover:text-white flex items-center space-x-1.5 transition">
+                <i data-lucide="list" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">Tabela</span>
+              </button>
+            </div>
+
+            <button onclick="openNewLeadModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg shadow-emerald-600/20 transition whitespace-nowrap">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>+ Novo Lead</span>
+            </button>
+
+            <button onclick="syncWhatsAppHistory()" id="btnSyncHistoryCrm" title="Sincronizar histórico completo de conversas do WhatsApp (Modo Manual)" class="bg-dark-800 hover:bg-dark-750 text-slate-300 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition whitespace-nowrap">
+              <i data-lucide="history" class="w-3.5 h-3.5 text-emerald-400"></i>
+              <span class="hidden sm:inline">Sincronizar Histórico</span>
+            </button>
+
+            <button onclick="bulkReactivateAutomation()" id="btnBulkReactivateCrm" title="Reativar Automação IA para todas as conversas do CRM" class="bg-dark-800 hover:bg-dark-750 text-slate-300 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition whitespace-nowrap">
+              <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
+              <span class="hidden sm:inline">Reativar Automação</span>
+            </button>
+
+            <button onclick="loadLeads(); loadCrmDashboard();" title="Atualizar dados" class="p-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300">
+              <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- FILTROS AVANÇADOS (ETAPA, CICLO, TEMPO SEM CONTATO, ORIGEM) -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-800/80">
           <select id="crmStatusFilter" onchange="filterCrmLeads()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
             <option value="all">Todas as Etapas</option>
             <option value="nao_lidas">🟢 Mensagens Não Lidas</option>
@@ -470,42 +583,34 @@
             <option value="perdido">12. Perdidos</option>
           </select>
 
-          <!-- BOTÕES KANBAN / LISTA -->
-          <div class="flex bg-dark-800 p-1 rounded-xl border border-slate-700">
-            <button onclick="setCrmViewMode('kanban')" id="crmBtnKanban" title="Visão Kanban (Fluxo Visual)" class="px-3 py-1 text-xs font-semibold rounded-lg bg-brand-600 text-white flex items-center space-x-1.5 transition">
-              <i data-lucide="kanban" class="w-3.5 h-3.5"></i>
-              <span class="hidden sm:inline">Kanban</span>
-            </button>
-            <button onclick="setCrmViewMode('table')" id="crmBtnTable" title="Visão Tabela Completa" class="px-3 py-1 text-xs font-semibold rounded-lg text-slate-400 hover:text-white flex items-center space-x-1.5 transition">
-              <i data-lucide="list" class="w-3.5 h-3.5"></i>
-              <span class="hidden sm:inline">Tabela</span>
-            </button>
-          </div>
+          <select id="crmContactAgeFilter" onchange="filterCrmLeads()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Tempo Sem Contato: Todos</option>
+            <option value="lt24h">🟢 Menos de 24h</option>
+            <option value="1to3d">🟡 1 a 3 dias</option>
+            <option value="gt24h">⚠️ Mais de 24h</option>
+            <option value="gt3d">🔴 Crítico (&gt; 3 dias)</option>
+            <option value="gt7d">🚨 Muito Crítico (&gt; 7 dias)</option>
+          </select>
 
-          <!-- BOTÃO NOVO ATENDIMENTO MANUAL -->
-          <button onclick="openNewLeadModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-medium px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg shadow-emerald-600/20 transition whitespace-nowrap">
-            <i data-lucide="plus" class="w-4 h-4"></i>
-            <span>Novo Atendimento</span>
-          </button>
+          <select id="crmLifecycleFilter" onchange="filterCrmLeads()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Ciclo: Todos</option>
+            <option value="ativo">Ativos no Funil</option>
+            <option value="ganho">Ganhos (Clientes)</option>
+            <option value="perdido">Perdidos</option>
+            <option value="reativado">Reativados</option>
+            <option value="lost_returned">🔁 Perdidos que Retornaram</option>
+          </select>
 
-          <!-- BOTÃO SINCRONIZAR HISTÓRICO WHATSAPP -->
-          <button onclick="syncWhatsAppHistory()" id="btnSyncHistoryCrm" title="Sincronizar histórico completo de conversas do WhatsApp (Modo Manual)" class="bg-dark-800 hover:bg-dark-750 text-slate-300 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition whitespace-nowrap">
-            <i data-lucide="history" class="w-3.5 h-3.5 text-emerald-400"></i>
-            <span class="hidden sm:inline">Sincronizar Histórico</span>
-          </button>
-
-          <!-- BOTÃO REATIVAR AUTOMAÇÃO EM MASSA -->
-          <button onclick="bulkReactivateAutomation()" id="btnBulkReactivateCrm" title="Reativar Automação IA para todas as conversas do CRM" class="bg-dark-800 hover:bg-dark-750 text-slate-300 border border-slate-700 font-medium px-3 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition whitespace-nowrap">
-            <i data-lucide="zap" class="w-3.5 h-3.5 text-amber-400"></i>
-            <span class="hidden sm:inline">Reativar Automação</span>
-          </button>
-
-          <!-- RECARREGAR -->
-          <button onclick="loadLeads()" title="Atualizar dados" class="p-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300">
-            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
-          </button>
+          <select id="crmOriginFilter" onchange="filterCrmLeads()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Origem: Todas</option>
+            <option value="WhatsApp Automático">WhatsApp Automático</option>
+            <option value="Google Meu Negócio">Google Meu Negócio</option>
+            <option value="Prospecção Ativa">Prospecção Ativa</option>
+            <option value="Site">Site</option>
+            <option value="Indicação">Indicação</option>
+            <option value="Manual">Manual</option>
+          </select>
         </div>
-
       </div>
 
       <!-- ====================================================================== -->
@@ -522,7 +627,7 @@
             </div>
             <span id="colCount-novo" class="text-xs px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-novo" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-novo" data-stage="novo" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'novo')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum atendimento</div>
           </div>
         </div>
@@ -536,7 +641,7 @@
             </div>
             <span id="colCount-qualificacao" class="text-xs px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-qualificacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-qualificacao" data-stage="qualificacao" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'qualificacao')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum atendimento</div>
           </div>
         </div>
@@ -550,7 +655,7 @@
             </div>
             <span id="colCount-manual" class="text-xs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-manual" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-manual" data-stage="manual" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'manual')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum atendimento</div>
           </div>
         </div>
@@ -564,7 +669,7 @@
             </div>
             <span id="colCount-agendado" class="text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-agendado" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-agendado" data-stage="agendado" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'agendado')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum atendimento</div>
           </div>
         </div>
@@ -578,7 +683,7 @@
             </div>
             <span id="colCount-proposta" class="text-xs px-2 py-0.5 rounded-full bg-cyan-500/10 text-cyan-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-proposta" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-proposta" data-stage="proposta" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'proposta')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -592,7 +697,7 @@
             </div>
             <span id="colCount-negociacao" class="text-xs px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-negociacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-negociacao" data-stage="negociacao" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'negociacao')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -606,7 +711,7 @@
             </div>
             <span id="colCount-ganho" class="text-xs px-2 py-0.5 rounded-full bg-lime-500/10 text-lime-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-ganho" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-ganho" data-stage="ganho" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'ganho')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -620,7 +725,7 @@
             </div>
             <span id="colCount-instalacao" class="text-xs px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-instalacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-instalacao" data-stage="instalacao" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'instalacao')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -634,7 +739,7 @@
             </div>
             <span id="colCount-validacao" class="text-xs px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-validacao" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-validacao" data-stage="validacao" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'validacao')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -648,7 +753,7 @@
             </div>
             <span id="colCount-pos_venda" class="text-xs px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-pos_venda" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-pos_venda" data-stage="pos_venda" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'pos_venda')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -662,7 +767,7 @@
             </div>
             <span id="colCount-concluido" class="text-xs px-2 py-0.5 rounded-full bg-purple-500/10 text-purple-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-concluido" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-concluido" data-stage="concluido" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'concluido')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum atendimento</div>
           </div>
         </div>
@@ -676,7 +781,7 @@
             </div>
             <span id="colCount-perdido" class="text-xs px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 font-mono">0</span>
           </div>
-          <div id="kanbanCol-perdido" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px]">
+          <div id="kanbanCol-perdido" data-stage="perdido" ondragover="handleKanbanDragOver(event)" ondragleave="handleKanbanDragLeave(event)" ondrop="handleKanbanDrop(event, 'perdido')" class="p-3 space-y-3 overflow-y-auto flex-1 custom-scrollbar min-h-[160px] transition-colors">
             <div class="text-center text-slate-600 text-xs py-8">Nenhum contato</div>
           </div>
         </div>
@@ -691,12 +796,12 @@
           <table class="w-full text-left text-sm">
             <thead class="bg-dark-800 text-slate-400 text-xs uppercase font-semibold border-b border-slate-800">
               <tr>
-                <th class="px-6 py-4">Cliente / WhatsApp</th>
-                <th class="px-6 py-4">Serviço de Interesse</th>
-                <th class="px-6 py-4">Localização</th>
+                <th class="px-6 py-4">Cliente / WhatsApp / Origem</th>
+                <th class="px-6 py-4">Serviço / Valor</th>
+                <th class="px-6 py-4">Último Contato</th>
                 <th class="px-6 py-4">Modo Atendimento</th>
                 <th class="px-6 py-4">Etapa do Fluxo</th>
-                <th class="px-6 py-4 text-right">Ação / Chat</th>
+                <th class="px-6 py-4 text-right">Ação / 360°</th>
               </tr>
             </thead>
             <tbody id="leadsTableBody" class="divide-y divide-slate-800 text-slate-300">
@@ -2307,6 +2412,236 @@
       </div>
     </section>
 
+    <!-- ======================================================================== -->
+    <!-- ABA: NÃO FECHADOS / ANÁLISE DE PERDAS                                    -->
+    <!-- ======================================================================== -->
+    <section id="tab-losses" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div>
+          <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+            <i data-lucide="trending-down" class="w-5 h-5 text-rose-400"></i>
+            <span>Não Fechados & Análise de Perdas</span>
+          </h3>
+          <p class="text-xs text-slate-400 mt-1">Consulte quem não fechou, entenda o motivo real e reative oportunidades preservando todo o histórico.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="relative w-full sm:w-64">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
+            <input type="text" id="lossesSearchInput" oninput="filterLossesView()" placeholder="Buscar cliente, concorrente..." class="w-full bg-dark-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <select id="lossesReasonFilter" onchange="loadLossesTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Todos os Motivos</option>
+          </select>
+          <label class="inline-flex items-center space-x-2 px-3 py-2 rounded-xl bg-dark-800 border border-slate-700 text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" id="lossesOnlyActiveCheck" onchange="loadLossesTab()" checked class="rounded border-slate-600 text-brand-600 focus:ring-0">
+            <span>Somente em Perdido</span>
+          </label>
+          <button onclick="loadLossesTab()" class="p-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300" title="Atualizar">
+            <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+              <tr>
+                <th class="px-5 py-3.5">Lead / Empresa</th>
+                <th class="px-5 py-3.5">Etapa da Perda</th>
+                <th class="px-5 py-3.5">Motivo & Detalhes</th>
+                <th class="px-5 py-3.5">Concorrente / Valor</th>
+                <th class="px-5 py-3.5">Tempo da Perda / Reativação</th>
+                <th class="px-5 py-3.5 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="lossesTableBody" class="divide-y divide-slate-800 text-slate-300">
+              <tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Carregando perdas...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================== -->
+    <!-- ABA: INSTALAÇÕES & CARTEIRA DE CLIENTES                                  -->
+    <!-- ======================================================================== -->
+    <section id="tab-installations" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+              <i data-lucide="wrench" class="w-5 h-5 text-cyan-400"></i>
+              <span>Instalações & Carteira de Clientes</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Acompanhe tempo exato desde a conclusão, validade de garantias (90d / 12m), contratos SLA e oportunidades de preventiva.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5">
+            <button type="button" onclick="openInstallationModal()" class="bg-cyan-600 hover:bg-cyan-500 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg shadow-cyan-600/20 transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>+ Nova Instalação</span>
+            </button>
+            <button onclick="loadInstallationsTab()" class="p-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-300" title="Atualizar">
+              <i data-lucide="rotate-cw" class="w-4 h-4"></i>
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-slate-800/80">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 absolute left-3 top-2.5 text-slate-400"></i>
+            <input type="text" id="instSearchInput" oninput="loadInstallationsTab()" placeholder="Buscar cliente, projeto, equip..." class="w-full bg-dark-800 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <select id="instMinDaysFilter" onchange="loadInstallationsTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="">Idade da Instalação: Todas</option>
+            <option value="30">Mais de 30 dias</option>
+            <option value="90">Mais de 90 dias</option>
+            <option value="180">Mais de 6 meses</option>
+            <option value="365">Mais de 1 ano</option>
+          </select>
+          <select id="instSlaFilter" onchange="loadInstallationsTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">SLA / Contrato: Todos</option>
+            <option value="with_sla">Com Contrato SLA</option>
+            <option value="without_sla">Sem Contrato SLA (Oportunidade)</option>
+          </select>
+          <select id="instStatusFilter" onchange="loadInstallationsTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Status: Todos</option>
+            <option value="concluida">Concluída</option>
+            <option value="em_andamento">Em Andamento</option>
+            <option value="agendada">Agendada</option>
+            <option value="cancelada">Cancelada</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+              <tr>
+                <th class="px-5 py-3.5">Projeto / Cliente</th>
+                <th class="px-5 py-3.5">Tipo / Faturamento</th>
+                <th class="px-5 py-3.5">Tempo de Instalação</th>
+                <th class="px-5 py-3.5">Garantias (Serv. / Equip.)</th>
+                <th class="px-5 py-3.5">SLA & Preventiva</th>
+                <th class="px-5 py-3.5 text-right">Ações</th>
+              </tr>
+            </thead>
+            <tbody id="installationsTableBody" class="divide-y divide-slate-800 text-slate-300">
+              <tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Carregando instalações...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================== -->
+    <!-- ABA: FORNECEDORES & COMPARADOR DE PREÇOS                                 -->
+    <!-- ======================================================================== -->
+    <section id="tab-suppliers" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+              <i data-lucide="truck" class="w-5 h-5 text-amber-400"></i>
+              <span>Fornecedores, Materiais & Comparador de Preços</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Cadastre distribuidores (automaticamente isentos da IA WhatsApp), categorize materiais e compare preços em tempo real.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openSupplierFullModal()" class="bg-brand-600 hover:bg-brand-500 text-white font-semibold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>+ Novo Fornecedor</span>
+            </button>
+            <button type="button" onclick="openMaterialModal()" class="bg-dark-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition">
+              <i data-lucide="package-plus" class="w-4 h-4 text-cyan-400"></i>
+              <span>+ Novo Material</span>
+            </button>
+            <button type="button" onclick="openSupplierPriceModal()" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3.5 py-2 rounded-xl text-xs flex items-center space-x-1.5 transition">
+              <i data-lucide="tag" class="w-4 h-4"></i>
+              <span>+ Registrar Cotação</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- SUB-ABAS DO MÓDULO FORNECEDORES -->
+        <div class="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-4">
+          <button type="button" onclick="switchSuppliersSubTab('list')" id="supSubBtn-list" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white transition">1. Fornecedores</button>
+          <button type="button" onclick="switchSuppliersSubTab('compare')" id="supSubBtn-compare" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 hover:text-white border border-slate-700 transition">2. Comparador de Preços</button>
+          <button type="button" onclick="switchSuppliersSubTab('ranking')" id="supSubBtn-ranking" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 hover:text-white border border-slate-700 transition">3. Ranking Geral</button>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 1: FORNECEDORES -->
+      <div id="supSubTab-list" class="space-y-4">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <input type="text" id="supFilterSearch" oninput="loadSuppliersTab()" placeholder="Buscar nome, CNPJ, cidade..." class="bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+          <select id="supFilterCategory" onchange="loadSuppliersTab()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Tipo de Material: Todos</option>
+          </select>
+          <label class="inline-flex items-center space-x-2 px-3 py-2 rounded-xl bg-dark-800 border border-slate-700 text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" id="supFilterNfe" onchange="loadSuppliersTab()" class="rounded border-slate-600 text-brand-600 focus:ring-0">
+            <span>Somente Emite NF-e</span>
+          </label>
+          <label class="inline-flex items-center space-x-2 px-3 py-2 rounded-xl bg-dark-800 border border-slate-700 text-xs text-slate-300 cursor-pointer">
+            <input type="checkbox" id="supFilterDirectBilling" onchange="loadSuppliersTab()" class="rounded border-slate-600 text-brand-600 focus:ring-0">
+            <span>Faz Faturamento Direto</span>
+          </label>
+        </div>
+
+        <div id="supFullListContainer" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="col-span-full text-center text-slate-500 text-xs py-10">Carregando fornecedores...</div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 2: COMPARADOR DE PREÇOS POR MATERIAL -->
+      <div id="supSubTab-compare" class="hidden space-y-4">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input type="text" id="compFilterSearch" oninput="loadPriceComparator()" placeholder="Buscar câmera, cabo, NVR, HD, SKU..." class="bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+          <select id="compFilterCategory" onchange="loadPriceComparator()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Todas as Categorias</option>
+          </select>
+          <div class="flex items-center justify-end space-x-2">
+            <input type="text" id="newMatCatName" placeholder="Nova categoria..." class="flex-1 bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+            <button type="button" onclick="createMaterialCategoryQuick()" class="px-3 py-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-brand-300 font-semibold whitespace-nowrap">+ Categoria</button>
+          </div>
+        </div>
+
+        <div id="priceComparatorContainer" class="space-y-4">
+          <div class="text-center text-slate-500 text-xs py-10">Carregando comparador...</div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 3: RANKING GERAL DE FORNECEDORES -->
+      <div id="supSubTab-ranking" class="hidden space-y-4">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <p class="text-xs text-slate-300">Score Composto (0–100): <strong>50% Competitividade Preço</strong> + <strong>20% Qualidade</strong> + <strong>15% Confiabilidade</strong> + <strong>15% NF-e &amp; Faturamento Direto</strong>.</p>
+          <select id="rankFilterCategory" onchange="loadSuppliersRanking()" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-brand-500">
+            <option value="all">Ranking Global (Todas Categorias)</option>
+          </select>
+        </div>
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+                <tr>
+                  <th class="px-5 py-3.5">#</th>
+                  <th class="px-5 py-3.5">Fornecedor</th>
+                  <th class="px-5 py-3.5">Itens #1 Melhor Preço</th>
+                  <th class="px-5 py-3.5">Variação Média</th>
+                  <th class="px-5 py-3.5">Benefícios / Notas</th>
+                  <th class="px-5 py-3.5">Score Composto</th>
+                </tr>
+              </thead>
+              <tbody id="suppliersRankingBody" class="divide-y divide-slate-800 text-slate-300">
+                <tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Calculando ranking...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
   </div>
 
@@ -2412,39 +2747,90 @@
   </div>
 
   <!-- ============================================================================ -->
-  <!-- MODAL: NOVO ATENDIMENTO MANUAL -->
+  <!-- MODAL: NOVO LEAD / ATENDIMENTO MANUAL                                        -->
   <!-- ============================================================================ -->
   <div id="newLeadModal" class="hidden fixed inset-0 z-50 bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl fade-in overflow-hidden">
-      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl fade-in overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
         <h4 class="font-bold text-white text-base flex items-center space-x-2">
-          <i data-lucide="phone-call" class="w-5 h-5 text-emerald-400"></i>
-          <span>Novo Atendimento Manual</span>
+          <i data-lucide="user-plus" class="w-5 h-5 text-emerald-400"></i>
+          <span>Cadastrar Novo Lead no CRM</span>
         </h4>
         <button onclick="closeNewLeadModal()" class="p-2 text-slate-400 hover:text-white rounded-lg">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
-      <form onsubmit="handleCreateManualLead(event)" class="p-6 space-y-4">
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Número de WhatsApp (com DDD)</label>
-          <input type="text" id="newLeadPhone" required placeholder="Ex: 31983525816" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Nome do Cliente</label>
-          <input type="text" id="newLeadName" placeholder="Ex: Rodrigo Mendonça" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
-        </div>
-
-        <div class="grid grid-cols-2 gap-4">
+      <form onsubmit="handleCreateManualLead(event)" class="p-6 space-y-4 overflow-y-auto custom-scrollbar">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">WhatsApp / Telefone (DDD) *</label>
+            <input type="text" id="newLeadPhone" required placeholder="Ex: 31983579692" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Nome Completo *</label>
+            <input type="text" id="newLeadName" required placeholder="Ex: Rodrigo Mendonça" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Empresa / Condomínio</label>
+            <input type="text" id="newLeadEmpresa" placeholder="Ex: Clínica OdontoBH" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">CPF ou CNPJ</label>
+            <input type="text" id="newLeadCpfCnpj" placeholder="Opcional (validado)" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">E-mail</label>
+            <input type="email" id="newLeadEmail" placeholder="contato@empresa.com.br" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Segmento</label>
+            <select id="newLeadSegmento" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+              <option value="Residencial">Residencial</option>
+              <option value="Comércio">Comércio</option>
+              <option value="Clínica">Clínica</option>
+              <option value="Condomínio">Condomínio</option>
+              <option value="Galpão/Indústria">Galpão/Indústria</option>
+              <option value="Escritório">Escritório</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Origem do Lead</label>
+            <select id="newLeadOrigem" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+              <option value="Prospecção Ativa">Prospecção Ativa</option>
+              <option value="Google Meu Negócio">Google Meu Negócio</option>
+              <option value="Indicação">Indicação</option>
+              <option value="Site">Site</option>
+              <option value="Manual" selected>Manual</option>
+              <option value="WhatsApp Automático">WhatsApp Automático</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Valor Estimado (R$)</label>
+            <input type="number" step="0.01" min="0" id="newLeadValor" placeholder="Ex: 3800.00" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Cidade / Bairro</label>
+            <input type="text" id="newLeadBairro" placeholder="Ex: Barreiro, Belo Horizonte" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Etapa Inicial</label>
+            <select id="newLeadEtapa" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
+              <option value="novo" selected>1. Novo</option>
+              <option value="qualificacao">2. Qualificação</option>
+              <option value="manual">3. Atendimento Manual</option>
+              <option value="agendado">4. Agendado</option>
+              <option value="proposta">5. Proposta</option>
+            </select>
+          </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Serviço de Interesse</label>
-            <input type="text" id="newLeadServico" placeholder="Ex: Câmeras CFTV" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+            <input type="text" id="newLeadServico" placeholder="Ex: Câmeras CFTV IP 8 canais" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
           </div>
           <div>
             <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Urgência</label>
-            <select id="newLeadUrgencia" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-brand-500">
+            <select id="newLeadUrgencia" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-brand-500">
               <option value="alta">Alta</option>
               <option value="media" selected>Média</option>
               <option value="baixa">Baixa</option>
@@ -2454,14 +2840,19 @@
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Primeira Mensagem (Dispara no WhatsApp)</label>
-          <textarea id="newLeadInitialMsg" rows="3" placeholder="Ex: Olá Rodrigo, tudo bem? Somos da equipe técnica e vimos o seu interesse..." class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-brand-500"></textarea>
+          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Observações Técnicas / Notas</label>
+          <textarea id="newLeadObs" rows="2" placeholder="Infraestrutura, quantidade de câmeras, local do rack..." class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-brand-500"></textarea>
         </div>
 
-        <div class="pt-2 flex justify-end space-x-3">
-          <button type="button" onclick="closeNewLeadModal()" class="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 text-sm hover:bg-dark-800">Cancelar</button>
-          <button type="submit" id="btnSubmitNewLead" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm flex items-center space-x-2">
-            <span>Iniciar Atendimento</span>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Primeira Mensagem WhatsApp (Opcional)</label>
+          <textarea id="newLeadInitialMsg" rows="2" placeholder="Se preenchido, envia imediatamente no WhatsApp..." class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-brand-500"></textarea>
+        </div>
+
+        <div class="pt-2 flex justify-end space-x-3 border-t border-slate-800">
+          <button type="button" onclick="closeNewLeadModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-sm hover:bg-dark-800">Cancelar</button>
+          <button type="submit" id="btnSubmitNewLead" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-medium text-sm flex items-center space-x-2">
+            <span>Salvar Lead no CRM</span>
             <i data-lucide="check" class="w-4 h-4"></i>
           </button>
         </div>
@@ -3502,6 +3893,335 @@
             <i data-lucide="send" class="w-4 h-4"></i>
             <span>Enviar Arquivo</span>
           </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============================================================================ -->
+  <!-- MODAIS NATIVOS: PERDA OBRIGATÓRIA, FICHA 360°, INSTALAÇÕES E FORNECEDORES    -->
+  <!-- ============================================================================ -->
+  <div id="mandatoryLossModal" class="hidden fixed inset-0 z-[70] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-rose-500/30 rounded-2xl w-full max-w-lg shadow-2xl fade-in overflow-hidden">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between bg-rose-500/5">
+        <h4 class="font-bold text-white text-base flex items-center space-x-2">
+          <i data-lucide="alert-triangle" class="w-5 h-5 text-rose-400"></i>
+          <span>Registrar Motivo da Perda (Obrigatório)</span>
+        </h4>
+        <button type="button" onclick="cancelMandatoryLossModal()" class="p-2 text-slate-400 hover:text-white rounded-lg">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form onsubmit="submitMandatoryLossModal(event)" class="p-6 space-y-4">
+        <p class="text-xs text-slate-300">Para mover <strong id="lossModalLeadName" class="text-white">este lead</strong> para <strong>Perdido</strong>, informe o motivo real para alimentar a análise estratégica.</p>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Motivo da Perda *</label>
+          <select id="lossModalReason" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-rose-500">
+            <option value="">Selecione um motivo...</option>
+            <option value="Preço / Orçamento alto">Preço / Orçamento alto</option>
+            <option value="Fechou com concorrente">Fechou com concorrente</option>
+            <option value="Parou de responder / Sumiu">Parou de responder / Sumiu</option>
+            <option value="Projeto adiado / Sem urgência">Projeto adiado / Sem urgência</option>
+            <option value="Fora da área de atendimento">Fora da área de atendimento</option>
+            <option value="Fora do perfil (buscava kit básico barato)">Fora do perfil (buscava kit básico barato)</option>
+            <option value="Condição de pagamento">Condição de pagamento</option>
+            <option value="Outro">Outro</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Detalhes / O que aconteceu *</label>
+          <textarea id="lossModalDetails" rows="3" required placeholder="Descreva objetivamente por que o cliente não fechou..." class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-sm text-white focus:outline-none focus:border-rose-500"></textarea>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Concorrente (Opcional)</label>
+            <input type="text" id="lossModalCompetitor" placeholder="Com quem fechou?" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Tentar Reativar Em</label>
+            <input type="date" id="lossModalReactivateAt" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none">
+          </div>
+        </div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="cancelMandatoryLossModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs hover:bg-dark-800">Cancelar e Reverter</button>
+          <button type="submit" id="btnConfirmLoss" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs shadow-lg">Confirmar Perda</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL FICHA 360° DO LEAD / CLIENTE -->
+  <div id="lead360Modal" class="hidden fixed inset-0 z-50 bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-4xl h-[90vh] flex flex-col shadow-2xl fade-in overflow-hidden">
+      <div class="p-5 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-dark-850 shrink-0">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h4 id="l360Title" class="font-bold text-white text-base truncate">Ficha 360° do Lead</h4>
+            <span id="l360ContactBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border"></span>
+            <span id="l360BotBadge" class="text-[10px] font-bold px-2.5 py-0.5 rounded-full border"></span>
+          </div>
+          <p id="l360Subtitle" class="text-xs text-slate-400 mt-1"></p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onclick="quickLogContact360()" class="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30 text-xs font-semibold">+ Registrar Contato</button>
+          <button type="button" onclick="openInstallFrom360()" class="px-3 py-1.5 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 text-cyan-300 border border-cyan-500/30 text-xs font-semibold">+ Ganho / Instalação</button>
+          <button type="button" onclick="markLostFrom360()" class="px-3 py-1.5 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border border-rose-500/30 text-xs font-semibold">Marcar Perdido</button>
+          <button type="button" onclick="openWhatsAppFrom360()" class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold">WhatsApp</button>
+          <button type="button" onclick="closeLead360Modal()" class="p-2 text-slate-400 hover:text-white rounded-lg"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+      </div>
+
+      <div class="px-5 pt-3 border-b border-slate-800 flex flex-wrap gap-2 shrink-0">
+        <button type="button" onclick="switchLead360Tab('dados')" id="l360TabBtn-dados" class="px-3.5 py-2 rounded-t-xl text-xs font-bold bg-dark-800 text-white border-b-2 border-brand-500">Dados & Qualificação</button>
+        <button type="button" onclick="switchLead360Tab('timeline')" id="l360TabBtn-timeline" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Timeline de Interações</button>
+        <button type="button" onclick="switchLead360Tab('installations')" id="l360TabBtn-installations" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Instalações & Pós-Venda</button>
+        <button type="button" onclick="switchLead360Tab('losses')" id="l360TabBtn-losses" class="px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white">Histórico de Perdas</button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-6 custom-scrollbar space-y-5">
+        <div id="l360Tab-dados">
+          <form onsubmit="saveLead360Profile(event)" class="space-y-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Nome Completo</label><input type="text" id="l360Nome" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Empresa / Condomínio</label><input type="text" id="l360Empresa" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">CPF / CNPJ</label><input type="text" id="l360CpfCnpj" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">E-mail</label><input type="email" id="l360Email" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Segmento</label><input type="text" id="l360Segmento" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Origem</label><select id="l360Origem" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"><option value="WhatsApp Automático">WhatsApp Automático</option><option value="Google Meu Negócio">Google Meu Negócio</option><option value="Prospecção Ativa">Prospecção Ativa</option><option value="Site">Site</option><option value="Indicação">Indicação</option><option value="Manual">Manual</option></select></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Cidade / Bairro / Endereço</label><input type="text" id="l360Cidade" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Valor Estimado (R$)</label><input type="number" step="0.01" min="0" id="l360Valor" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+              <div><label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Próximo Follow-up</label><input type="date" id="l360NextFollowup" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Tags (separadas por vírgula)</label>
+              <input type="text" id="l360Tags" placeholder="Ex: CFTV IP, Urgente, Condomínio" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-slate-400 uppercase mb-1">Observações Técnicas</label>
+              <textarea id="l360Obs" rows="3" class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-xs text-white"></textarea>
+            </div>
+            <div id="l360QualDataBox" class="p-3.5 rounded-xl bg-dark-800/70 border border-slate-700 text-xs text-slate-300 space-y-1"></div>
+            <div class="flex justify-end">
+              <button type="submit" id="btnSaveLead360" class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs shadow">Salvar Ficha 360°</button>
+            </div>
+          </form>
+        </div>
+
+        <div id="l360Tab-timeline" class="hidden space-y-4">
+          <div class="p-4 rounded-xl bg-dark-800/70 border border-slate-700 space-y-3">
+            <h5 class="text-xs font-bold text-white uppercase">Nova Atividade / Contato Manual</h5>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <select id="l360ActType" class="bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+                <option value="call">Ligação Telefônica</option>
+                <option value="visit">Visita Técnica</option>
+                <option value="proposal">Envio de Orçamento / Proposta</option>
+                <option value="whatsapp_outbound">Contato WhatsApp</option>
+                <option value="note">Anotação Interna</option>
+              </select>
+              <input type="text" id="l360ActTitle" placeholder="Resumo do contato (ex: Orçamento enviado)" class="sm:col-span-2 bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+            </div>
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <input type="text" id="l360ActDesc" placeholder="Detalhes opcionais..." class="flex-1 bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+              <button type="button" onclick="addActivity360()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold whitespace-nowrap">Registrar Atividade</button>
+            </div>
+          </div>
+          <div id="l360TimelineList" class="space-y-2.5"></div>
+        </div>
+
+        <div id="l360Tab-installations" class="hidden space-y-3">
+          <div class="flex justify-between items-center">
+            <h5 class="text-xs font-bold text-white uppercase">Instalações Vinculadas a Este Cliente</h5>
+            <button type="button" onclick="openInstallFrom360()" class="px-3 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold">+ Registrar Instalação</button>
+          </div>
+          <div id="l360InstallationsList" class="space-y-3"></div>
+        </div>
+
+        <div id="l360Tab-losses" class="hidden space-y-3">
+          <div id="l360LossesList" class="space-y-3"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL NOVA / EDITAR INSTALAÇÃO -->
+  <div id="installationModal" class="hidden fixed inset-0 z-[60] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl fade-in overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <h4 id="instModalTitle" class="font-bold text-white text-base flex items-center space-x-2">
+          <i data-lucide="wrench" class="w-5 h-5 text-cyan-400"></i>
+          <span>Registrar Instalação / Pós-Venda</span>
+        </h4>
+        <button type="button" onclick="closeInstallationModal()" class="p-2 text-slate-400 hover:text-white rounded-lg"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form onsubmit="saveInstallationForm(event)" class="p-6 space-y-4 overflow-y-auto custom-scrollbar">
+        <input type="hidden" id="instFormId">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Lead / Cliente</label>
+            <select id="instFormSessionId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Título do Projeto *</label>
+            <input type="text" id="instFormTitle" required placeholder="Ex: CFTV IP 8 Câmeras + Organização de Rack" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Tipo de Serviço</label>
+            <select id="instFormServiceType" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+              <option value="Instalação CFTV IP">Instalação CFTV IP</option>
+              <option value="Instalação CFTV HD">Instalação CFTV HD</option>
+              <option value="Resgate/Revitalização">Resgate/Revitalização</option>
+              <option value="Cabeamento/Rede">Cabeamento/Rede</option>
+              <option value="Combo CFTV + Rede">Combo CFTV + Rede</option>
+              <option value="Controle de Acesso">Controle de Acesso</option>
+              <option value="Manutenção Corretiva">Manutenção Corretiva</option>
+              <option value="Outro">Outro</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Status</label>
+            <select id="instFormStatus" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+              <option value="concluida">Concluída</option>
+              <option value="em_andamento">Em Andamento</option>
+              <option value="agendada">Agendada</option>
+              <option value="cancelada">Cancelada</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Data de Conclusão / Entrega</label>
+            <input type="date" id="instFormInstalledAt" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Faturamento Equipamentos</label>
+            <select id="instFormBillingMode" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white">
+              <option value="Faturamento Direto">Faturamento Direto</option>
+              <option value="Fornecido pela Empresa">Fornecido pela Empresa</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Valor Mão de Obra / Projeto (R$)</label>
+            <input type="number" step="0.01" min="0" id="instFormServiceValue" placeholder="Ex: 2400.00" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Próxima Manutenção Preventiva</label>
+            <input type="date" id="instFormNextPrev" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white">
+          </div>
+          <div class="sm:col-span-2 flex flex-wrap items-center gap-4 p-3 rounded-xl bg-dark-800/70 border border-slate-700">
+            <label class="inline-flex items-center space-x-2 text-xs text-white cursor-pointer">
+              <input type="checkbox" id="instFormHasSla" class="rounded border-slate-600 text-cyan-500 focus:ring-0">
+              <span>Possui Contrato Mensal SLA / Manutenção Recorrente</span>
+            </label>
+            <input type="number" step="0.01" min="0" id="instFormSlaValue" placeholder="Mensalidade SLA (R$)" class="bg-dark-850 border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white w-44">
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Resumo Técnico de Equipamentos</label>
+          <input type="text" id="instFormEquipment" placeholder="Ex: 8 câmeras IP 2MP, NVR 8ch, HD 2TB Purple, Switch PoE 8p" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white">
+        </div>
+        <div>
+          <label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Observações Técnicas (Rack, Topologia — sem senhas em texto claro)</label>
+          <textarea id="instFormNotes" rows="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl p-3 text-xs text-white"></textarea>
+        </div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeInstallationModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs hover:bg-dark-800">Cancelar</button>
+          <button type="submit" id="btnSaveInstallation" class="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs shadow">Salvar Instalação</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL COMPLETO DE FORNECEDOR -->
+  <div id="supplierFullModal" class="hidden fixed inset-0 z-[60] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-3xl shadow-2xl fade-in overflow-hidden max-h-[92vh] flex flex-col">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <h4 id="supModalTitle" class="font-bold text-white text-base flex items-center space-x-2">
+          <i data-lucide="truck" class="w-5 h-5 text-amber-400"></i>
+          <span>Cadastro Completo de Fornecedor</span>
+        </h4>
+        <button type="button" onclick="closeSupplierFullModal()" class="p-2 text-slate-400 hover:text-white rounded-lg"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form onsubmit="saveFullSupplierForm(event)" class="p-6 space-y-4 overflow-y-auto custom-scrollbar">
+        <input type="hidden" id="supFormId">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Nome / Consultor *</label><input type="text" id="supFormNome" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">WhatsApp (DDD + Nº) *</label><input type="text" id="supFormTelefone" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Nome Fantasia / Empresa</label><input type="text" id="supFormFantasia" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Razão Social</label><input type="text" id="supFormRazao" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">CNPJ</label><input type="text" id="supFormCnpj" placeholder="00.000.000/0000-00" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Inscrição Estadual</label><input type="text" id="supFormIe" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Cidade</label><input type="text" id="supFormCidade" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">UF</label><input type="text" id="supFormUf" maxlength="2" placeholder="MG" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white uppercase"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Vendedor Responsável</label><input type="text" id="supFormVendedor" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">E-mail</label><input type="email" id="supFormEmail" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Site</label><input type="text" id="supFormSite" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Condições de Pagamento</label><input type="text" id="supFormPayment" placeholder="Pix, Boleto 28d..." class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Prazo Entrega (dias)</label><input type="number" min="0" id="supFormDeliveryDays" value="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Pedido Mínimo (R$)</label><input type="number" min="0" step="0.01" id="supFormMinOrder" value="0" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Qualid. (1-5)</label><input type="number" min="1" max="5" step="0.5" id="supFormQuality" value="4.5" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white"></div>
+            <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Conf. (1-5)</label><input type="number" min="1" max="5" step="0.5" id="supFormReliability" value="4.5" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white"></div>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-4 p-3 rounded-xl bg-dark-800/70 border border-slate-700 text-xs text-slate-200">
+          <label class="inline-flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="supFormNfe" checked class="rounded border-slate-600 text-brand-600"><span>Emite NF-e</span></label>
+          <label class="inline-flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="supFormDirectBilling" class="rounded border-slate-600 text-brand-600"><span>Faturamento Direto ao Cliente</span></label>
+          <label class="inline-flex items-center space-x-2 cursor-pointer"><input type="checkbox" id="supFormPickup" checked class="rounded border-slate-600 text-brand-600"><span>Retirada Local Disponível</span></label>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1.5">Tipos de Materiais Atendidos</label>
+          <div id="supFormCategoriesChecks" class="grid grid-cols-2 sm:grid-cols-3 gap-2 p-3 rounded-xl bg-dark-800/60 border border-slate-700 max-h-36 overflow-y-auto custom-scrollbar text-xs"></div>
+        </div>
+        <div><label class="block text-[11px] font-semibold text-slate-300 uppercase mb-1">Observações Comerciais</label><textarea id="supFormObs" rows="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl p-2.5 text-xs text-white"></textarea></div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeSupplierFullModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs hover:bg-dark-800">Cancelar</button>
+          <button type="submit" id="btnSaveFullSupplier" class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs shadow">Salvar Fornecedor</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL NOVO MATERIAL -->
+  <div id="materialModal" class="hidden fixed inset-0 z-[60] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl fade-in overflow-hidden">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <h4 class="font-bold text-white text-base">Cadastrar Material / Equipamento</h4>
+        <button type="button" onclick="closeMaterialModal()" class="p-2 text-slate-400 hover:text-white rounded-lg"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form onsubmit="saveMaterialForm(event)" class="p-6 space-y-4">
+        <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Nome Padronizado do Item *</label><input type="text" id="matFormName" required placeholder="Ex: Câmera Dome IP 2MP PoE" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-white"></div>
+        <div class="grid grid-cols-2 gap-3.5">
+          <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Tipo / Categoria</label><select id="matFormCategoryId" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></select></div>
+          <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Unidade</label><select id="matFormUnit" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"><option value="un">un (Unidade)</option><option value="caixa">caixa</option><option value="metro">metro</option><option value="diária">diária</option><option value="kit">kit</option></select></div>
+          <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Marca</label><input type="text" id="matFormBrand" placeholder="Hikvision, Intelbras..." class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Modelo / SKU</label><input type="text" id="matFormSku" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+        </div>
+        <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Especificação Resumida</label><input type="text" id="matFormSpec" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeMaterialModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs">Cancelar</button>
+          <button type="submit" id="btnSaveMaterial" class="px-5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-bold text-xs">Salvar Material</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL COTAÇÃO DE PREÇO POR FORNECEDOR -->
+  <div id="supplierPriceModal" class="hidden fixed inset-0 z-[65] bg-dark-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl fade-in overflow-hidden">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between">
+        <h4 class="font-bold text-white text-base">Registrar / Atualizar Cotação de Preço</h4>
+        <button type="button" onclick="closeSupplierPriceModal()" class="p-2 text-slate-400 hover:text-white rounded-lg"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <form onsubmit="saveSupplierPriceForm(event)" class="p-6 space-y-4">
+        <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Material *</label><select id="spFormMaterialId" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></select></div>
+        <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Fornecedor *</label><select id="spFormSupplierId" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></select></div>
+        <div class="grid grid-cols-3 gap-3">
+          <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Preço Unit. (R$) *</label><input type="number" step="0.01" min="0" required id="spFormPrice" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Qtd. Mínima</label><input type="number" step="1" min="1" id="spFormMinQty" value="1" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+          <div class="flex items-end pb-2"><label class="inline-flex items-center space-x-2 text-xs text-white cursor-pointer"><input type="checkbox" id="spFormInStock" checked class="rounded border-slate-600 text-emerald-500"><span>Em estoque</span></label></div>
+        </div>
+        <div><label class="block text-xs font-semibold text-slate-300 uppercase mb-1">Observação da Cotação</label><input type="text" id="spFormNotes" placeholder="Ex: Preço para pagamento à vista / faturamento direto" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white"></div>
+        <div class="pt-3 border-t border-slate-800 flex justify-end space-x-3">
+          <button type="button" onclick="closeSupplierPriceModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs">Cancelar</button>
+          <button type="submit" id="btnSaveSupplierPrice" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Salvar Cotação</button>
         </div>
       </form>
     </div>
@@ -5197,9 +5917,12 @@
       }
       document.getElementById(`tab-${tab}`)?.classList.remove('hidden');
 
-      if (tab === 'crm') loadLeads();
+      if (tab === 'crm') { loadLeads(); loadCrmDashboard(); }
       if (tab === 'atendimentos') loadAtendimentos();
       if (tab === 'appointments') loadAppointments();
+      if (tab === 'losses') loadLossesTab();
+      if (tab === 'installations') loadInstallationsTab();
+      if (tab === 'suppliers') loadSuppliersTabModule();
       if (tab === 'team') {
         loadDepartments().then(renderTeamDepts);
         loadTeamUsers();
@@ -5333,6 +6056,7 @@
 
         updateUnreadBadges();
         renderCrmLeads();
+        loadCrmDashboard().catch(() => {});
       } catch (e) {
         console.error('Erro ao carregar leads:', e);
       }
@@ -5345,15 +6069,31 @@
     function getFilteredLeads() {
       const search = (document.getElementById('crmSearchInput')?.value || '').toLowerCase().trim();
       const statusFilter = document.getElementById('crmStatusFilter')?.value || 'all';
+      const ageFilter = document.getElementById('crmContactAgeFilter')?.value || 'all';
+      const lifecycleFilter = document.getElementById('crmLifecycleFilter')?.value || 'all';
+      const originFilter = document.getElementById('crmOriginFilter')?.value || 'all';
 
       return allLeadsCache.filter(lead => {
         const name = (lead.nome_cliente || lead.client_name || '').toLowerCase();
-        const phone = (lead.telefone_real || lead.telefone || lead.remote_jid || '').replace(/\D/g, '');
+        const empresa = (lead.empresa || '').toLowerCase();
+        const doc = (lead.cpf_cnpj || '').replace(/\D/g, '');
+        const phone = (lead.telefone_real || lead.telefone || lead.telefone_normalizado || lead.remote_jid || '').replace(/\D/g, '');
         const servico = (lead.dados_lead?.servico || '').toLowerCase();
-        const endereco = (lead.dados_lead?.bairro_cidade || lead.customer_endereco || '').toLowerCase();
+        const endereco = (lead.cidade_bairro || lead.dados_lead?.bairro_cidade || lead.customer_endereco || '').toLowerCase();
         const etapa = (lead.etapa_funil || 'novo').toLowerCase();
+        const origem = (lead.origem || 'WhatsApp Automático');
+        const lifecycle = (lead.lifecycle_status || 'ativo');
+        const ageHours = Number(lead.contact_age?.hours ?? 0);
+        const ageDays = Number(lead.contact_age?.days ?? 0);
 
-        const matchesSearch = !search || name.includes(search) || phone.includes(search) || servico.includes(search) || endereco.includes(search);
+        const matchesSearch = !search ||
+          name.includes(search) ||
+          empresa.includes(search) ||
+          (doc && doc.includes(search.replace(/\D/g, '') || '__none__')) ||
+          phone.includes(search) ||
+          servico.includes(search) ||
+          endereco.includes(search);
+
         let matchesStatus = true;
         if (statusFilter === 'nao_lidas') {
           matchesStatus = !!lead.has_unread;
@@ -5361,8 +6101,40 @@
           matchesStatus = etapa === statusFilter;
         }
 
-        return matchesSearch && matchesStatus;
+        let matchesAge = true;
+        if (ageFilter === 'lt24h') matchesAge = ageHours < 24;
+        else if (ageFilter === '1to3d') matchesAge = ageHours >= 24 && ageDays <= 3;
+        else if (ageFilter === 'gt24h') matchesAge = ageHours >= 24;
+        else if (ageFilter === 'gt3d') matchesAge = ageDays > 3;
+        else if (ageFilter === 'gt7d') matchesAge = ageDays > 7;
+
+        let matchesLifecycle = true;
+        if (lifecycleFilter === 'lost_returned') matchesLifecycle = Boolean(lead.lost_returned_contact);
+        else if (lifecycleFilter !== 'all') matchesLifecycle = lifecycle === lifecycleFilter;
+
+        let matchesOrigin = true;
+        if (originFilter !== 'all') matchesOrigin = origem === originFilter;
+
+        return matchesSearch && matchesStatus && matchesAge && matchesLifecycle && matchesOrigin;
       });
+    }
+
+    function getContactAgeBadgeHtml(lead) {
+      const age = lead.contact_age || { label: 'Sem contato', level: 'yellow' };
+      const styles = {
+        green: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        yellow: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+        red: 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+      };
+      const cls = styles[age.level] || styles.yellow;
+      const dot = age.level === 'green' ? 'bg-emerald-400' : (age.level === 'red' ? 'bg-rose-400 animate-pulse' : 'bg-amber-400');
+      return `<span title="Tempo desde o último contato" class="inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${cls}"><span class="w-1.5 h-1.5 rounded-full ${dot}"></span><span>${escapeHtml(age.label)}</span></span>`;
+    }
+
+    function formatBRL(val) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return 'R$ 0,00';
+      return n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     }
 
     function renderCrmLeads() {
@@ -5422,39 +6194,45 @@
           const urgClass = urgClasses[urgencia] || urgClasses['media'];
 
           return `
-            <div class="bg-dark-800 border ${lead.has_unread ? 'border-l-4 border-l-emerald-500 bg-emerald-950/15 border-slate-700/80' : 'border-slate-700/80'} rounded-xl p-3.5 space-y-2.5 shadow-md hover:border-slate-600 transition">
-              <div class="flex items-start justify-between">
-                <div>
-                  <div class="flex items-center space-x-1.5">
+            <div draggable="true" ondragstart="handleKanbanDragStart(event, '${escapeJsArg(lead.id)}', '${escapeJsArg(lead.etapa_funil || 'novo')}')" class="bg-dark-800 border ${lead.has_unread ? 'border-l-4 border-l-emerald-500 bg-emerald-950/15 border-slate-700/80' : 'border-slate-700/80'} rounded-xl p-3.5 space-y-2.5 shadow-md hover:border-slate-600 transition cursor-grab active:cursor-grabbing">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="flex items-center space-x-1.5 flex-wrap gap-y-1">
                     ${lead.has_unread ? '<span class="relative flex h-2.5 w-2.5 shrink-0" title="Mensagem nova não lida"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span></span>' : ''}
-                    <h5 class="font-bold text-white text-xs leading-tight ${display.phoneText ? 'font-mono' : ''}">${escapeHtml(display.primaryText)}</h5>
+                    <h5 class="font-bold text-white text-xs leading-tight truncate ${display.phoneText ? 'font-mono' : ''}">${escapeHtml(display.primaryText)}</h5>
                     ${lead.has_unread ? '<span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0">Não lida</span>' : ''}
+                    ${lead.lost_returned_contact ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0" title="Lead marcado como perdido enviou nova mensagem">🔁 Retornou Contato</span>' : ''}
                     ${lead.pending_after_hours_followup && !isManual ? '<span title="A automação iniciará o atendimento assim que abrir o expediente" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30 shrink-0">🕒 Expediente</span>' : ''}
                   </div>
+                  ${lead.empresa ? `<p class="text-[11px] font-semibold text-brand-300 mt-0.5 truncate">${escapeHtml(lead.empresa)}</p>` : ''}
                   ${display.secondaryText ? `<p class="text-[11px] text-slate-300 mt-0.5 truncate">${escapeHtml(display.secondaryText)}</p>` : ''}
                 </div>
-                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${urgClass}">
+                <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border shrink-0 ${urgClass}">
                   ${urgencia}
                 </span>
               </div>
 
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${getContactAgeBadgeHtml(lead)}
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-dark-850 text-slate-300 border border-slate-700">${escapeHtml(lead.origem || 'WhatsApp Automático')}</span>
+                ${lead.valor_estimado ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">${formatBRL(lead.valor_estimado)}</span>` : ''}
+              </div>
+
               <div class="text-xs text-slate-300">
                 <p class="truncate"><span class="text-slate-500">Serviço:</span> ${dados.servico ? escapeHtml(dados.servico) : '<span class="text-slate-500 italic">Em sondagem</span>'}</p>
-                ${dados.bairro_cidade ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Local:</span> ${escapeHtml(dados.bairro_cidade)}</p>` : ''}
-                ${dados.tipo_imovel ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Imóvel:</span> ${escapeHtml(dados.tipo_imovel)}</p>` : ''}
-                ${dados.principal_preocupacao ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Foco:</span> ${escapeHtml(dados.principal_preocupacao)}</p>` : ''}
-                ${dados.faixa_investimento ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Investimento:</span> ${escapeHtml(dados.faixa_investimento)}</p>` : ''}
-                ${lead.lead_score > 0 ? `<p class="text-[10px] text-emerald-400 font-semibold mt-1">Score de Qualificação: ${lead.lead_score}%</p>` : ''}
+                ${(lead.cidade_bairro || dados.bairro_cidade) ? `<p class="text-[11px] text-slate-400 truncate mt-0.5"><span class="text-slate-500">Local:</span> ${escapeHtml(lead.cidade_bairro || dados.bairro_cidade)}</p>` : ''}
+                ${lead.motivo_perda && lead.etapa_funil === 'perdido' ? `<p class="text-[10px] text-rose-400 truncate mt-0.5"><span class="text-rose-500 font-semibold">Perda:</span> ${escapeHtml(lead.motivo_perda)}</p>` : ''}
+                ${lead.lead_score > 0 ? `<p class="text-[10px] text-emerald-400 font-semibold mt-1">Score Qualificação: ${lead.lead_score}%</p>` : ''}
               </div>
 
               <!-- STATUS IA / MANUAL -->
               <div class="flex items-center justify-between text-[11px] pt-1 border-t border-slate-700/60">
                 <button onclick="toggleAi('${lead.id}', '${isManual ? 'automacao' : 'manual'}')" title="Clique para alternar modo deste cliente" class="inline-flex items-center space-x-1.5 px-2 py-0.5 rounded-full border transition ${isManual ? 'text-amber-300 bg-amber-500/10 border-amber-500/30' : 'text-emerald-300 bg-emerald-500/10 border-emerald-500/30'}">
                   <span class="w-1.5 h-1.5 rounded-full ${isManual ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'}"></span>
-                  <span>${isManual ? '👤 Manual' : '🤖 Automação IA'}</span>
+                  <span>${isManual ? '👤 Manual' : '🤖 IA'}</span>
                 </button>
 
-                <select onchange="updateLeadStage('${lead.id}', this.value)" class="bg-dark-850 border border-slate-700 rounded-lg px-2 py-0.5 text-[10px] text-slate-300 focus:outline-none">
+                <select onchange="handleStageSelectChange(this, '${lead.id}', '${lead.etapa_funil || 'novo'}')" class="bg-dark-850 border border-slate-700 rounded-lg px-2 py-0.5 text-[10px] text-slate-300 focus:outline-none">
                   <option value="novo" ${lead.etapa_funil === 'novo' ? 'selected' : ''}>1. Novo</option>
                   <option value="qualificacao" ${lead.etapa_funil === 'qualificacao' ? 'selected' : ''}>2. Em IA</option>
                   <option value="manual" ${lead.etapa_funil === 'manual' ? 'selected' : ''}>3. Manual</option>
@@ -5474,13 +6252,13 @@
               <div class="flex items-center space-x-1.5 pt-1">
                 <button onclick="openChatModal('${escapeJsArg(lead.id)}', '${escapeJsArg(lead.client_name)}', '${escapeJsArg(phone)}', '${escapeJsArg(lead.remote_jid)}', ${isManual})" class="flex-1 bg-brand-600/20 hover:bg-brand-600/30 text-brand-300 border border-brand-500/30 py-1.5 px-2 rounded-lg text-xs font-semibold flex items-center justify-center space-x-1 transition">
                   <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
-                  <span>Abrir Chat</span>
+                  <span>Chat</span>
                 </button>
-                <button onclick="toggleAi('${lead.id}', '${isManual ? 'automacao' : 'manual'}')" title="${isManual ? 'Mudar para Automação (IA)' : 'Mudar para Atendimento Manual'}" class="px-2 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center space-x-1 transition ${isManual ? 'text-emerald-300 border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20' : 'text-amber-300 border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20'}">
-                  <i data-lucide="${isManual ? 'bot' : 'user-check'}" class="w-3.5 h-3.5"></i>
-                  <span>${isManual ? 'Ativar IA' : 'Manual'}</span>
+                <button onclick="openLead360Modal('${escapeJsArg(lead.id)}')" class="px-2.5 py-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 text-[11px] font-semibold flex items-center space-x-1 transition" title="Ficha 360° Completa">
+                  <i data-lucide="id-card" class="w-3.5 h-3.5"></i>
+                  <span>360°</span>
                 </button>
-                <button onclick="openDossierModal('${escapeJsArg(lead.remote_jid)}', '${escapeJsArg(lead.client_name)}', '${escapeJsArg(phone)}')" title="Dossiê do Cliente" class="p-1.5 rounded-lg border border-slate-700 hover:bg-dark-700 text-slate-400 hover:text-brand-400">
+                <button onclick="openDossierModal('${escapeJsArg(lead.remote_jid)}', '${escapeJsArg(lead.client_name)}', '${escapeJsArg(phone)}')" title="Memória IA" class="p-1.5 rounded-lg border border-slate-700 hover:bg-dark-700 text-slate-400 hover:text-brand-400">
                   <i data-lucide="brain" class="w-3.5 h-3.5"></i>
                 </button>
               </div>
@@ -5503,29 +6281,31 @@
           return `
             <tr class="hover:bg-dark-800/50 transition ${lead.has_unread ? 'bg-emerald-950/10' : ''}">
               <td class="px-6 py-4">
-                <div class="font-medium text-white flex items-center space-x-2">
+                <div class="font-medium text-white flex items-center space-x-2 flex-wrap gap-y-1">
                   ${lead.has_unread ? '<span class="relative flex h-2.5 w-2.5 shrink-0" title="Mensagem nova não lida"><span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span><span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span></span>' : ''}
                   <span class="${display.phoneText ? 'font-mono' : ''}">${escapeHtml(display.primaryText)}</span>
+                  ${lead.lost_returned_contact ? '<span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">🔁 Retornou Contato</span>' : ''}
                   ${lead.has_unread ? '<span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Nova</span>' : ''}
-                  ${lead.pending_after_hours_followup && !isManual ? '<span title="A automação iniciará o atendimento assim que abrir o expediente" class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">🕒 Retomada no expediente</span>' : ''}
                 </div>
                 ${display.secondaryText ? `<div class="text-xs text-slate-300 mt-0.5">${escapeHtml(display.secondaryText)}</div>` : ''}
+                <div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(lead.origem || 'WhatsApp Automático')}${lead.empresa ? ` • ${escapeHtml(lead.empresa)}` : ''}</div>
               </td>
               <td class="px-6 py-4">
-                <span class="text-slate-200">${dados.servico ? escapeHtml(dados.servico) : '<span class="text-slate-500 italic">Em sondagem</span>'}</span>
+                <div class="text-slate-200">${dados.servico ? escapeHtml(dados.servico) : '<span class="text-slate-500 italic">Em sondagem</span>'}</div>
+                ${lead.valor_estimado ? `<div class="text-[11px] font-semibold text-emerald-400 mt-0.5">${formatBRL(lead.valor_estimado)}</div>` : ''}
               </td>
               <td class="px-6 py-4">
-                <span class="text-slate-300">${dados.bairro_cidade ? escapeHtml(dados.bairro_cidade) : '<span class="text-slate-500 italic">Não informado</span>'}</span>
-                ${dados.tipo_imovel ? `<div class="text-[11px] text-slate-400 mt-0.5"><span class="text-slate-500">Imóvel:</span> ${escapeHtml(dados.tipo_imovel)}</div>` : ''}
+                ${getContactAgeBadgeHtml(lead)}
+                ${(lead.cidade_bairro || dados.bairro_cidade) ? `<div class="text-[11px] text-slate-400 mt-1 truncate max-w-[180px]">${escapeHtml(lead.cidade_bairro || dados.bairro_cidade)}</div>` : ''}
               </td>
               <td class="px-6 py-4">
                 <button onclick="toggleAi('${lead.id}', '${isManual ? 'automacao' : 'manual'}')" class="inline-flex items-center space-x-1.5 text-xs ${isManual ? 'text-amber-400 bg-amber-500/10 border-amber-500/20 hover:bg-amber-500/20' : 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20 hover:bg-emerald-500/20'} border px-2.5 py-1 rounded-full transition cursor-pointer">
                   <span class="w-1.5 h-1.5 rounded-full ${isManual ? 'bg-amber-400' : 'bg-emerald-400 animate-pulse'}"></span>
-                  <span>${isManual ? '👤 Manual' : '🤖 Automação IA'}</span>
+                  <span>${isManual ? '👤 Manual' : '🤖 IA'}</span>
                 </button>
               </td>
               <td class="px-6 py-4">
-                <select onchange="updateLeadStage('${lead.id}', this.value)" class="bg-dark-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none">
+                <select onchange="handleStageSelectChange(this, '${lead.id}', '${lead.etapa_funil || 'novo'}')" class="bg-dark-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-white focus:outline-none">
                   <option value="novo" ${lead.etapa_funil === 'novo' ? 'selected' : ''}>1. Novo</option>
                   <option value="qualificacao" ${lead.etapa_funil === 'qualificacao' ? 'selected' : ''}>2. Em IA</option>
                   <option value="manual" ${lead.etapa_funil === 'manual' ? 'selected' : ''}>3. Manual</option>
@@ -5540,17 +6320,14 @@
                   <option value="perdido" ${lead.etapa_funil === 'perdido' ? 'selected' : ''}>12. Perdido</option>
                 </select>
               </td>
-              <td class="px-6 py-4 text-right space-x-2">
-                <button onclick="openChatModal('${escapeJsArg(lead.id)}', '${escapeJsArg(lead.client_name)}', '${escapeJsArg(phone)}', '${escapeJsArg(lead.remote_jid)}', ${isManual})" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white transition inline-flex items-center space-x-1">
+              <td class="px-6 py-4 text-right space-x-1.5 whitespace-nowrap">
+                <button onclick="openChatModal('${escapeJsArg(lead.id)}', '${escapeJsArg(lead.client_name)}', '${escapeJsArg(phone)}', '${escapeJsArg(lead.remote_jid)}', ${isManual})" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white transition inline-flex items-center space-x-1">
                   <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
                   <span>Chat</span>
                 </button>
-                <button onclick="toggleAi('${lead.id}', '${isManual ? 'automacao' : 'manual'}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border transition inline-flex items-center space-x-1.5 ${isManual ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border-emerald-500/30' : 'bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border-amber-500/30'}">
-                  <i data-lucide="${isManual ? 'bot' : 'user-check'}" class="w-3.5 h-3.5"></i>
-                  <span>${isManual ? 'Passar p/ IA' : 'Atender Manual'}</span>
-                </button>
-                <button onclick="openDossierModal('${escapeJsArg(lead.remote_jid)}', '${escapeJsArg(lead.client_name)}', '${escapeJsArg(phone)}')" class="p-1.5 text-slate-400 hover:text-brand-400 rounded-lg hover:bg-dark-700 transition" title="Dossiê">
-                  <i data-lucide="brain" class="w-4 h-4"></i>
+                <button onclick="openLead360Modal('${escapeJsArg(lead.id)}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/30 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 transition inline-flex items-center space-x-1">
+                  <i data-lucide="id-card" class="w-3.5 h-3.5"></i>
+                  <span>360°</span>
                 </button>
               </td>
             </tr>
@@ -5561,7 +6338,45 @@
       lucide.createIcons();
     }
 
-    // Atualizar Etapa do Funil
+    // Atualizar Etapa do Funil com interceptação obrigatória de Perda
+    let draggedLeadInfo = null;
+    function handleKanbanDragStart(ev, sessionId, prevStage) {
+      draggedLeadInfo = { sessionId, prevStage };
+      if (ev.dataTransfer) {
+        ev.dataTransfer.setData('text/plain', sessionId);
+        ev.dataTransfer.effectAllowed = 'move';
+      }
+    }
+    function handleKanbanDragOver(ev) {
+      ev.preventDefault();
+      ev.currentTarget?.classList.add('bg-brand-500/5');
+    }
+    function handleKanbanDragLeave(ev) {
+      ev.currentTarget?.classList.remove('bg-brand-500/5');
+    }
+    function handleKanbanDrop(ev, targetStage) {
+      ev.preventDefault();
+      ev.currentTarget?.classList.remove('bg-brand-500/5');
+      const sessionId = draggedLeadInfo?.sessionId || ev.dataTransfer?.getData('text/plain');
+      const prevStage = draggedLeadInfo?.prevStage || allLeadsCache.find(l => l.id === sessionId)?.etapa_funil || 'novo';
+      draggedLeadInfo = null;
+      if (!sessionId || prevStage === targetStage) return;
+      if (targetStage === 'perdido') {
+        openMandatoryLossModal(sessionId, prevStage, null);
+        return;
+      }
+      updateLeadStage(sessionId, targetStage);
+    }
+
+    function handleStageSelectChange(selectEl, sessionId, prevStage) {
+      const nextStage = selectEl.value;
+      if (nextStage === 'perdido') {
+        openMandatoryLossModal(sessionId, prevStage, selectEl);
+        return;
+      }
+      updateLeadStage(sessionId, nextStage);
+    }
+
     async function updateLeadStage(sessionId, etapa_funil) {
       try {
         const res = await apiFetch(`/api/v2/tenant/leads/${sessionId}/stage`, {
@@ -5569,12 +6384,16 @@
           body: JSON.stringify({ etapa_funil })
         });
         if (res.ok) {
-          const lead = allLeadsCache.find(l => l.id === sessionId);
-          if (lead) lead.etapa_funil = etapa_funil;
+          await loadLeads();
+        } else if (res.data?.requires_loss_modal) {
+          openMandatoryLossModal(sessionId, allLeadsCache.find(l => l.id === sessionId)?.etapa_funil || 'novo', null);
+        } else {
+          alert(res.data?.error || 'Erro ao atualizar etapa do atendimento.');
           renderCrmLeads();
         }
       } catch (e) {
         alert('Erro ao atualizar etapa do atendimento.');
+        renderCrmLeads();
       }
     }
 
@@ -6604,32 +7423,46 @@
 
     async function handleCreateManualLead(e) {
       e.preventDefault();
-      const phone = document.getElementById('newLeadPhone').value.trim();
-      const name = document.getElementById('newLeadName').value.trim();
-      const servico = document.getElementById('newLeadServico').value.trim();
-      const urgencia = document.getElementById('newLeadUrgencia').value;
-      const initialMessage = document.getElementById('newLeadInitialMsg').value.trim();
+      const phone = document.getElementById('newLeadPhone')?.value.trim();
+      const name = document.getElementById('newLeadName')?.value.trim();
+      const empresa = document.getElementById('newLeadEmpresa')?.value.trim();
+      const cpf_cnpj = document.getElementById('newLeadCpfCnpj')?.value.trim();
+      const email = document.getElementById('newLeadEmail')?.value.trim();
+      const segmento = document.getElementById('newLeadSegmento')?.value;
+      const origem = document.getElementById('newLeadOrigem')?.value;
+      const valor_estimado = document.getElementById('newLeadValor')?.value;
+      const bairro_cidade = document.getElementById('newLeadBairro')?.value.trim();
+      const etapa_funil = document.getElementById('newLeadEtapa')?.value || 'novo';
+      const servico = document.getElementById('newLeadServico')?.value.trim();
+      const urgencia = document.getElementById('newLeadUrgencia')?.value;
+      const observacoes_tecnicas = document.getElementById('newLeadObs')?.value.trim();
+      const initialMessage = document.getElementById('newLeadInitialMsg')?.value.trim();
 
       const btn = document.getElementById('btnSubmitNewLead');
-      btn.disabled = true;
+      if (btn) btn.disabled = true;
 
       try {
         const res = await apiFetch('/api/v2/tenant/leads/manual', {
           method: 'POST',
-          body: JSON.stringify({ phone, name, servico, urgencia, initialMessage, etapa_funil: 'manual' })
+          body: JSON.stringify({
+            phone, name, empresa, cpf_cnpj, email, segmento, origem,
+            valor_estimado, bairro_cidade, etapa_funil, servico, urgencia,
+            observacoes_tecnicas, initialMessage
+          })
         });
 
         if (res.ok) {
           closeNewLeadModal();
-          alert('✅ Atendimento manual iniciado com sucesso!');
+          e.target.reset();
+          alert('✅ Lead cadastrado no CRM com sucesso!');
           await loadLeads();
         } else {
-          alert('❌ Falha ao criar atendimento: ' + (res.data?.error || 'Erro'));
+          alert('❌ ' + (res.data?.error || 'Erro ao cadastrar lead.'));
         }
       } catch (err) {
-        alert('Erro de conexão ao criar atendimento.');
+        alert('Erro de conexão ao cadastrar lead.');
       } finally {
-        btn.disabled = false;
+        if (btn) btn.disabled = false;
       }
     }
 
@@ -8525,11 +9358,7 @@
     // FORNECEDORES POR TENANT (ISENTOS DE AUTOMAÇÃO IA)
     // =========================================================================
     function openSuppliersSection() {
-      switchTab('ai');
-      setTimeout(() => {
-        const el = document.getElementById('suppliersSection');
-        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 100);
+      switchTab('suppliers');
     }
 
     async function loadSuppliers() {
@@ -9460,6 +10289,1040 @@
       } finally {
         if (btn) btn.disabled = false;
       }
+    }
+
+    // ==========================================================================
+    // MÓDULO CRM COMPLETO: DASHBOARD, FICHA 360°, PERDAS, INSTALAÇÕES & PREÇOS
+    // ==========================================================================
+    let pendingLossContext = null;
+    let activeLead360Id = null;
+    let activeLead360Data = null;
+    let allLossesCache = [];
+    let allInstallationsCache = [];
+    let allSuppliersFullCache = [];
+    let materialCategoriesCache = [];
+    let allMaterialsCache = [];
+    let priceCompareCache = [];
+    let currentSuppliersSubTab = 'list';
+
+    function formatDateBr(val, withTime = false) {
+      if (!val) return '-';
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return '-';
+      return withTime
+        ? d.toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })
+        : d.toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+    }
+
+    function toInputDateBr(val) {
+      if (!val) return '';
+      const d = new Date(val);
+      if (isNaN(d.getTime())) return '';
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(d);
+      const get = t => parts.find(p => p.type === t)?.value || '';
+      return `${get('year')}-${get('month')}-${get('day')}`;
+    }
+
+    // 1. DASHBOARD EXECUTIVO CRM
+    async function loadCrmDashboard() {
+      try {
+        const res = await apiFetch('/api/v2/tenant/crm/dashboard');
+        if (!res.ok || !res.data?.kpis) return;
+        const k = res.data.kpis;
+        const elCrit = document.getElementById('execCriticalNoContact');
+        const elConv = document.getElementById('execConversionRate');
+        const elPipe = document.getElementById('execPipelineValue');
+        const elInst = document.getElementById('execInstallsSummary');
+        const elBadgeLoss = document.getElementById('navLossesBadge');
+
+        if (elCrit) elCrit.textContent = k.critical_no_contact ?? 0;
+        if (elConv) elConv.textContent = `${k.conversion_rate ?? 0}%`;
+        if (elPipe) elPipe.textContent = formatBRL(k.pipeline_value || 0);
+        if (elInst) elInst.textContent = `${k.active_installations ?? 0} / ${k.warranty_alerts_count ?? 0}`;
+        if (elBadgeLoss) {
+          elBadgeLoss.textContent = k.lost_count || 0;
+          elBadgeLoss.classList.toggle('hidden', !k.lost_count);
+        }
+
+        const lossContainer = document.getElementById('execLossChartContainer');
+        if (lossContainer) {
+          const items = res.data.loss_breakdown || [];
+          if (items.length === 0) {
+            lossContainer.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Nenhuma perda registrada até o momento.</p>';
+          } else {
+            lossContainer.innerHTML = items.slice(0, 5).map(item => `
+              <div class="space-y-1">
+                <div class="flex items-center justify-between text-[11px]">
+                  <span class="text-slate-200 truncate pr-2">${escapeHtml(item.reason)}</span>
+                  <span class="text-rose-300 font-bold shrink-0">${item.count} (${item.percent}%)${item.total_value > 0 ? ` • ${formatBRL(item.total_value)}` : ''}</span>
+                </div>
+                <div class="w-full h-1.5 bg-dark-800 rounded-full overflow-hidden">
+                  <div class="h-full bg-rose-500 rounded-full" style="width:${Math.max(4, Math.min(100, item.percent))}%"></div>
+                </div>
+              </div>
+            `).join('');
+          }
+        }
+
+        const supContainer = document.getElementById('execTopSuppliersContainer');
+        if (supContainer) {
+          const sups = res.data.top_suppliers || [];
+          const staleCount = res.data.stale_quotes_count || 0;
+          if (sups.length === 0) {
+            supContainer.innerHTML = '<p class="text-xs text-slate-500 py-4 text-center">Nenhum fornecedor cadastrado.</p>';
+          } else {
+            supContainer.innerHTML = (staleCount > 0 ? `<div class="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-300 font-semibold">⚠️ ${staleCount} cotação(ões) com +30 dias sem atualização</div>` : '') +
+              sups.map(s => `
+                <div class="flex items-center justify-between p-2 rounded-lg bg-dark-800/70 border border-slate-700/60 text-xs">
+                  <div class="min-w-0 pr-2">
+                    <span class="font-bold text-amber-400 mr-1.5">#${s.rank_position}</span>
+                    <span class="text-white font-semibold truncate">${escapeHtml(s.nome_fantasia || s.empresa || s.nome)}</span>
+                  </div>
+                  <div class="shrink-0 flex items-center space-x-2">
+                    ${s.best_price_wins > 0 ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${s.best_price_wins} #1</span>` : ''}
+                    <span class="text-[11px] font-bold text-brand-300">${s.composite_score} pts</span>
+                  </div>
+                </div>
+              `).join('');
+          }
+        }
+        lucide.createIcons();
+      } catch (e) {
+        console.warn('Erro ao carregar dashboard CRM:', e);
+      }
+    }
+
+    // 2. MODAL OBRIGATÓRIO DE PERDA (KANBAN / SELECT / FICHA 360°)
+    function openMandatoryLossModal(sessionId, prevStage, selectEl) {
+      const lead = allLeadsCache.find(l => l.id === sessionId);
+      pendingLossContext = { sessionId, prevStage: prevStage || 'novo', selectEl: selectEl || null };
+      const titleEl = document.getElementById('lossModalLeadName');
+      if (titleEl) titleEl.textContent = lead?.client_name || lead?.telefone_formatado || 'este lead';
+      document.getElementById('lossModalReason').value = '';
+      document.getElementById('lossModalDetails').value = '';
+      document.getElementById('lossModalCompetitor').value = '';
+      document.getElementById('lossModalReactivateAt').value = '';
+      document.getElementById('mandatoryLossModal').classList.remove('hidden');
+    }
+
+    function cancelMandatoryLossModal() {
+      if (pendingLossContext?.selectEl) {
+        pendingLossContext.selectEl.value = pendingLossContext.prevStage;
+      }
+      pendingLossContext = null;
+      document.getElementById('mandatoryLossModal').classList.add('hidden');
+      renderCrmLeads();
+    }
+
+    async function submitMandatoryLossModal(e) {
+      e.preventDefault();
+      if (!pendingLossContext?.sessionId) return;
+      const reason = document.getElementById('lossModalReason').value.trim();
+      const details = document.getElementById('lossModalDetails').value.trim();
+      const competitor = document.getElementById('lossModalCompetitor').value.trim();
+      const reactivateAt = document.getElementById('lossModalReactivateAt').value;
+      if (!reason || !details) {
+        alert('Selecione o motivo e preencha os detalhes da perda.');
+        return;
+      }
+
+      const btn = document.getElementById('btnConfirmLoss');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch(`/api/v2/tenant/crm/leads/${pendingLossContext.sessionId}/loss`, {
+          method: 'POST',
+          body: JSON.stringify({
+            loss_reason: reason,
+            loss_details: details,
+            competitor_name: competitor || null,
+            reactivate_at: reactivateAt || null
+          })
+        });
+        if (res.ok) {
+          const sid = pendingLossContext.sessionId;
+          pendingLossContext = null;
+          document.getElementById('mandatoryLossModal').classList.add('hidden');
+          await loadLeads();
+          if (activeLead360Id === sid && !document.getElementById('lead360Modal').classList.contains('hidden')) {
+            await openLead360Modal(sid);
+          }
+          if (!document.getElementById('tab-losses').classList.contains('hidden')) {
+            await loadLossesTab();
+          }
+        } else {
+          alert('❌ ' + (res.data?.error || 'Falha ao registrar perda.'));
+        }
+      } catch (err) {
+        alert('Erro de conexão ao salvar perda.');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    // 3. FICHA 360° DO LEAD / CLIENTE
+    function switchLead360Tab(tabName) {
+      ['dados', 'timeline', 'installations', 'losses'].forEach(t => {
+        document.getElementById(`l360Tab-${t}`)?.classList.toggle('hidden', t !== tabName);
+        const btn = document.getElementById(`l360TabBtn-${t}`);
+        if (btn) {
+          btn.className = t === tabName
+            ? 'px-3.5 py-2 rounded-t-xl text-xs font-bold bg-dark-800 text-white border-b-2 border-brand-500'
+            : 'px-3.5 py-2 rounded-t-xl text-xs font-semibold text-slate-400 hover:text-white';
+        }
+      });
+    }
+
+    async function openLead360Modal(sessionId) {
+      activeLead360Id = sessionId;
+      switchLead360Tab('dados');
+      document.getElementById('lead360Modal').classList.remove('hidden');
+      try {
+        const res = await apiFetch(`/api/v2/tenant/crm/leads/${sessionId}/dossier`);
+        if (!res.ok || !res.data?.lead) {
+          alert('❌ ' + (res.data?.error || 'Não foi possível carregar Ficha 360°.'));
+          closeLead360Modal();
+          return;
+        }
+        activeLead360Data = res.data;
+        const l = res.data.lead;
+        const age = l.contact_age || { label: 'Sem contato', level: 'yellow' };
+        const isManual = l.status_atendimento === 'manual' || l.status_atendimento === 'pausa_humana' || l.etapa_funil === 'manual';
+
+        document.getElementById('l360Title').textContent = l.client_name || l.customer_nome || l.remote_jid;
+        document.getElementById('l360Subtitle').textContent = `${l.telefone_normalizado || l.remote_jid} • Etapa: ${l.etapa_funil} • Ciclo: ${l.lifecycle_status || 'ativo'}${l.lost_returned_contact ? ' • 🔁 Lead perdido retornou contato!' : ''}`;
+
+        const cBadge = document.getElementById('l360ContactBadge');
+        const cCls = age.level === 'green' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : (age.level === 'red' ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-amber-500/15 text-amber-300 border-amber-500/30');
+        cBadge.className = `text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${cCls}`;
+        cBadge.textContent = `Último contato: ${age.label}`;
+
+        const bBadge = document.getElementById('l360BotBadge');
+        bBadge.className = `text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${isManual ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'}`;
+        bBadge.textContent = isManual ? '👤 Atendimento Manual' : '🤖 IA Automação';
+
+        document.getElementById('l360Nome').value = l.client_name || l.customer_nome || '';
+        document.getElementById('l360Empresa').value = l.empresa || '';
+        document.getElementById('l360CpfCnpj').value = l.cpf_cnpj || '';
+        document.getElementById('l360Email').value = l.email || '';
+        document.getElementById('l360Segmento').value = l.segmento || '';
+        document.getElementById('l360Origem').value = l.origem || 'WhatsApp Automático';
+        document.getElementById('l360Cidade').value = l.cidade_bairro || l.customer_endereco || l.dados_lead?.bairro_cidade || '';
+        document.getElementById('l360Valor').value = l.valor_estimado !== null && l.valor_estimado !== undefined ? l.valor_estimado : '';
+        document.getElementById('l360NextFollowup').value = toInputDateBr(l.next_followup_at);
+        document.getElementById('l360Tags').value = Array.isArray(l.tags) ? l.tags.join(', ') : '';
+        document.getElementById('l360Obs').value = l.observacoes_tecnicas || '';
+
+        const dl = l.dados_lead || {};
+        document.getElementById('l360QualDataBox').innerHTML = `
+          <p class="font-bold text-white uppercase text-[11px] mb-1">Dados Qualificados pelo WhatsApp / IA</p>
+          <p><span class="text-slate-400">Serviço:</span> ${escapeHtml(dl.servico || '-')} | <span class="text-slate-400">Imóvel:</span> ${escapeHtml(dl.tipo_imovel || '-')} | <span class="text-slate-400">Preocupação:</span> ${escapeHtml(dl.principal_preocupacao || '-')} | <span class="text-slate-400">Investimento:</span> ${escapeHtml(dl.faixa_investimento || '-')}</p>
+        `;
+
+        const tl = res.data.activities || [];
+        document.getElementById('l360TimelineList').innerHTML = tl.length === 0
+          ? '<p class="text-xs text-slate-500 text-center py-6">Nenhuma atividade registrada na timeline ainda.</p>'
+          : tl.map(a => `
+            <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 flex items-start justify-between gap-3">
+              <div>
+                <p class="text-xs font-bold text-white">${escapeHtml(a.title)}</p>
+                ${a.description ? `<p class="text-xs text-slate-300 mt-1">${escapeHtml(a.description)}</p>` : ''}
+                <p class="text-[10px] text-slate-500 mt-1">${escapeHtml(a.activity_type)} • ${escapeHtml(a.channel || 'crm')}${a.user_nome ? ` • Por ${escapeHtml(a.user_nome)}` : ''}</p>
+              </div>
+              <span class="text-[10px] text-slate-400 shrink-0">${formatDateBr(a.created_at, true)}</span>
+            </div>
+          `).join('');
+
+        const insts = res.data.installations || [];
+        document.getElementById('l360InstallationsList').innerHTML = insts.length === 0
+          ? '<p class="text-xs text-slate-500 text-center py-6">Nenhuma instalação vinculada a este lead.</p>'
+          : insts.map(i => `
+            <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-bold text-white">${escapeHtml(i.title)}</p>
+                <p class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(i.service_type)} • ${escapeHtml(i.installation_age?.label || '')} • ${escapeHtml(i.equipment_billing_mode || '')}</p>
+                <p class="text-[11px] text-cyan-300 mt-0.5">Garantia Serv: ${escapeHtml(i.service_warranty_status)} | Equip: ${escapeHtml(i.equipment_warranty_status)} ${i.has_sla_contract ? `| SLA Mensal ${formatBRL(i.sla_monthly_value || 0)}` : ''}</p>
+              </div>
+              <button type="button" onclick="openInstallationModal('${escapeJsArg(i.id)}')" class="px-3 py-1.5 rounded-lg bg-dark-850 border border-slate-700 text-xs text-slate-200 hover:text-white">Editar</button>
+            </div>
+          `).join('');
+
+        const losses = res.data.losses || [];
+        document.getElementById('l360LossesList').innerHTML = losses.length === 0
+          ? '<p class="text-xs text-slate-500 text-center py-6">Nenhum histórico de perda registrado.</p>'
+          : losses.map(lo => `
+            <div class="p-3.5 rounded-xl bg-rose-500/5 border border-rose-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-bold text-rose-300">${escapeHtml(lo.loss_reason)}</p>
+                <p class="text-xs text-slate-300 mt-1">${escapeHtml(lo.loss_details)}</p>
+                <p class="text-[10px] text-slate-400 mt-1">Etapa: ${escapeHtml(lo.lost_from_stage || '-')} • Data: ${formatDateBr(lo.lost_at, true)}${lo.competitor_name ? ` • Concorrente: ${escapeHtml(lo.competitor_name)}` : ''}${lo.reactivated_at ? ` • ✅ Reativado em ${formatDateBr(lo.reactivated_at)}` : ''}</p>
+              </div>
+              ${l.etapa_funil === 'perdido' && !lo.reactivated_at ? `<button type="button" onclick="reactivateLossRow('${escapeJsArg(l.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0">Reativar Lead</button>` : ''}
+            </div>
+          `).join('');
+
+        lucide.createIcons();
+      } catch (e) {
+        alert('Erro ao carregar Ficha 360°.');
+        closeLead360Modal();
+      }
+    }
+
+    function closeLead360Modal() {
+      document.getElementById('lead360Modal').classList.add('hidden');
+    }
+
+    async function saveLead360Profile(e) {
+      e.preventDefault();
+      if (!activeLead360Id) return;
+      const btn = document.getElementById('btnSaveLead360');
+      if (btn) btn.disabled = true;
+      try {
+        const tags = document.getElementById('l360Tags').value.split(',').map(s => s.trim()).filter(Boolean);
+        const res = await apiFetch(`/api/v2/tenant/leads/${activeLead360Id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            client_name: document.getElementById('l360Nome').value.trim(),
+            empresa: document.getElementById('l360Empresa').value.trim(),
+            cpf_cnpj: document.getElementById('l360CpfCnpj').value.trim(),
+            email: document.getElementById('l360Email').value.trim(),
+            segmento: document.getElementById('l360Segmento').value.trim(),
+            origem: document.getElementById('l360Origem').value,
+            cidade_bairro: document.getElementById('l360Cidade').value.trim(),
+            valor_estimado: document.getElementById('l360Valor').value,
+            next_followup_at: document.getElementById('l360NextFollowup').value || null,
+            tags,
+            observacoes_tecnicas: document.getElementById('l360Obs').value.trim()
+          })
+        });
+        if (res.ok) {
+          alert('✅ Ficha 360° atualizada!');
+          await Promise.all([openLead360Modal(activeLead360Id), loadLeads()]);
+        } else {
+          alert('❌ ' + (res.data?.error || 'Erro ao salvar ficha.'));
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function quickLogContact360() {
+      if (!activeLead360Id) return;
+      const note = prompt('Descreva rapidamente o contato realizado (ex: Ligação confirmando visita):', 'Contato de acompanhamento realizado');
+      if (!note) return;
+      const res = await apiFetch(`/api/v2/tenant/crm/leads/${activeLead360Id}/activities`, {
+        method: 'POST',
+        body: JSON.stringify({ activity_type: 'call', channel: 'telefone', title: note, update_contact_timestamp: true })
+      });
+      if (res.ok) {
+        await Promise.all([openLead360Modal(activeLead360Id), loadLeads()]);
+      } else {
+        alert('❌ ' + (res.data?.error || 'Falha ao registrar contato.'));
+      }
+    }
+
+    async function addActivity360() {
+      if (!activeLead360Id) return;
+      const title = document.getElementById('l360ActTitle').value.trim();
+      if (!title) { alert('Informe o resumo da atividade.'); return; }
+      const res = await apiFetch(`/api/v2/tenant/crm/leads/${activeLead360Id}/activities`, {
+        method: 'POST',
+        body: JSON.stringify({
+          activity_type: document.getElementById('l360ActType').value,
+          title,
+          description: document.getElementById('l360ActDesc').value.trim() || null,
+          update_contact_timestamp: true
+        })
+      });
+      if (res.ok) {
+        document.getElementById('l360ActTitle').value = '';
+        document.getElementById('l360ActDesc').value = '';
+        await Promise.all([openLead360Modal(activeLead360Id), loadLeads()]);
+        switchLead360Tab('timeline');
+      } else {
+        alert('❌ ' + (res.data?.error || 'Erro ao registrar atividade.'));
+      }
+    }
+
+    function openInstallFrom360() {
+      if (!activeLead360Id) return;
+      openInstallationModal(null, activeLead360Id);
+    }
+
+    function markLostFrom360() {
+      if (!activeLead360Id) return;
+      openMandatoryLossModal(activeLead360Id, activeLead360Data?.lead?.etapa_funil || 'novo', null);
+    }
+
+    function openWhatsAppFrom360() {
+      const l = activeLead360Data?.lead;
+      if (!l) return;
+      const isManual = l.status_atendimento === 'manual' || l.status_atendimento === 'pausa_humana' || l.etapa_funil === 'manual';
+      closeLead360Modal();
+      openChatModal(l.id, l.client_name || '', l.telefone_normalizado || '', l.remote_jid, isManual);
+    }
+
+    // 4. ABA NÃO FECHADOS / ANÁLISE DE PERDAS
+    async function loadLossesTab() {
+      const reason = document.getElementById('lossesReasonFilter')?.value || 'all';
+      const onlyActive = document.getElementById('lossesOnlyActiveCheck')?.checked !== false;
+      const res = await apiFetch(`/api/v2/tenant/crm/losses?reason=${encodeURIComponent(reason)}&only_active=${onlyActive}`);
+      if (!res.ok) return;
+      allLossesCache = res.data?.losses || [];
+
+      const sel = document.getElementById('lossesReasonFilter');
+      if (sel && sel.options.length <= 1 && Array.isArray(res.data?.loss_reasons)) {
+        res.data.loss_reasons.forEach(r => {
+          const opt = document.createElement('option');
+          opt.value = r;
+          opt.textContent = r;
+          sel.appendChild(opt);
+        });
+      }
+      filterLossesView();
+    }
+
+    function filterLossesView() {
+      const tbody = document.getElementById('lossesTableBody');
+      if (!tbody) return;
+      const search = (document.getElementById('lossesSearchInput')?.value || '').toLowerCase().trim();
+      const rows = allLossesCache.filter(l =>
+        !search ||
+        (l.client_name || '').toLowerCase().includes(search) ||
+        (l.empresa || '').toLowerCase().includes(search) ||
+        (l.loss_reason || '').toLowerCase().includes(search) ||
+        (l.loss_details || '').toLowerCase().includes(search) ||
+        (l.competitor_name || '').toLowerCase().includes(search)
+      );
+
+      if (rows.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Nenhuma perda encontrada para estes filtros.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = rows.map(l => `
+        <tr class="hover:bg-dark-800/50 transition">
+          <td class="px-5 py-3.5">
+            <div class="font-bold text-white">${escapeHtml(l.client_name || l.remote_jid)}</div>
+            ${l.empresa ? `<div class="text-[11px] text-brand-300">${escapeHtml(l.empresa)}</div>` : ''}
+            ${l.lost_returned_contact ? '<span class="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">🔁 Retornou Contato</span>' : ''}
+          </td>
+          <td class="px-5 py-3.5"><span class="px-2 py-0.5 rounded-full bg-dark-800 border border-slate-700 text-[11px]">${escapeHtml(l.lost_from_stage || '-')}</span></td>
+          <td class="px-5 py-3.5 max-w-xs">
+            <div class="font-semibold text-rose-300">${escapeHtml(l.loss_reason)}</div>
+            <div class="text-[11px] text-slate-400 mt-0.5 line-clamp-2">${escapeHtml(l.loss_details)}</div>
+          </td>
+          <td class="px-5 py-3.5">
+            <div>${l.competitor_name ? escapeHtml(l.competitor_name) : '<span class="text-slate-500">-</span>'}</div>
+            ${l.lost_value ? `<div class="text-[11px] text-emerald-400 font-semibold">${formatBRL(l.lost_value)}</div>` : ''}
+          </td>
+          <td class="px-5 py-3.5">
+            <div class="text-slate-200">${escapeHtml(l.loss_age?.label || formatDateBr(l.lost_at))}</div>
+            ${l.reactivate_at ? `<div class="text-[10px] text-cyan-300 mt-0.5">Reativação: ${formatDateBr(l.reactivate_at)}</div>` : ''}
+            ${l.reactivated_at ? `<div class="text-[10px] text-emerald-400 mt-0.5">✅ Reativado em ${formatDateBr(l.reactivated_at)}</div>` : ''}
+          </td>
+          <td class="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+            ${l.etapa_funil === 'perdido' ? `<button type="button" onclick="reactivateLossRow('${escapeJsArg(l.session_id)}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs">Reativar Lead</button>` : ''}
+            <button type="button" onclick="openLead360Modal('${escapeJsArg(l.session_id)}')" class="px-2.5 py-1.5 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">360°</button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    async function reactivateLossRow(sessionId) {
+      const notes = prompt('Observação da reativação (histórico da perda será preservado):', 'Lead reativado para nova abordagem comercial');
+      if (notes === null) return;
+      const res = await apiFetch(`/api/v2/tenant/crm/leads/${sessionId}/reactivate`, {
+        method: 'POST',
+        body: JSON.stringify({ target_stage: 'qualificacao', notes })
+      });
+      if (res.ok) {
+        alert('✅ Lead reativado com histórico preservado!');
+        await Promise.all([loadLossesTab(), loadLeads()]);
+        if (activeLead360Id === sessionId && !document.getElementById('lead360Modal').classList.contains('hidden')) {
+          await openLead360Modal(sessionId);
+        }
+      } else {
+        alert('❌ ' + (res.data?.error || 'Falha ao reativar lead.'));
+      }
+    }
+
+    // 5. ABA INSTALAÇÕES & CARTEIRA DE CLIENTES
+    async function loadInstallationsTab() {
+      const minDays = document.getElementById('instMinDaysFilter')?.value || '';
+      const sla = document.getElementById('instSlaFilter')?.value || 'all';
+      const status = document.getElementById('instStatusFilter')?.value || 'all';
+      const search = document.getElementById('instSearchInput')?.value.trim() || '';
+
+      const params = new URLSearchParams();
+      if (minDays) params.set('min_days', minDays);
+      if (sla) params.set('sla', sla);
+      if (status) params.set('status', status);
+      if (search) params.set('search', search);
+
+      const res = await apiFetch(`/api/v2/tenant/crm/installations?${params.toString()}`);
+      if (!res.ok) return;
+      allInstallationsCache = res.data?.installations || [];
+
+      const tbody = document.getElementById('installationsTableBody');
+      if (!tbody) return;
+      if (allInstallationsCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Nenhuma instalação registrada para os filtros atuais.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = allInstallationsCache.map(i => {
+        const svcBadge = i.service_warranty_status === 'ativa'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+          : 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+        const eqBadge = i.equipment_warranty_status === 'ativa'
+          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+          : 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+        return `
+          <tr class="hover:bg-dark-800/50 transition">
+            <td class="px-5 py-3.5">
+              <div class="font-bold text-white">${escapeHtml(i.title)}</div>
+              <div class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(i.client_name || 'Cliente Avulso')}${i.equipment_summary ? ` • ${escapeHtml(i.equipment_summary)}` : ''}</div>
+            </td>
+            <td class="px-5 py-3.5">
+              <div class="text-slate-200 font-semibold">${escapeHtml(i.service_type)}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${escapeHtml(i.equipment_billing_mode || '')}${i.service_value ? ` • ${formatBRL(i.service_value)}` : ''}</div>
+            </td>
+            <td class="px-5 py-3.5">
+              <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">${escapeHtml(i.installation_age?.label || '-')}</span>
+              <div class="text-[10px] text-slate-500 mt-1">${formatDateBr(i.installed_at)} (${escapeHtml(i.status)})</div>
+            </td>
+            <td class="px-5 py-3.5 space-y-1">
+              <div><span class="text-[10px] px-2 py-0.5 rounded-full border ${svcBadge}">Serv. 90d: ${escapeHtml(i.service_warranty_status)}</span></div>
+              <div><span class="text-[10px] px-2 py-0.5 rounded-full border ${eqBadge}">Equip. 12m: ${escapeHtml(i.equipment_warranty_status)}</span></div>
+            </td>
+            <td class="px-5 py-3.5 space-y-1">
+              ${i.has_sla_contract
+                ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">✅ SLA ${formatBRL(i.sla_monthly_value || 0)}/mês</span>`
+                : (i.suggest_sla_offer ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">💡 Ofertar SLA / Preventiva</span>' : '<span class="text-[10px] text-slate-500">Sem SLA</span>')}
+              ${i.next_preventive_at ? `<div class="text-[10px] text-slate-400">Preventiva: ${formatDateBr(i.next_preventive_at)}</div>` : ''}
+            </td>
+            <td class="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+              <button type="button" onclick="openInstallationModal('${escapeJsArg(i.id)}')" class="px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Editar</button>
+              ${i.session_id ? `<button type="button" onclick="openLead360Modal('${escapeJsArg(i.session_id)}')" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-xs text-cyan-300">360°</button>` : ''}
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function openInstallationModal(installId = null, prefillSessionId = null) {
+      if (allLeadsCache.length === 0) await loadLeads();
+      const sel = document.getElementById('instFormSessionId');
+      if (sel) {
+        sel.innerHTML = '<option value="">-- Selecione um lead/cliente (opcional) --</option>' +
+          allLeadsCache.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.client_name || l.remote_jid)}${l.empresa ? ` (${escapeHtml(l.empresa)})` : ''}</option>`).join('');
+      }
+      const existing = installId ? (allInstallationsCache.find(x => x.id === installId) || activeLead360Data?.installations?.find(x => x.id === installId)) : null;
+
+      document.getElementById('instFormId').value = existing?.id || '';
+      document.getElementById('instModalTitle').textContent = existing ? 'Editar Instalação / Pós-Venda' : 'Registrar Instalação / Pós-Venda';
+      if (sel) sel.value = existing?.session_id || prefillSessionId || '';
+      document.getElementById('instFormTitle').value = existing?.title || '';
+      document.getElementById('instFormServiceType').value = existing?.service_type || 'Instalação CFTV IP';
+      document.getElementById('instFormStatus').value = existing?.status || 'concluida';
+      document.getElementById('instFormInstalledAt').value = existing ? toInputDateBr(existing.installed_at) : toInputDateBr(new Date());
+      document.getElementById('instFormBillingMode').value = existing?.equipment_billing_mode || 'Faturamento Direto';
+      document.getElementById('instFormServiceValue').value = existing?.service_value ?? '';
+      document.getElementById('instFormNextPrev').value = existing ? toInputDateBr(existing.next_preventive_at) : '';
+      document.getElementById('instFormHasSla').checked = Boolean(existing?.has_sla_contract);
+      document.getElementById('instFormSlaValue').value = existing?.sla_monthly_value ?? '';
+      document.getElementById('instFormEquipment').value = existing?.equipment_summary || '';
+      document.getElementById('instFormNotes').value = existing?.technical_notes || '';
+
+      document.getElementById('installationModal').classList.remove('hidden');
+    }
+
+    function closeInstallationModal() {
+      document.getElementById('installationModal').classList.add('hidden');
+    }
+
+    async function saveInstallationForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('instFormId').value;
+      const payload = {
+        session_id: document.getElementById('instFormSessionId').value || null,
+        title: document.getElementById('instFormTitle').value.trim(),
+        service_type: document.getElementById('instFormServiceType').value,
+        status: document.getElementById('instFormStatus').value,
+        installed_at: document.getElementById('instFormInstalledAt').value || null,
+        equipment_billing_mode: document.getElementById('instFormBillingMode').value,
+        service_value: document.getElementById('instFormServiceValue').value,
+        next_preventive_at: document.getElementById('instFormNextPrev').value || null,
+        has_sla_contract: document.getElementById('instFormHasSla').checked,
+        sla_monthly_value: document.getElementById('instFormSlaValue').value,
+        equipment_summary: document.getElementById('instFormEquipment').value.trim(),
+        technical_notes: document.getElementById('instFormNotes').value.trim()
+      };
+
+      const btn = document.getElementById('btnSaveInstallation');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch(id ? `/api/v2/tenant/crm/installations/${id}` : '/api/v2/tenant/crm/installations', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          closeInstallationModal();
+          alert('✅ Instalação salva com sucesso!');
+          await Promise.all([loadInstallationsTab(), loadLeads()]);
+          if (activeLead360Id && !document.getElementById('lead360Modal').classList.contains('hidden')) {
+            await openLead360Modal(activeLead360Id);
+          }
+        } else {
+          alert('❌ ' + (res.data?.error || 'Erro ao salvar instalação.'));
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    // 6. MÓDULO FORNECEDORES, TIPOS DE MATERIAIS & COMPARADOR DE PREÇOS
+    async function loadSuppliersTabModule() {
+      await loadMaterialCategoriesCache();
+      switchSuppliersSubTab(currentSuppliersSubTab || 'list');
+    }
+
+    async function loadMaterialCategoriesCache() {
+      const res = await apiFetch('/api/v2/tenant/material-categories');
+      if (res.ok && Array.isArray(res.data?.categories)) {
+        materialCategoriesCache = res.data.categories;
+        ['supFilterCategory', 'compFilterCategory', 'rankFilterCategory'].forEach(selId => {
+          const sel = document.getElementById(selId);
+          if (!sel) return;
+          const prev = sel.value || 'all';
+          const firstLabel = sel.options[0]?.textContent || 'Todas';
+          sel.innerHTML = `<option value="all">${escapeHtml(firstLabel)}</option>` +
+            materialCategoriesCache.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+          sel.value = Array.from(sel.options).some(o => o.value === prev) ? prev : 'all';
+        });
+      }
+    }
+
+    function switchSuppliersSubTab(subTab) {
+      currentSuppliersSubTab = subTab;
+      ['list', 'compare', 'ranking'].forEach(t => {
+        document.getElementById(`supSubTab-${t}`)?.classList.toggle('hidden', t !== subTab);
+        const btn = document.getElementById(`supSubBtn-${t}`);
+        if (btn) {
+          btn.className = t === subTab
+            ? 'px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white transition'
+            : 'px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 hover:text-white border border-slate-700 transition';
+        }
+      });
+      if (subTab === 'list') loadSuppliersTab();
+      if (subTab === 'compare') loadPriceComparator();
+      if (subTab === 'ranking') loadSuppliersRanking();
+    }
+
+    async function loadSuppliersTab() {
+      const catId = document.getElementById('supFilterCategory')?.value || 'all';
+      const search = document.getElementById('supFilterSearch')?.value.trim() || '';
+      const nfe = document.getElementById('supFilterNfe')?.checked ? 'true' : '';
+      const direct = document.getElementById('supFilterDirectBilling')?.checked ? 'true' : '';
+
+      const params = new URLSearchParams();
+      if (catId && catId !== 'all') params.set('category_id', catId);
+      if (search) params.set('search', search);
+      if (nfe) params.set('issues_nfe', 'true');
+      if (direct) params.set('direct_billing', 'true');
+
+      const res = await apiFetch(`/api/v2/tenant/suppliers?${params.toString()}`);
+      if (!res.ok) return;
+      allSuppliersFullCache = res.data?.suppliers || [];
+
+      const container = document.getElementById('supFullListContainer');
+      if (!container) return;
+      if (allSuppliersFullCache.length === 0) {
+        container.innerHTML = '<div class="col-span-full text-center text-slate-500 text-xs py-10 bg-dark-850 border border-slate-800 rounded-2xl">Nenhum fornecedor encontrado para os filtros aplicados.</div>';
+        return;
+      }
+
+      container.innerHTML = allSuppliersFullCache.map(s => {
+        const isActive = s.ativo !== false;
+        const cats = (s.material_categories || []).map(c => `<span class="text-[10px] px-2 py-0.5 rounded-full bg-dark-800 border border-slate-700 text-slate-300">${escapeHtml(c.name)}</span>`).join('');
+        return `
+          <div class="bg-dark-850 border ${isActive ? 'border-slate-800' : 'border-rose-500/30 opacity-75'} rounded-2xl p-5 shadow-xl space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center space-x-2 flex-wrap gap-y-1">
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">#${s.rank_position} Ranking • ${s.composite_score} pts</span>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded-full ${isActive ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30' : 'bg-slate-700 text-slate-400'}">${isActive ? 'Sem IA WhatsApp' : 'Inativo'}</span>
+                </div>
+                <h5 class="text-sm font-bold text-white mt-1.5 truncate">${escapeHtml(s.nome_fantasia || s.empresa || s.nome)}</h5>
+                <p class="text-[11px] text-slate-400 truncate">${escapeHtml(s.nome)}${s.cnpj ? ` • CNPJ: ${escapeHtml(s.cnpj)}` : ''}${s.cidade ? ` • ${escapeHtml(s.cidade)}/${escapeHtml(s.uf || '')}` : ''}</p>
+              </div>
+              <div class="flex items-center space-x-1.5 shrink-0">
+                <button type="button" onclick="openSupplierFullModal('${escapeJsArg(s.id)}')" class="px-2.5 py-1.5 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Editar</button>
+                <button type="button" onclick="deleteFullSupplier('${escapeJsArg(s.id)}')" class="px-2.5 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-xs text-rose-300">Excluir</button>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2 text-[11px] text-slate-300 bg-dark-800/60 p-2.5 rounded-xl border border-slate-800">
+              <div><span class="text-slate-500">WhatsApp:</span> <span class="font-mono">${escapeHtml(s.telefone)}</span></div>
+              <div><span class="text-slate-500">Prazo / Pgto:</span> ${s.avg_delivery_days ?? 2}d • ${escapeHtml(s.payment_terms || '-')}</div>
+              <div><span class="text-slate-500">Benefícios:</span> ${s.issues_nfe !== false ? '✅ NF-e' : '❌ Sem NF-e'} • ${s.allows_direct_billing ? '✅ Fat. Direto' : '❌ Sem Fat. Direto'}</div>
+              <div><span class="text-slate-500">Avaliação:</span> ⭐ ${s.quality_rating ?? 4} / ${s.reliability_rating ?? 4} • ${s.best_price_wins || 0} #1 preços</div>
+            </div>
+            ${cats ? `<div class="flex flex-wrap gap-1.5">${cats}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    async function openSupplierFullModal(supId = null) {
+      await loadMaterialCategoriesCache();
+      const s = supId ? allSuppliersFullCache.find(x => x.id === supId) : null;
+      const selectedCatIds = new Set((s?.material_categories || []).map(c => c.id));
+
+      document.getElementById('supFormId').value = s?.id || '';
+      document.getElementById('supModalTitle').textContent = s ? 'Editar Fornecedor' : 'Cadastro Completo de Fornecedor';
+      document.getElementById('supFormNome').value = s?.nome || '';
+      document.getElementById('supFormTelefone').value = s?.telefone || '';
+      document.getElementById('supFormFantasia').value = s?.nome_fantasia || s?.empresa || '';
+      document.getElementById('supFormRazao').value = s?.razao_social || '';
+      document.getElementById('supFormCnpj').value = s?.cnpj || '';
+      document.getElementById('supFormIe').value = s?.inscricao_estadual || '';
+      document.getElementById('supFormCidade').value = s?.cidade || '';
+      document.getElementById('supFormUf').value = s?.uf || '';
+      document.getElementById('supFormVendedor').value = s?.vendedor_nome || '';
+      document.getElementById('supFormEmail').value = s?.email || '';
+      document.getElementById('supFormSite').value = s?.site || '';
+      document.getElementById('supFormPayment').value = s?.payment_terms || '';
+      document.getElementById('supFormDeliveryDays').value = s?.avg_delivery_days ?? 2;
+      document.getElementById('supFormMinOrder').value = s?.min_order_value ?? 0;
+      document.getElementById('supFormQuality').value = s?.quality_rating ?? 4.5;
+      document.getElementById('supFormReliability').value = s?.reliability_rating ?? 4.5;
+      document.getElementById('supFormNfe').checked = s ? s.issues_nfe !== false : true;
+      document.getElementById('supFormDirectBilling').checked = Boolean(s?.allows_direct_billing);
+      document.getElementById('supFormPickup').checked = s ? s.pickup_available !== false : true;
+      document.getElementById('supFormObs').value = s?.observacoes || '';
+
+      const catBox = document.getElementById('supFormCategoriesChecks');
+      if (catBox) {
+        catBox.innerHTML = materialCategoriesCache.map(c => `
+          <label class="inline-flex items-center space-x-2 cursor-pointer text-slate-200">
+            <input type="checkbox" name="supCatCheck" value="${escapeHtml(c.id)}" ${selectedCatIds.has(c.id) ? 'checked' : ''} class="rounded border-slate-600 text-brand-600">
+            <span class="truncate">${escapeHtml(c.name)}</span>
+          </label>
+        `).join('');
+      }
+      document.getElementById('supplierFullModal').classList.remove('hidden');
+    }
+
+    function closeSupplierFullModal() {
+      document.getElementById('supplierFullModal').classList.add('hidden');
+    }
+
+    async function saveFullSupplierForm(e) {
+      e.preventDefault();
+      const id = document.getElementById('supFormId').value;
+      const catIds = Array.from(document.querySelectorAll('input[name="supCatCheck"]:checked')).map(el => el.value);
+      const payload = {
+        nome: document.getElementById('supFormNome').value.trim(),
+        telefone: document.getElementById('supFormTelefone').value.trim(),
+        nome_fantasia: document.getElementById('supFormFantasia').value.trim(),
+        empresa: document.getElementById('supFormFantasia').value.trim(),
+        razao_social: document.getElementById('supFormRazao').value.trim(),
+        cnpj: document.getElementById('supFormCnpj').value.trim(),
+        inscricao_estadual: document.getElementById('supFormIe').value.trim(),
+        cidade: document.getElementById('supFormCidade').value.trim(),
+        uf: document.getElementById('supFormUf').value.trim(),
+        vendedor_nome: document.getElementById('supFormVendedor').value.trim(),
+        email: document.getElementById('supFormEmail').value.trim(),
+        site: document.getElementById('supFormSite').value.trim(),
+        payment_terms: document.getElementById('supFormPayment').value.trim(),
+        avg_delivery_days: document.getElementById('supFormDeliveryDays').value,
+        min_order_value: document.getElementById('supFormMinOrder').value,
+        quality_rating: document.getElementById('supFormQuality').value,
+        reliability_rating: document.getElementById('supFormReliability').value,
+        issues_nfe: document.getElementById('supFormNfe').checked,
+        allows_direct_billing: document.getElementById('supFormDirectBilling').checked,
+        pickup_available: document.getElementById('supFormPickup').checked,
+        observacoes: document.getElementById('supFormObs').value.trim(),
+        material_category_ids: catIds
+      };
+
+      const btn = document.getElementById('btnSaveFullSupplier');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch(id ? `/api/v2/tenant/suppliers/${id}` : '/api/v2/tenant/suppliers', {
+          method: id ? 'PUT' : 'POST',
+          body: JSON.stringify(payload)
+        });
+        if (res.ok) {
+          closeSupplierFullModal();
+          alert('✅ Fornecedor salvo com sucesso!');
+          await Promise.all([loadSuppliersTab(), loadSuppliers(), loadCrmDashboard()]);
+        } else {
+          alert('❌ ' + (res.data?.error || 'Erro ao salvar fornecedor.'));
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function deleteFullSupplier(supId) {
+      if (!confirm('Remover/inativar este fornecedor? Caso possua histórico de cotações, será preservado como inativo.')) return;
+      const res = await apiFetch(`/api/v2/tenant/suppliers/${supId}`, { method: 'DELETE' });
+      if (res.ok) {
+        if (res.data?.message) alert(res.data.message);
+        await Promise.all([loadSuppliersTab(), loadSuppliers()]);
+      } else {
+        alert('❌ ' + (res.data?.error || 'Erro ao excluir fornecedor.'));
+      }
+    }
+
+    async function createMaterialCategoryQuick() {
+      const inp = document.getElementById('newMatCatName');
+      const name = inp?.value.trim();
+      if (!name) return;
+      const res = await apiFetch('/api/v2/tenant/material-categories', {
+        method: 'POST',
+        body: JSON.stringify({ name })
+      });
+      if (res.ok) {
+        if (inp) inp.value = '';
+        await loadMaterialCategoriesCache();
+        alert('✅ Categoria adicionada!');
+      } else {
+        alert('❌ ' + (res.data?.error || 'Erro ao criar categoria.'));
+      }
+    }
+
+    async function openMaterialModal() {
+      await loadMaterialCategoriesCache();
+      const sel = document.getElementById('matFormCategoryId');
+      if (sel) {
+        sel.innerHTML = materialCategoriesCache.map(c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.name)}</option>`).join('');
+      }
+      document.getElementById('materialModal').classList.remove('hidden');
+    }
+
+    function closeMaterialModal() {
+      document.getElementById('materialModal').classList.add('hidden');
+    }
+
+    async function saveMaterialForm(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btnSaveMaterial');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch('/api/v2/tenant/materials', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('matFormName').value.trim(),
+            category_id: document.getElementById('matFormCategoryId').value,
+            unit: document.getElementById('matFormUnit').value,
+            brand: document.getElementById('matFormBrand').value.trim(),
+            model_sku: document.getElementById('matFormSku').value.trim(),
+            specification: document.getElementById('matFormSpec').value.trim()
+          })
+        });
+        if (res.ok) {
+          closeMaterialModal();
+          e.target.reset();
+          alert('✅ Material cadastrado!');
+          if (currentSuppliersSubTab === 'compare') await loadPriceComparator();
+        } else {
+          alert('❌ ' + (res.data?.error || 'Erro ao cadastrar material.'));
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function loadPriceComparator() {
+      const catId = document.getElementById('compFilterCategory')?.value || 'all';
+      const search = document.getElementById('compFilterSearch')?.value.trim() || '';
+      const params = new URLSearchParams();
+      if (catId && catId !== 'all') params.set('category_id', catId);
+      if (search) params.set('search', search);
+
+      const res = await apiFetch(`/api/v2/tenant/suppliers/prices/compare?${params.toString()}`);
+      if (!res.ok) return;
+      priceCompareCache = res.data?.materials || [];
+
+      const container = document.getElementById('priceComparatorContainer');
+      if (!container) return;
+      if (priceCompareCache.length === 0) {
+        container.innerHTML = '<div class="text-center text-slate-500 text-xs py-10 bg-dark-850 border border-slate-800 rounded-2xl">Nenhum material cadastrado ainda. Clique em "+ Novo Material" para começar.</div>';
+        return;
+      }
+
+      container.innerHTML = priceCompareCache.map(m => `
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 shadow-xl space-y-3">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <div class="flex items-center space-x-2 flex-wrap">
+                <h5 class="text-sm font-bold text-white">${escapeHtml(m.name)}</h5>
+                ${m.category_name ? `<span class="text-[10px] px-2 py-0.5 rounded-full bg-dark-800 border border-slate-700 text-slate-300">${escapeHtml(m.category_name)}</span>` : ''}
+                ${m.potential_savings > 0 ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Economia potencial: ${formatBRL(m.potential_savings)}/${escapeHtml(m.unit)}</span>` : ''}
+              </div>
+              <p class="text-[11px] text-slate-400 mt-0.5">${escapeHtml(m.brand || '')} ${escapeHtml(m.model_sku || '')} • Unidade: ${escapeHtml(m.unit || 'un')}</p>
+            </div>
+            <button type="button" onclick="openSupplierPriceModal('${escapeJsArg(m.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shrink-0">+ Cotar Preço</button>
+          </div>
+
+          ${(m.quotes || []).length === 0 ? '<p class="text-xs text-slate-500 py-2">Nenhuma cotação cadastrada para este material.</p>' : `
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead class="text-[10px] uppercase text-slate-400 border-b border-slate-800">
+                  <tr>
+                    <th class="py-2 pr-3">Posição</th>
+                    <th class="py-2 pr-3">Fornecedor</th>
+                    <th class="py-2 pr-3">Preço Unitário</th>
+                    <th class="py-2 pr-3">Diferença</th>
+                    <th class="py-2 pr-3">Estoque / Atualização</th>
+                    <th class="py-2 text-right">Ação</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-800/70">
+                  ${m.quotes.map(q => `
+                    <tr>
+                      <td class="py-2.5 pr-3">
+                        ${q.is_best_price
+                          ? '<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">#1 Melhor Preço</span>'
+                          : `<span class="text-slate-400 font-semibold">#${q.rank}</span>`}
+                      </td>
+                      <td class="py-2.5 pr-3">
+                        <div class="font-semibold text-white">${escapeHtml(q.supplier_fantasia || q.supplier_empresa || q.supplier_nome)}</div>
+                        <div class="text-[10px] text-slate-400">${q.issues_nfe !== false ? 'NF-e' : 'S/ NF-e'} • ${q.allows_direct_billing ? 'Fat. Direto' : 'Normal'} • Qtd mín: ${q.min_qty}</div>
+                      </td>
+                      <td class="py-2.5 pr-3 font-bold ${q.is_best_price ? 'text-emerald-400' : 'text-white'}">${formatBRL(q.unit_price)}</td>
+                      <td class="py-2.5 pr-3">${q.is_best_price ? '<span class="text-emerald-400">Menor preço</span>' : `<span class="text-rose-300">+${formatBRL(q.diff_reais)} (+${q.diff_percent}%)</span>`}</td>
+                      <td class="py-2.5 pr-3">
+                        <span class="text-[10px] px-2 py-0.5 rounded-full ${q.in_stock ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300'}">${q.in_stock ? 'Em estoque' : 'Sem estoque'}</span>
+                        ${q.is_stale ? `<span class="ml-1 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30">⚠️ ${q.days_since_update}d desatualizada</span>` : `<span class="ml-1 text-[10px] text-slate-500">${formatDateBr(q.price_updated_at)}</span>`}
+                      </td>
+                      <td class="py-2.5 text-right">
+                        <button type="button" onclick="openSupplierPriceModal('${escapeJsArg(m.id)}', '${escapeJsArg(q.supplier_id)}', ${q.unit_price})" class="px-2.5 py-1 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200">Atualizar</button>
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+
+          ${(m.history || []).length > 0 ? `
+            <details class="pt-1 text-[11px] text-slate-400">
+              <summary class="cursor-pointer text-brand-300 hover:text-brand-200 font-semibold">Ver Histórico de Variações (${m.history.length})</summary>
+              <div class="mt-2 space-y-1 max-h-36 overflow-y-auto custom-scrollbar">
+                ${m.history.map(h => `
+                  <div class="flex items-center justify-between py-1 border-b border-slate-800/60">
+                    <span>${escapeHtml(h.supplier_fantasia || h.supplier_nome)}: ${h.previous_price !== null ? `${formatBRL(h.previous_price)} → ` : 'Inicial '}<strong class="text-white">${formatBRL(h.new_price)}</strong></span>
+                    <span class="text-slate-500">${formatDateBr(h.changed_at, true)}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </details>
+          ` : ''}
+        </div>
+      `).join('');
+    }
+
+    async function openSupplierPriceModal(materialId = null, supplierId = null, currentPrice = '') {
+      const [mRes, sRes] = await Promise.all([
+        apiFetch('/api/v2/tenant/materials'),
+        apiFetch('/api/v2/tenant/suppliers')
+      ]);
+      allMaterialsCache = mRes.data?.materials || [];
+      allSuppliersFullCache = sRes.data?.suppliers || [];
+
+      const mSel = document.getElementById('spFormMaterialId');
+      const sSel = document.getElementById('spFormSupplierId');
+      if (mSel) {
+        mSel.innerHTML = allMaterialsCache.map(m => `<option value="${escapeHtml(m.id)}">${escapeHtml(m.name)} (${escapeHtml(m.unit)})</option>`).join('');
+        if (materialId) mSel.value = materialId;
+      }
+      if (sSel) {
+        sSel.innerHTML = allSuppliersFullCache.filter(s => s.ativo !== false).map(s => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.nome_fantasia || s.empresa || s.nome)}</option>`).join('');
+        if (supplierId) sSel.value = supplierId;
+      }
+      document.getElementById('spFormPrice').value = currentPrice !== '' && currentPrice !== undefined ? currentPrice : '';
+      document.getElementById('spFormNotes').value = '';
+      document.getElementById('supplierPriceModal').classList.remove('hidden');
+    }
+
+    function closeSupplierPriceModal() {
+      document.getElementById('supplierPriceModal').classList.add('hidden');
+    }
+
+    async function saveSupplierPriceForm(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btnSaveSupplierPrice');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await apiFetch('/api/v2/tenant/suppliers/prices', {
+          method: 'POST',
+          body: JSON.stringify({
+            material_id: document.getElementById('spFormMaterialId').value,
+            supplier_id: document.getElementById('spFormSupplierId').value,
+            unit_price: document.getElementById('spFormPrice').value,
+            min_qty: document.getElementById('spFormMinQty').value || 1,
+            in_stock: document.getElementById('spFormInStock').checked,
+            notes: document.getElementById('spFormNotes').value.trim()
+          })
+        });
+        if (res.ok) {
+          closeSupplierPriceModal();
+          alert('✅ Cotação atualizada e registrada no histórico!');
+          await Promise.all([loadPriceComparator(), loadSuppliersRanking(), loadSuppliersTab(), loadCrmDashboard()]);
+        } else {
+          alert('❌ ' + (res.data?.error || 'Erro ao salvar cotação.'));
+        }
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function loadSuppliersRanking() {
+      const catId = document.getElementById('rankFilterCategory')?.value || 'all';
+      const res = await apiFetch(`/api/v2/tenant/suppliers/ranking?category_id=${encodeURIComponent(catId)}`);
+      if (!res.ok) return;
+      const list = res.data?.ranking || [];
+      const tbody = document.getElementById('suppliersRankingBody');
+      if (!tbody) return;
+      if (list.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-5 py-10 text-center text-slate-500">Nenhum fornecedor cadastrado.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = list.map(s => `
+        <tr class="hover:bg-dark-800/50 transition ${s.ativo === false ? 'opacity-60' : ''}">
+          <td class="px-5 py-3.5 font-bold ${s.rank_position === 1 ? 'text-amber-400' : 'text-slate-300'}">#${s.rank_position}</td>
+          <td class="px-5 py-3.5">
+            <div class="font-bold text-white">${escapeHtml(s.nome_fantasia || s.empresa || s.nome)}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(s.nome)} • ${s.priced_items_count} item(ns) cotado(s)</div>
+          </td>
+          <td class="px-5 py-3.5">
+            ${s.has_prices
+              ? `<span class="font-bold text-emerald-400">${s.best_price_wins} / ${s.priced_items_count}</span> <span class="text-[11px] text-slate-400">(${s.best_price_win_rate}%)</span>`
+              : '<span class="text-slate-500">Sem cotações</span>'}
+          </td>
+          <td class="px-5 py-3.5">
+            ${s.avg_competitiveness_pct !== null
+              ? `<span class="${s.avg_competitiveness_pct <= 5 ? 'text-emerald-300 font-bold' : 'text-amber-300'}">+${s.avg_competitiveness_pct}%</span>`
+              : '<span class="text-slate-500">-</span>'}
+          </td>
+          <td class="px-5 py-3.5 text-[11px]">
+            ${s.issues_nfe !== false ? '✅ NF-e' : '❌ NF-e'} • ${s.allows_direct_billing ? '✅ Fat. Direto' : 'Normal'} • ⭐ ${s.quality_rating ?? 4}
+          </td>
+          <td class="px-5 py-3.5">
+            <div class="flex items-center space-x-2">
+              <div class="w-20 h-2 bg-dark-800 rounded-full overflow-hidden">
+                <div class="h-full bg-brand-500 rounded-full" style="width:${Math.max(0, Math.min(100, s.composite_score || 0))}%"></div>
+              </div>
+              <span class="font-bold text-white">${s.composite_score} pts</span>
+            </div>
+          </td>
+        </tr>
+      `).join('');
     }
   </script>
 

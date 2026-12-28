@@ -10,6 +10,9 @@ const audioTranscriptionService = require('../services/audio-transcription.servi
 const ttsService = require('../services/tts.service');
 const entitlementsService = require('../services/entitlements.service');
 const supplierService = require('../services/supplier.service');
+const crmAdvancedService = require('../services/crm-advanced.service');
+const { normalizePhoneDigits } = supplierService;
+const { buildBrJidCandidates } = crmAdvancedService;
 const historySyncService = require('../services/history-sync.service');
 const { formatAutomationStartSignature } = require('../services/ai-engine.service');
 
@@ -374,14 +377,16 @@ class WebhookController {
       const pausedUntil = new Date(Date.now() + (pausaMinutos * 60 * 1000));
 
       const sessionRes = await query(
-        `INSERT INTO chat_sessions (tenant_id, remote_jid, client_name, status_atendimento, paused_until, pending_after_hours_followup, after_hours_last_user_msg, last_interaction, first_human_reply_at)
-         VALUES ($1, $2, $3, 'pausa_humana', $4, false, NULL, now(), now())
+        `INSERT INTO chat_sessions (tenant_id, remote_jid, client_name, telefone_normalizado, status_atendimento, paused_until, pending_after_hours_followup, after_hours_last_user_msg, last_outbound_at, last_contact_at, last_interaction, first_human_reply_at)
+         VALUES ($1, $2, $3, $4, 'pausa_humana', $5, false, NULL, now(), now(), now(), now())
          ON CONFLICT (tenant_id, remote_jid) 
          DO UPDATE SET 
            status_atendimento = 'pausa_humana',
-           paused_until = $4,
+           paused_until = $5,
            pending_after_hours_followup = false,
            after_hours_last_user_msg = NULL,
+           last_outbound_at = now(),
+           last_contact_at = now(),
            last_interaction = now(),
            first_human_reply_at = (CASE
              WHEN chat_sessions.first_human_reply_at IS NULL
@@ -390,7 +395,7 @@ class WebhookController {
              ELSE chat_sessions.first_human_reply_at
            END)
          RETURNING id`,
-        [tenantId, effectiveJid, pushName, pausedUntil]
+        [tenantId, effectiveJid, pushName, effectiveJid.includes('@lid') ? null : normalizePhoneDigits(effectiveJid), pausedUntil]
       );
 
       const sessionId = sessionRes.rows[0].id;
@@ -413,25 +418,15 @@ class WebhookController {
       };
     }
 
-    // Resolve JID equivalente brasileiro (8 vs 9 dígitos após DDD) para evitar sessões duplicadas
-    const buildBrJidCandidates = (jid) => {
-      const list = [jid];
-      const m = String(jid || '').match(/^55(\d{2})(9?)(\d{8})@s\.whatsapp\.net$/i);
-      if (m) {
-        const [, ddd, nine, core] = m;
-        const alt = nine ? `55${ddd}${core}@s.whatsapp.net` : `55${ddd}9${core}@s.whatsapp.net`;
-        if (!list.includes(alt)) list.push(alt);
-      }
-      return list;
-    };
-
+    // Resolve JID equivalente brasileiro (8 vs 9 dígitos após DDD) via helper único centralizado
     const jidCandidates = buildBrJidCandidates(effectiveJid);
+    const normPhone = effectiveJid.includes('@lid') ? null : normalizePhoneDigits(effectiveJid);
 
     // ============================================================================
     // 2. OBTÉM OU CRIA A SESSÃO DO CLIENTE NO BANCO DE DADOS
     // ============================================================================
     let sessionRes = await query(
-      `SELECT id, remote_jid, status_atendimento, paused_until, etapa_funil, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at 
+      `SELECT id, remote_jid, status_atendimento, paused_until, etapa_funil, lifecycle_status, motivo_perda, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at 
        FROM chat_sessions 
        WHERE tenant_id = $1 AND remote_jid = ANY($2::text[])
        ORDER BY (CASE WHEN remote_jid = $3 THEN 0 ELSE 1 END), last_interaction DESC
@@ -451,10 +446,13 @@ class WebhookController {
       const initialPausedUntil = isManualTenant ? new Date(Date.now() + 100 * 365 * 24 * 60 * 60 * 1000) : null;
 
       const newSession = await query(
-        `INSERT INTO chat_sessions (tenant_id, remote_jid, client_name, status_atendimento, etapa_funil, paused_until, last_interaction)
-         VALUES ($1, $2, $3, $4, $5, $6, now())
-         RETURNING id, remote_jid, status_atendimento, paused_until, etapa_funil, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at`,
-        [tenantId, effectiveJid, pushName, initialStatus, isManualTenant ? 'manual' : 'novo', initialPausedUntil]
+        `INSERT INTO chat_sessions (
+           tenant_id, remote_jid, client_name, telefone_normalizado, origem, lifecycle_status,
+           status_atendimento, etapa_funil, paused_until, last_inbound_at, last_contact_at, last_interaction
+         )
+         VALUES ($1, $2, $3, $4, 'WhatsApp Automático', 'ativo', $5, $6, $7, now(), now(), now())
+         RETURNING id, remote_jid, status_atendimento, paused_until, etapa_funil, lifecycle_status, motivo_perda, dados_lead, pending_after_hours_followup, after_hours_notice_sent_at`,
+        [tenantId, effectiveJid, pushName, normPhone, initialStatus, isManualTenant ? 'manual' : 'novo', initialPausedUntil]
       );
       session = newSession.rows[0];
     } else {
@@ -464,9 +462,13 @@ class WebhookController {
       }
       await query(
         `UPDATE chat_sessions 
-         SET last_interaction = now(), client_name = COALESCE($1, NULLIF(TRIM(client_name), ''))
+         SET last_inbound_at = now(),
+             last_contact_at = now(),
+             last_interaction = now(),
+             telefone_normalizado = COALESCE(NULLIF(telefone_normalizado, ''), $4),
+             client_name = COALESCE($1, NULLIF(TRIM(client_name), ''))
          WHERE id = $2 AND tenant_id = $3`,
-        [pushName || null, session.id, tenantId]
+        [pushName || null, session.id, tenantId, normPhone]
       );
     }
 
@@ -612,6 +614,11 @@ class WebhookController {
     ).catch(() => ({ rows: [] }));
     const resetAt = resetRes.rows[0]?.analytics_reset_at || null;
 
+    const isLostLeadReturning = Boolean(
+      session.etapa_funil === 'perdido' ||
+      session.lifecycle_status === 'perdido'
+    );
+
     await query(
       `UPDATE chat_sessions 
        SET queued_at = (CASE
@@ -627,12 +634,27 @@ class WebhookController {
              THEN NULL
              ELSE first_human_reply_at
            END),
-           closed_at = NULL,
+           closed_at = (CASE WHEN $4::boolean THEN closed_at ELSE NULL END),
+           lost_returned_contact = (CASE WHEN $4::boolean THEN true ELSE lost_returned_contact END),
+           last_inbound_at = now(),
+           last_contact_at = now(),
            last_interaction = now(),
            unread_count = COALESCE(unread_count, 0) + 1
        WHERE id = $1 AND tenant_id = $2`,
-      [session.id, tenantId, resetAt]
+      [session.id, tenantId, resetAt, isLostLeadReturning]
     );
+
+    if (isLostLeadReturning) {
+      await crmAdvancedService.logActivity(query, {
+        tenantId,
+        sessionId: session.id,
+        activityType: 'whatsapp_inbound',
+        channel: 'whatsapp',
+        title: 'Lead perdido retornou contato no WhatsApp',
+        description: text.trim().slice(0, 300),
+        metadata: { messageId: messageId || null, preserved_loss_reason: session.motivo_perda || null }
+      }).catch(() => {});
+    }
 
     // Cancela automaticamente follow-ups pendentes quando o cliente responde
     await query(
@@ -808,6 +830,8 @@ class WebhookController {
                  SET pending_after_hours_followup = true,
                      after_hours_notice_sent_at = now(),
                      after_hours_notice_msg_id = $1,
+                     last_outbound_at = now(),
+                     last_contact_at = now(),
                      after_hours_last_user_msg = CASE
                        WHEN pending_after_hours_followup = true AND after_hours_last_user_msg IS NOT NULL AND after_hours_last_user_msg <> ''
                          THEN after_hours_last_user_msg || E'\n' || $2

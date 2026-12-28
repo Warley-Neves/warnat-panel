@@ -37,7 +37,9 @@ async function runMigration() {
     console.log('   - chat_messages (Histórico de Mensagens)');
     console.log('   - knowledge_documents & knowledge_chunks (Base de Conhecimento RAG)');
     console.log('   - crm_proposals & crm_followups (Propostas Comerciais e Follow-ups)');
-    console.log('   - tenant_suppliers (Fornecedores Sem Automação IA)');
+    console.log('   - tenant_suppliers (Fornecedores & Precificação Avançada)');
+    console.log('   - lead_losses, lead_activities & installations (CRM Completo)');
+    console.log('   - material_categories, materials, supplier_material_prices & history');
     console.log('✅ Índices de isolamento multi-tenant criados com sucesso.');
 
     const expectedTables = [
@@ -53,7 +55,15 @@ async function runMigration() {
       'knowledge_chunks',
       'crm_proposals',
       'crm_followups',
-      'tenant_suppliers'
+      'tenant_suppliers',
+      'lead_losses',
+      'lead_activities',
+      'installations',
+      'material_categories',
+      'supplier_material_categories',
+      'materials',
+      'supplier_material_prices',
+      'supplier_price_history'
     ];
 
     // Verificação de tabelas criadas no banco

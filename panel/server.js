@@ -150,7 +150,7 @@ const server = http.createServer(async (req, res) => {
 
   // CORS & Security Headers (OWASP)
   res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-admin-token, apikey, x-hub-signature, x-pagarme-signature, x-signature');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
@@ -167,7 +167,7 @@ const server = http.createServer(async (req, res) => {
 
   // Parse JSON ou Multipart Body com Limite de Tamanho (Proteção DoS - Max 22MB para comportar PDF 15MB em base64/multipart)
   let body = {};
-  if (method === 'POST' || method === 'PUT') {
+  if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
     try {
       const buffers = [];
       let totalSize = 0;
