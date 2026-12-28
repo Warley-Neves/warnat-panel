@@ -5764,6 +5764,7 @@
 
     // Inicializa os dados do painel logado com RBAC
     async function initDashboard() {
+      let isSuper = false;
       try {
         const meRes = await apiFetch('/api/v2/auth/me');
         if (meRes.ok && meRes.data) {
@@ -5785,13 +5786,14 @@
             closePrivacyConsentGate();
           }
 
+          document.getElementById('loginOverlay')?.classList.add('hidden');
           document.getElementById('tenantCompanyName').textContent = meRes.data.tenant?.nome_empresa || 'Empresa';
           document.getElementById('tenantPlanBadge').textContent = (meRes.data.tenant?.plano || 'PRO').toUpperCase();
           document.getElementById('userProfileName').textContent = currentUserProfile?.nome || 'Usuário';
 
           // Badge de cargo e SuperAdmin
           const role = currentUserProfile?.role || 'atendente';
-          const isSuper = Boolean(currentUserProfile?.isSuperAdmin || currentUserProfile?.is_super_admin || (currentUserProfile?.email && currentUserProfile.email.toLowerCase() === 'admin@warnattech.com.br'));
+          isSuper = Boolean(currentUserProfile?.isSuperAdmin || currentUserProfile?.is_super_admin || (currentUserProfile?.email && currentUserProfile.email.toLowerCase() === 'admin@warnattech.com.br'));
           const roleBadge = document.getElementById('userProfileRoleBadge');
 
           if (isSuper) {
