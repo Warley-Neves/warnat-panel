@@ -61,7 +61,8 @@ const BOOL_COLUMNS = new Set([
   'counts_for_mei_limit',
   'iss_retido',
   'auto_enviar_whatsapp',
-  'enviada_whatsapp'
+  'enviada_whatsapp',
+  'is_teste'
 ]);
 
 const SQLITE_SCHEMA_DDL = `
@@ -963,6 +964,7 @@ CREATE TABLE IF NOT EXISTS notas_fiscais (
   enviada_whatsapp_at TEXT,
   autorizada_em TEXT,
   cancelada_em TEXT,
+  is_teste INTEGER NOT NULL DEFAULT 0,
   created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
   created_at TEXT DEFAULT (now()),
   updated_at TEXT DEFAULT (now())
@@ -1390,6 +1392,7 @@ class SqlitePgAdapter {
       ensureCol('customer_profiles', col, 'TEXT');
     });
     ensureCol('financial_transactions', 'nota_fiscal_id', 'TEXT');
+    ensureCol('notas_fiscais', 'is_teste', 'INTEGER NOT NULL DEFAULT 0');
     // Índices dependentes de colunas aditivas (criados após garantir as colunas em bancos pré-existentes)
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_customer_profiles_phone_norm ON customer_profiles(tenant_id, telefone_normalizado);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_phone_norm ON chat_sessions(tenant_id, telefone_normalizado);`);
@@ -1399,6 +1402,7 @@ class SqlitePgAdapter {
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_materials_tenant_type ON materials(tenant_id, item_type, ativo);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_installations_quote ON installations(tenant_id, quote_id);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_fin_tx_nota_fiscal ON financial_transactions(tenant_id, nota_fiscal_id);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_notas_fiscais_teste ON notas_fiscais(tenant_id, is_teste, status);`);
     // Backfill seguro em SQLite para sessões antigas
     try {
       this.db.run(`

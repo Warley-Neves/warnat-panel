@@ -4341,6 +4341,27 @@ async function handleV2Routes(req, res, pathname, method, body) {
     // ==========================================================================
     // 14K. MÓDULO NATIVO DE NOTAS FISCAIS (MEI + REFORMA TRIBUTÁRIA LC 214/2025)
     // ==========================================================================
+    if ((pathname === '/api/fiscal/health-check' || pathname === '/api/v2/tenant/fiscal/health-check') && method === 'GET') {
+      const health = await fiscalService.checkFiscalHealth(tenantId);
+      return sendJson(200, { success: true, ...health });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/validate-realtime' && method === 'POST') {
+      const validation = await fiscalService.validateDraftRealtime(tenantId, body || {});
+      return sendJson(200, { success: true, ...validation });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/lab/run' && method === 'POST') {
+      const result = await fiscalService.runFiscalLabScenario(tenantId, decodedUser.userId, body || {});
+      if (!result.ok && result.status) return sendJson(result.status, { success: false, ...result });
+      return sendJson(result.ok ? 200 : 422, { success: result.ok, ...result });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/test-history' && method === 'DELETE') {
+      const result = await fiscalService.clearFiscalTestHistory(tenantId, decodedUser.userId);
+      return sendJson(200, { success: true, ...result });
+    }
+
     if (pathname === '/api/v2/tenant/fiscal/dashboard' && method === 'GET') {
       const dash = await fiscalService.getFiscalDashboard(tenantId);
       return sendJson(200, { success: true, ...dash });

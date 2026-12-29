@@ -3223,6 +3223,307 @@ async function runTests() {
         const crossNota = await invokeWith(tokenB, 'GET', `/api/v2/tenant/fiscal/notas/${avFin.data.nota.id}`);
         assert.strictEqual(crossNota.status, 404);
       }
+    },
+    {
+      name: '55. Módulo Fiscal Realtime Validator: CNPJ/NCM/CFOP UF/Regra de Ouro/Teto MEI/IBS-CBS e Health-Check',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Realtime 55');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 55', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin55_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a55@test.local', role: 'admin', nome: 'Admin 55' });
+        const invokeWith = async (tok, method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${tok}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (chunk) => {
+              const str = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk || '');
+              try { payload = JSON.parse(str); } catch { payload = str; }
+            }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        await invokeWith(token, 'PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11222333000181',
+          razao_social: 'WarNat Homologação MEI',
+          uf: 'MG',
+          codigo_ibge_municipio: '3106200',
+          cnae_principal: '4321500',
+          regime_tributario: 'mei',
+          limite_anual_mei: 10000,
+          provedor_fiscal: 'sandbox',
+          ambiente: 'homologacao'
+        });
+
+        // 1. Health-check em /api/fiscal/health-check e /api/v2/tenant/fiscal/health-check
+        const hc1 = await invokeWith(token, 'GET', '/api/fiscal/health-check');
+        const hc2 = await invokeWith(token, 'GET', '/api/v2/tenant/fiscal/health-check');
+        assert.strictEqual(hc1.status, 200);
+        assert.strictEqual(hc2.status, 200);
+        assert.strictEqual(hc1.data.ok, true);
+        assert.strictEqual(hc1.data.emitter_ready, true);
+        assert.strictEqual(hc1.data.crt, 4);
+        assert.strictEqual(hc1.data.connectivity.provider, 'sandbox');
+
+        // 2. Detecção imediata de CPF/CNPJ inválido, NCM incompleto e CFOP divergente entre UFs
+        const badNfe = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/validate-realtime', {
+          tipo_nota: 'NFE',
+          tomador_nome: 'Cliente Interestadual SP',
+          tomador_documento: '12345678900',
+          tomador_endereco: { cep: '01001000', logradouro: 'Praça da Sé', cidade: 'São Paulo', uf: 'SP', codigo_ibge_municipio: '3550' },
+          itens: [{ tipo_item: 'PRODUTO', descricao: 'Câmera IP', ncm: '8525', cfop: '5102', csosn_cst: '102', quantidade: 1, valor_unitario: 500 }]
+        });
+        assert.strictEqual(badNfe.status, 200);
+        assert.strictEqual(badNfe.data.semaforo, 'vermelho');
+        assert.strictEqual(badNfe.data.valid, false);
+        const codes = new Set(badNfe.data.diagnostics.map(d => d.codigo));
+        assert(codes.has('TOM_CPF_INVALIDO'), 'Deve acusar CPF inválido');
+        assert(codes.has('TOM_IBGE_INVALIDO'), 'Deve acusar IBGE com 4 dígitos');
+        assert(codes.has('NFE_ITEM_1_NCM'), 'Deve acusar NCM incompleto');
+        assert(codes.has('NFE_ITEM_1_CFOP_UF_INTER'), 'Deve acusar CFOP 5102 em operação interestadual MG -> SP');
+
+        // 3. Auditoria da Regra de Ouro no validator: item PRODUTO injetado dentro de NFSE bloqueia!
+        const goldenViolation = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/validate-realtime', {
+          tipo_nota: 'NFSE',
+          tomador_nome: 'Clínica Teste LTDA',
+          tomador_documento: '11222333000181',
+          tomador_endereco: { cep: '30130000', logradouro: 'Av Afonso Pena', cidade: 'Belo Horizonte', uf: 'MG', codigo_ibge_municipio: '3106200' },
+          discriminacao_servico: 'Instalação técnica de CFTV.',
+          codigo_servico_lc116: '14.01',
+          valor_servicos: 500,
+          itens: [{ tipo_item: 'PRODUTO', descricao: 'Câmera 2MP', ncm: '85258929', cfop: '5102', csosn_cst: '102', quantidade: 2, valor_unitario: 250 }]
+        });
+        assert(goldenViolation.data.diagnostics.some(d => d.codigo === 'REGRA_OURO_EQUIPAMENTO_NFSE' && d.severidade === 'erro'));
+        assert.strictEqual(goldenViolation.data.preview_payload.regra_ouro_respeitada, false);
+
+        // 4. Validação com IBS/CBS 2026 automático + aviso >= 80% MEI + bloqueio > 100% MEI + prévia XML
+        const okNearMei = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/validate-realtime', {
+          tipo_nota: 'NFSE',
+          tomador_nome: 'Clínica Teste LTDA',
+          tomador_documento: '11222333000181',
+          tomador_email: 'financeiro@clinica.com.br',
+          tomador_endereco: { cep: '30130000', logradouro: 'Av Afonso Pena', cidade: 'Belo Horizonte', uf: 'MG', codigo_ibge_municipio: '3106200' },
+          discriminacao_servico: 'Prestação de serviços técnicos de monitoramento e configuração CFTV.',
+          codigo_servico_lc116: '14.01',
+          valor_servicos: 8500
+        });
+        assert.strictEqual(okNearMei.data.valid, true);
+        assert.strictEqual(okNearMei.data.semaforo, 'amarelo', '85% do teto MEI deve gerar semáforo amarelo preventivo');
+        assert(okNearMei.data.diagnostics.some(d => d.codigo === 'MEI_TETO_ALERTA'));
+        assert(okNearMei.data.diagnostics.some(d => d.codigo === 'RT_CONFORME'));
+        assert(String(okNearMei.data.preview_xml || '').includes('<IBSCBS>'), 'Prévia XML deve conter tags da Reforma Tributária (<IBSCBS>)');
+
+        const overMei = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/validate-realtime', {
+          tipo_nota: 'NFSE',
+          tomador_nome: 'Clínica Teste LTDA',
+          tomador_documento: '11222333000181',
+          tomador_endereco: { cep: '30130000', logradouro: 'Av Afonso Pena', cidade: 'Belo Horizonte', uf: 'MG', codigo_ibge_municipio: '3106200' },
+          discriminacao_servico: 'Serviço acima do teto MEI.',
+          codigo_servico_lc116: '14.01',
+          valor_servicos: 12000
+        });
+        assert.strictEqual(overMei.data.semaforo, 'vermelho');
+        assert(overMei.data.diagnostics.some(d => d.codigo === 'MEI_TETO_EXCEDIDO' && d.severidade === 'erro'));
+      }
+    },
+    {
+      name: '56. Submódulo Testes & Validação: Cenários 1-6 + Isolamento Total is_teste (MEI/Numeração/Caixa)',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Lab Isolado 56');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 56', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin56_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a56@test.local', role: 'admin', nome: 'Admin 56' });
+        const invokeWith = async (tok, method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${tok}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (chunk) => {
+              const str = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk || '');
+              try { payload = JSON.parse(str); } catch { payload = str; }
+            }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        await invokeWith(token, 'PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11222333000181',
+          razao_social: 'WarNat Lab MEI',
+          uf: 'MG',
+          codigo_ibge_municipio: '3106200',
+          cnae_principal: '4321500',
+          regime_tributario: 'mei',
+          limite_anual_mei: 81000,
+          provedor_fiscal: 'sandbox',
+          ambiente: 'producao', // mesmo se config estiver em produção, lab força homologação!
+          ultimo_numero_nfse: 10,
+          ultimo_numero_nfe: 5
+        });
+
+        // Cria 1 nota real para assegurar que clearTestHistory não apaga produção
+        const prodEmit = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/notas/emitir', {
+          tipo_nota: 'NFSE',
+          tomador_nome: 'Cliente Produção Real',
+          tomador_documento: '11144477735',
+          tomador_endereco: { cep: '30130000', logradouro: 'Rua Real', cidade: 'BH', uf: 'MG', codigo_ibge_municipio: '3106200' },
+          discriminacao_servico: 'Serviço real de produção que deve permanecer intacto.',
+          valor_servicos: 1000
+        });
+        assert.strictEqual(prodEmit.status, 200);
+        assert.strictEqual(Number(prodEmit.data.nota.numero), 11);
+
+        // Cria contrato com equipamentos para validar Cenário 2 (Regra de Ouro)
+        const sid = (await invokeWith(token, 'POST', '/api/v2/tenant/leads/manual', {
+          name: 'Cliente Lab Contrato', phone: '31988881111'
+        })).data.sessionId;
+        await invokeWith(token, 'PUT', `/api/v2/tenant/fiscal/clientes/${sid}`, {
+          cpf_cnpj: '11222333000181', cep: '30130000', codigo_ibge_municipio: '3106200', logradouro: 'Av Brasil', numero: '100', cidade: 'BH', uf: 'MG'
+        });
+        const qRes = await invokeWith(token, 'POST', '/api/v2/tenant/quotes', {
+          session_id: sid, title: 'CFTV 4 Câmeras Lab', billing_regime: 'pacote_fechado', pricing_mode: 'preco_fechado', closed_price_cents: 250000,
+          items: [{ item_type: 'equipamento', name: 'NVR SECRETO INTELBRAS 8CH', quantity: 1, unit_cost_cents: 60000, unit_sale_cents: 90000, billed_directly_to_client: false }]
+        });
+        const instRes = await invokeWith(token, 'POST', '/api/v2/tenant/crm/installations', {
+          session_id: sid, quote_id: qRes.data.quote.id, title: 'Contrato CFTV 4 Câmeras', service_value: 2500
+        });
+
+        // Executa Cenários 1 a 6 via API /lab/run
+        for (const sc of ['health_cert', 'contrato_nfse_regra_ouro', 'orcamento_nfse', 'nfe_produtos', 'avulsa_reforma', 'simulador_rejeicao']) {
+          const r = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/lab/run', {
+            scenario: sc,
+            contrato_id: sc === 'contrato_nfse_regra_ouro' ? instRes.data.installation.id : null,
+            orcamento_id: sc === 'orcamento_nfse' ? qRes.data.quote.id : null
+          });
+          assert.strictEqual(r.status, 200, `Cenário ${sc} falhou: ${JSON.stringify(r.data)}`);
+          assert.strictEqual(r.data.timeline.length, 5, `Cenário ${sc} deve retornar timeline de 5 etapas`);
+          if (r.data.nota) {
+            assert.strictEqual(Boolean(r.data.nota.is_teste), true, `${sc} deve marcar is_teste=true`);
+            assert.strictEqual(r.data.nota.ambiente, 'homologacao', `${sc} nunca pode rodar em producao`);
+          }
+          if (sc === 'contrato_nfse_regra_ouro') {
+            const xmlDl = await invokeWith(token, 'GET', `/api/v2/tenant/fiscal/notas/${r.data.nota.id}/download?format=xml`);
+            assert.strictEqual(xmlDl.status, 200);
+            assert(!String(xmlDl.data || '').includes('NVR SECRETO INTELBRAS'), 'XML NFS-e de contrato não pode conter equipamento interno');
+          }
+          if (sc === 'simulador_rejeicao') {
+            assert.strictEqual(r.data.nota.status, 'rejeitada');
+            assert(r.data.rejeicao_traduzida && r.data.rejeicao_traduzida.length > 10);
+          }
+        }
+
+        // Verifica isolamento absoluto pós-bateria:
+        // 1. Termômetro MEI e KPI continuam com APENAS R$ 1.000,00 (nota real)!
+        const dash = await invokeWith(token, 'GET', '/api/v2/tenant/fiscal/dashboard');
+        assert.strictEqual(dash.data.mei_thermometer.acumulado_ano, 1000, 'Notas is_teste não podem somar no Teto MEI');
+        assert.strictEqual(dash.data.kpis.notas_autorizadas, 1);
+
+        // 2. Numeração sequencial de produção permanece intocada (ultimo_numero_nfse = 11, ultimo_numero_nfe = 5)
+        const cfg = (await invokeWith(token, 'GET', '/api/v2/tenant/fiscal/config')).data.config;
+        assert.strictEqual(Number(cfg.ultimo_numero_nfse), 11, 'Notas de teste não podem incrementar ultimo_numero_nfse');
+        assert.strictEqual(Number(cfg.ultimo_numero_nfe), 5, 'Notas de teste não podem incrementar ultimo_numero_nfe');
+
+        // 3. Fluxo de caixa tem ZERO receitas geradas pelos testes
+        const finTxs = (await invokeWith(token, 'GET', '/api/v2/tenant/financial/transactions')).data.transactions;
+        assert.strictEqual(finTxs.length, 0);
+
+        // 4. Limpar histórico de testes apaga SOMENTE is_teste = true (5 notas criadas nos cenários 2-6)
+        const clr = await invokeWith(token, 'DELETE', '/api/v2/tenant/fiscal/test-history');
+        assert.strictEqual(clr.status, 200);
+        assert.strictEqual(clr.data.removed, 5);
+
+        const listTestAfter = await invokeWith(token, 'GET', '/api/v2/tenant/fiscal/notas?is_teste=true');
+        assert.strictEqual(listTestAfter.data.notas.length, 0);
+        const listProdAfter = await invokeWith(token, 'GET', '/api/v2/tenant/fiscal/notas');
+        assert.strictEqual(listProdAfter.data.notas.length, 1, 'Nota de produção deve continuar preservada');
+      }
+    },
+    {
+      name: '57. Cenário 7 Laboratório (WhatsApp PDF Teste com trava 3198357-9692) & Isolamento Multi-Tenant',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Lab WA A 57');
+        const tidB = await createTempTenant('Fiscal Lab WA B 57');
+        tempTenants.push(tid, tidB);
+        const uid = crypto.randomUUID();
+        const uidB = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 57', $3, 'hash', 'admin', true, now(), 'v1.0'),
+                  ($4, $5, 'Admin 57B', $6, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin57_${Date.now()}@test.local`, uidB, tidB, `admin57b_${Date.now()}@test.local`]
+        );
+        await query(
+          `INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, instance_token, status) VALUES ($1, $2, 'tok-57', 'open')`,
+          [tid, `warnat-test-inst-${Date.now()}`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a57@test.local', role: 'admin', nome: 'Admin 57' });
+        const tokenB = authService.generateToken({ id: uidB, tenant_id: tidB, email: 'b57@test.local', role: 'admin', nome: 'Admin 57B' });
+        const invokeWith = async (tok, method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${tok}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (chunk) => {
+              const str = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk || '');
+              try { payload = JSON.parse(str); } catch { payload = str; }
+            }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        await invokeWith(token, 'PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11222333000181', razao_social: 'WarNat WA Test', uf: 'MG', codigo_ibge_municipio: '3106200'
+        });
+
+        // Tentativa com número não autorizado DEVE ser bloqueada com 403
+        const blocked = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/lab/run', {
+          scenario: 'whatsapp_pdf', whatsapp_phone: '5531999990000'
+        });
+        assert.strictEqual(blocked.status, 403);
+
+        // Disparo autorizado exclusivamente para 3198357-9692
+        const origSendMedia = evolutionService.sendMediaMessage.bind(evolutionService);
+        let capturedTo = null;
+        let capturedCaption = '';
+        evolutionService.sendMediaMessage = async (_inst, to, _b64, opts) => {
+          capturedTo = to;
+          capturedCaption = opts?.caption || '';
+          return { success: true, messageId: 'lab_wa_57' };
+        };
+        try {
+          const okWa = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/lab/run', {
+            scenario: 'whatsapp_pdf', whatsapp_phone: '31983579692'
+          });
+          assert.strictEqual(okWa.status, 200, `whatsapp_pdf status=${okWa.status} data=${JSON.stringify(okWa.data)}`);
+          assert.strictEqual(okWa.data.ok, true);
+          assert(String(capturedTo).includes('31983579692'));
+          assert(capturedCaption.includes('AMBIENTE DE TESTE'));
+
+          // Isolamento multi-tenant: Tenant B não enxerga nem limpa histórico de testes do Tenant A
+          const crossList = await invokeWith(tokenB, 'GET', '/api/v2/tenant/fiscal/notas?is_teste=true');
+          assert.strictEqual(crossList.data.notas.length, 0);
+          const clrB = await invokeWith(tokenB, 'DELETE', '/api/v2/tenant/fiscal/test-history');
+          assert.strictEqual(clrB.data.removed, 0);
+        } finally {
+          evolutionService.sendMediaMessage = origSendMedia;
+        }
+      }
     }
   ];
 

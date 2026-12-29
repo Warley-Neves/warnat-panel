@@ -1231,13 +1231,16 @@ BEGIN
         enviada_whatsapp_at TIMESTAMPTZ,
         autorizada_em TIMESTAMPTZ,
         cancelada_em TIMESTAMPTZ,
+        is_teste BOOLEAN NOT NULL DEFAULT FALSE,
         created_by UUID REFERENCES users(id) ON DELETE SET NULL,
         created_at TIMESTAMPTZ DEFAULT NOW(),
         updated_at TIMESTAMPTZ DEFAULT NOW()
     );
+    ALTER TABLE notas_fiscais ADD COLUMN IF NOT EXISTS is_teste BOOLEAN NOT NULL DEFAULT FALSE;
     CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_status ON notas_fiscais(tenant_id, status, data_competencia DESC);
     CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_cliente ON notas_fiscais(tenant_id, cliente_id);
     CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_origem ON notas_fiscais(tenant_id, orcamento_id, contrato_id);
+    CREATE INDEX IF NOT EXISTS idx_notas_fiscais_teste ON notas_fiscais(tenant_id, is_teste, status);
 
     CREATE TABLE IF NOT EXISTS notas_fiscais_itens (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

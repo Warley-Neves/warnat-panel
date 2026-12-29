@@ -731,6 +731,7 @@ module.exports = {
   formatBRL,
   computeReformaTributariaForValue,
   translateFiscalRejection,
+  generateAccessKey,
   buildFiscalXml,
   renderFiscalPdfBuffer,
   getFiscalProvider,

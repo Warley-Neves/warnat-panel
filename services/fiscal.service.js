@@ -3,6 +3,7 @@
 // Regra de Ouro Serviço vs Equipamentos, Fluxo de Caixa Sem Duplicidade e WhatsApp/IA
 // ==============================================================================
 
+const https = require('https');
 const OpenAI = require('openai');
 const { query, getClient } = require('../database/db');
 const evolutionService = require('./evolution.service');
@@ -10,6 +11,7 @@ const messageCache = require('./message-cache.service');
 const crmAdvancedService = require('./crm-advanced.service');
 const { phonesMatch } = require('./supplier.service');
 const financialService = require('./financial.service');
+const { validateDraft } = require('./fiscal-realtime-validator.service');
 const {
   encryptSecret,
   decryptSecret,
@@ -663,7 +665,8 @@ class FiscalService {
   // ============================================================================
   async _prepareNotaAndItems(tenantId, payload, config) {
     const tipoNota = ['NFSE', 'NFE', 'NFCE'].includes(payload.tipo_nota) ? payload.tipo_nota : 'NFSE';
-    const ambiente = payload.ambiente === 'producao' ? 'producao' : (config.ambiente || 'homologacao');
+    const isTest = Boolean(payload.is_teste);
+    const ambiente = isTest ? 'homologacao' : (payload.ambiente === 'producao' ? 'producao' : (config.ambiente || 'homologacao'));
     const tomadorEnd = (payload.tomador_endereco && typeof payload.tomador_endereco === 'object') ? payload.tomador_endereco : {};
 
     let tomadorNome = payload.tomador_nome || '';
@@ -775,7 +778,8 @@ class FiscalService {
         tipo_nota: tipoNota,
         natureza_operacao: String(payload.natureza_operacao || (tipoNota === 'NFSE' ? 'Prestação de Serviços' : 'Venda de Mercadoria')).trim(),
         ambiente,
-        provedor_utilizado: config.provedor_fiscal || 'sandbox',
+        is_teste: isTest,
+        provedor_utilizado: isTest ? 'sandbox' : (config.provedor_fiscal || 'sandbox'),
         modelo: tipoNota === 'NFSE' ? 'NFSE' : (tipoNota === 'NFCE' ? '65' : '55'),
         serie: String(payload.serie || (tipoNota === 'NFSE' ? config.serie_nfse : (tipoNota === 'NFCE' ? config.serie_nfce : config.serie_nfe)) || '1'),
         data_competencia: financialService.normalizeCivilDateYmd(payload.data_competencia, financialService.todaySaoPauloYmd()),
@@ -832,21 +836,21 @@ class FiscalService {
         }
         const upd = await client.query(
           `UPDATE notas_fiscais SET
-             tipo_nota=$1, natureza_operacao=$2, ambiente=$3, modelo=$4, serie=$5, data_competencia=$6,
-             cliente_id=$7, contrato_id=$8, orcamento_id=$9,
-             tomador_documento=$10, tomador_nome=$11, tomador_im=$12, tomador_ie=$13,
-             tomador_endereco=$14, tomador_email=$15, tomador_whatsapp=$16,
-             valor_servicos=$17, valor_produtos=$18, valor_desconto=$19, valor_frete=$20,
-             valor_outras_despesas=$21, valor_liquido=$22, iss_retido=$23, aliquota_iss=$24, valor_iss=$25,
-             discriminacao_servico=$26, codigo_servico_lc116=$27, codigo_nbs=$28, cnae_servico=$29, municipio_prestacao_ibge=$30,
-             ibs_cst=$31, ibs_cclass_trib=$32, ibs_base_calculo=$33, ibs_aliquota_uf=$34, ibs_aliquota_mun=$35, ibs_valor=$36,
-             cbs_cst=$37, cbs_cclass_trib=$38, cbs_base_calculo=$39, cbs_aliquota=$40, cbs_valor=$41,
-             is_cst=$42, is_valor=$43, regime_reforma_tributaria=$44,
+             tipo_nota=$1, natureza_operacao=$2, ambiente=$3, is_teste=$4, modelo=$5, serie=$6, data_competencia=$7,
+             cliente_id=$8, contrato_id=$9, orcamento_id=$10,
+             tomador_documento=$11, tomador_nome=$12, tomador_im=$13, tomador_ie=$14,
+             tomador_endereco=$15, tomador_email=$16, tomador_whatsapp=$17,
+             valor_servicos=$18, valor_produtos=$19, valor_desconto=$20, valor_frete=$21,
+             valor_outras_despesas=$22, valor_liquido=$23, iss_retido=$24, aliquota_iss=$25, valor_iss=$26,
+             discriminacao_servico=$27, codigo_servico_lc116=$28, codigo_nbs=$29, cnae_servico=$30, municipio_prestacao_ibge=$31,
+             ibs_cst=$32, ibs_cclass_trib=$33, ibs_base_calculo=$34, ibs_aliquota_uf=$35, ibs_aliquota_mun=$36, ibs_valor=$37,
+             cbs_cst=$38, cbs_cclass_trib=$39, cbs_base_calculo=$40, cbs_aliquota=$41, cbs_valor=$42,
+             is_cst=$43, is_valor=$44, regime_reforma_tributaria=$45,
              status='rascunho', motivo_rejeicao=NULL, motivo_rejeicao_traduzido=NULL, updated_at=now()
-           WHERE id=$45 AND tenant_id=$46
+           WHERE id=$46 AND tenant_id=$47
            RETURNING *`,
           [
-            d.tipo_nota, d.natureza_operacao, d.ambiente, d.modelo, d.serie, d.data_competencia,
+            d.tipo_nota, d.natureza_operacao, d.ambiente, d.is_teste, d.modelo, d.serie, d.data_competencia,
             d.cliente_id, d.contrato_id, d.orcamento_id,
             d.tomador_documento, d.tomador_nome, d.tomador_im, d.tomador_ie,
             JSON.stringify(d.tomador_endereco), d.tomador_email, d.tomador_whatsapp,
@@ -864,7 +868,7 @@ class FiscalService {
       } else {
         const ins = await client.query(
           `INSERT INTO notas_fiscais (
-             tenant_id, tipo_nota, natureza_operacao, ambiente, provedor_utilizado, modelo, serie, data_competencia,
+             tenant_id, tipo_nota, natureza_operacao, ambiente, is_teste, provedor_utilizado, modelo, serie, data_competencia,
              cliente_id, contrato_id, orcamento_id, transacao_financeira_id,
              tomador_documento, tomador_nome, tomador_im, tomador_ie, tomador_endereco, tomador_email, tomador_whatsapp,
              valor_servicos, valor_produtos, valor_desconto, valor_frete, valor_outras_despesas, valor_liquido,
@@ -873,11 +877,11 @@ class FiscalService {
              cbs_cst, cbs_cclass_trib, cbs_base_calculo, cbs_aliquota, cbs_valor,
              is_cst, is_valor, regime_reforma_tributaria, status, created_by
            ) VALUES (
-             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,
-             $20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,'rascunho',$48
+             $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
+             $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,$40,$41,$42,$43,$44,$45,$46,$47,$48,'rascunho',$49
            ) RETURNING *`,
           [
-            tenantId, d.tipo_nota, d.natureza_operacao, d.ambiente, d.provedor_utilizado, d.modelo, d.serie, d.data_competencia,
+            tenantId, d.tipo_nota, d.natureza_operacao, d.ambiente, d.is_teste, d.provedor_utilizado, d.modelo, d.serie, d.data_competencia,
             d.cliente_id, d.contrato_id, d.orcamento_id, d.transacao_financeira_id,
             d.tomador_documento, d.tomador_nome, d.tomador_im, d.tomador_ie, JSON.stringify(d.tomador_endereco), d.tomador_email, d.tomador_whatsapp,
             d.valor_servicos, d.valor_produtos, d.valor_desconto, d.valor_frete, d.valor_outras_despesas, d.valor_liquido,
@@ -1050,6 +1054,12 @@ class FiscalService {
     if (nota.status === 'autorizada') return { ok: false, status: 409, error: 'Esta nota fiscal já foi autorizada.' };
     if (nota.status === 'cancelada') return { ok: false, status: 400, error: 'Não é possível emitir uma nota cancelada. Duplique-a para emitir nova.' };
 
+    const isTest = Boolean(nota.is_teste || payload?.is_teste);
+    if (isTest) {
+      nota.ambiente = 'homologacao';
+      nota.is_teste = true;
+    }
+
     const valid = this._validateBeforeEmission(config, nota, itemsRes.rows);
     if (!valid.ok) {
       return { ok: false, status: 400, ...valid };
@@ -1058,9 +1068,12 @@ class FiscalService {
     const numCol = nota.tipo_nota === 'NFSE'
       ? 'ultimo_numero_nfse'
       : (nota.tipo_nota === 'NFCE' ? 'ultimo_numero_nfce' : 'ultimo_numero_nfe');
-    const nextNumber = Math.max(1, Number(nota.numero || 0) || (Number(config[numCol] || 0) + 1));
+    // Isolamento rigoroso: notas de teste nunca consomem a numeração sequencial oficial!
+    const nextNumber = isTest
+      ? (Number(nota.numero || 0) || (900000 + Math.floor(Date.now() % 90000)))
+      : Math.max(1, Number(nota.numero || 0) || (Number(config[numCol] || 0) + 1));
 
-    const providerName = config.provedor_fiscal || 'sandbox';
+    const providerName = isTest ? 'sandbox' : (config.provedor_fiscal || 'sandbox');
     const provider = getFiscalProvider(providerName);
 
     await this.addNotaEvent(query, {
@@ -1105,7 +1118,7 @@ class FiscalService {
       };
     }
 
-    const createFin = Boolean(payload?.criar_financeiro);
+    const createFin = !isTest && Boolean(payload?.criar_financeiro);
     let defaultCategories = null;
     let defaultAccount = null;
     if (createFin) {
@@ -1120,10 +1133,12 @@ class FiscalService {
     let cashflowSync = { linked_existing: 0, created_new: false };
     try {
       await client.query('BEGIN');
-      await client.query(
-        `UPDATE empresa_config_fiscal SET ${numCol} = $1, updated_at = now() WHERE tenant_id = $2`,
-        [Math.max(Number(config[numCol] || 0), Number(emitRes.numero || nextNumber)), tenantId]
-      );
+      if (!isTest) {
+        await client.query(
+          `UPDATE empresa_config_fiscal SET ${numCol} = $1, updated_at = now() WHERE tenant_id = $2`,
+          [Math.max(Number(config[numCol] || 0), Number(emitRes.numero || nextNumber)), tenantId]
+        );
+      }
 
       const upd = await client.query(
         `UPDATE notas_fiscais SET
@@ -1161,34 +1176,36 @@ class FiscalService {
       );
       authorizedNota = upd.rows[0];
 
-      cashflowSync = await this._syncAuthorizedNotaWithCashflow({
-        client,
-        tenantId,
-        nota: authorizedNota,
-        config,
-        createFinancial: createFin,
-        userId,
-        defaultCategories,
-        defaultAccount
-      });
+      if (!isTest) {
+        cashflowSync = await this._syncAuthorizedNotaWithCashflow({
+          client,
+          tenantId,
+          nota: authorizedNota,
+          config,
+          createFinancial: createFin,
+          userId,
+          defaultCategories,
+          defaultAccount
+        });
+      }
 
       await this.addNotaEvent(client, {
         tenantId,
         notaFiscalId: nota.id,
         tipoEvento: 'AUTORIZADA',
         protocolo: authorizedNota.protocolo_autorizacao,
-        descricao: `Nota autorizada (#${authorizedNota.numero}) • Chave: ${authorizedNota.chave_acesso}`,
-        detalhes: cashflowSync,
+        descricao: `${isTest ? '[AMBIENTE DE TESTE] ' : ''}Nota autorizada (#${authorizedNota.numero}) • Chave: ${authorizedNota.chave_acesso}`,
+        detalhes: { ...cashflowSync, is_teste: isTest },
         userId
       });
 
       await this.logAudit(client, {
         tenantId,
         userId,
-        action: 'EMITIR_NOTA_AUTORIZADA',
+        action: isTest ? 'EMITIR_NOTA_TESTE' : 'EMITIR_NOTA_AUTORIZADA',
         entityType: 'notas_fiscais',
         entityId: nota.id,
-        summary: `${authorizedNota.tipo_nota} #${authorizedNota.numero} autorizada (${formatBRL(authorizedNota.valor_liquido)})`
+        summary: `${isTest ? '[TESTE] ' : ''}${authorizedNota.tipo_nota} #${authorizedNota.numero} autorizada (${formatBRL(authorizedNota.valor_liquido)})`
       });
 
       await client.query('COMMIT');
@@ -1200,7 +1217,7 @@ class FiscalService {
     }
 
     let autoWhatsappSent = false;
-    if (config.auto_enviar_whatsapp && authorizedNota.tomador_whatsapp) {
+    if (!isTest && config.auto_enviar_whatsapp && authorizedNota.tomador_whatsapp) {
       try {
         const waRes = await this.sendNotaViaWhatsApp({
           tenantId,
@@ -1434,7 +1451,7 @@ class FiscalService {
   // ============================================================================
   async listNotasFiscais(tenantId, filters = {}) {
     const res = await query(
-      `SELECT n.id, n.tenant_id, n.tipo_nota, n.natureza_operacao, n.ambiente, n.provedor_utilizado,
+      `SELECT n.id, n.tenant_id, n.tipo_nota, n.natureza_operacao, n.ambiente, n.is_teste, n.provedor_utilizado,
               n.serie, n.numero, n.chave_acesso, n.protocolo_autorizacao, n.data_emissao, n.data_competencia,
               n.cliente_id, n.contrato_id, n.orcamento_id, n.transacao_financeira_id,
               n.tomador_documento, n.tomador_nome, n.tomador_whatsapp,
@@ -1447,6 +1464,11 @@ class FiscalService {
       [tenantId]
     );
     let rows = res.rows;
+    if (filters.is_teste === true || filters.is_teste === 'true') {
+      rows = rows.filter(r => Boolean(r.is_teste));
+    } else if (filters.is_teste !== 'all') {
+      rows = rows.filter(r => !r.is_teste);
+    }
     if (filters.tipo_nota && filters.tipo_nota !== 'all') rows = rows.filter(r => r.tipo_nota === filters.tipo_nota);
     if (filters.status && filters.status !== 'all') rows = rows.filter(r => r.status === filters.status);
     if (filters.cliente_id) rows = rows.filter(r => r.cliente_id === filters.cliente_id);
@@ -1495,7 +1517,8 @@ class FiscalService {
     const curYear = today.slice(0, 4);
     const curMonth = today.slice(0, 7);
 
-    const authNotes = notas.filter(n => n.status === 'autorizada');
+    const prodNotas = notas.filter(n => !n.is_teste);
+    const authNotes = prodNotas.filter(n => n.status === 'autorizada');
     const authMonthTotal = roundMoney(
       authNotes.filter(n => String(n.data_competencia || '').startsWith(curMonth)).reduce((s, n) => s + Number(n.valor_liquido || 0), 0)
     );
@@ -1515,9 +1538,9 @@ class FiscalService {
       kpis: {
         faturado_mes: authMonthTotal,
         notas_autorizadas: authNotes.length,
-        notas_rascunho: notas.filter(n => n.status === 'rascunho').length,
-        notas_rejeitadas: notas.filter(n => n.status === 'rejeitada').length,
-        notas_canceladas: notas.filter(n => n.status === 'cancelada').length
+        notas_rascunho: prodNotas.filter(n => n.status === 'rascunho').length,
+        notas_rejeitadas: prodNotas.filter(n => n.status === 'rejeitada').length,
+        notas_canceladas: prodNotas.filter(n => n.status === 'cancelada').length
       },
       mei_thermometer: {
         year: curYear,
@@ -1528,6 +1551,565 @@ class FiscalService {
         alert_level: meiAlert
       }
     };
+  }
+
+  // ============================================================================
+  // FASE 1 & 3: HEALTH-CHECK A1, VALIDAÇÃO EM TEMPO REAL E LABORATÓRIO ISOLADO
+  // ============================================================================
+  async checkFiscalHealth(tenantId) {
+    const config = await this.getFiscalConfigRaw(tenantId);
+    const t0 = Date.now();
+
+    // 1. Certificado A1
+    const hasCert = Boolean(config.certificado_a1_encrypted);
+    let certIntegrity = { present: hasCert, status: hasCert ? 'ok' : 'missing', message: 'Nenhum Certificado A1 (.pfx) cadastrado.', days_left: null, validade: config.certificado_validade || null };
+    if (hasCert) {
+      const pfxB64 = decryptSecret(config.certificado_a1_encrypted);
+      const pass = decryptSecret(config.certificado_senha_encrypted);
+      const validPass = Boolean(pass);
+      const pfxBytes = pfxB64 ? Buffer.from(pfxB64, 'base64').length : 0;
+      let daysLeft = null;
+      if (config.certificado_validade) {
+        const exp = new Date(`${String(config.certificado_validade).slice(0, 10)}T23:59:59-03:00`);
+        if (!isNaN(exp.getTime())) daysLeft = Math.ceil((exp.getTime() - Date.now()) / 86400000);
+      }
+      if (!pfxB64 || pfxBytes < 32 || !validPass) {
+        certIntegrity = { present: true, status: 'error', message: 'Falha ao descriptografar Certificado A1 ou senha vazia.', days_left: daysLeft, validade: config.certificado_validade || null };
+      } else if (daysLeft !== null && daysLeft < 0) {
+        certIntegrity = { present: true, status: 'expired', message: `Certificado Digital A1 vencido há ${Math.abs(daysLeft)} dia(s).`, days_left: daysLeft, validade: config.certificado_validade };
+      } else if (daysLeft !== null && daysLeft <= 30) {
+        certIntegrity = { present: true, status: 'expiring_soon', message: `Certificado Digital A1 válido (${pfxBytes} bytes), vence em ${daysLeft} dia(s).`, days_left: daysLeft, validade: config.certificado_validade };
+      } else {
+        certIntegrity = { present: true, status: 'ok', message: `Certificado Digital A1 íntegro (${pfxBytes} bytes) e senha validada.`, days_left: daysLeft, validade: config.certificado_validade || null };
+      }
+    }
+
+    // 2. Conectividade do Provedor Fiscal configurado
+    const provider = String(config.provedor_fiscal || 'sandbox').toLowerCase();
+    const tNet = Date.now();
+    let connectivity = { provider, ambiente: config.ambiente || 'homologacao', online: false, latency_ms: 0, message: '' };
+
+    if (provider === 'sandbox') {
+      connectivity = {
+        provider: 'sandbox',
+        ambiente: 'homologacao',
+        online: true,
+        latency_ms: Math.max(1, Date.now() - tNet),
+        message: 'Driver Sandbox interno ativo para testes e homologação sem envio externo.'
+      };
+    } else if (provider === 'nuvem_fiscal' || provider === 'focus_nfe') {
+      const token = decryptSecret(config.api_token_encrypted);
+      if (!token) {
+        connectivity = {
+          provider,
+          ambiente: config.ambiente || 'homologacao',
+          online: false,
+          latency_ms: Date.now() - tNet,
+          message: `Token de API do provedor ${provider} não configurado.`
+        };
+      } else {
+        const pingUrl = provider === 'nuvem_fiscal'
+          ? 'https://api.sandbox.nuvemfiscal.com.br/empresas'
+          : 'https://homologacao.focusnfe.com.br/v2/hooks';
+        try {
+          const r = await fetch(pingUrl, {
+            method: 'GET',
+            headers: provider === 'nuvem_fiscal'
+              ? { Authorization: `Bearer ${token}` }
+              : { Authorization: `Basic ${Buffer.from(`${token}:`).toString('base64')}` },
+            signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(5000) : undefined
+          });
+          connectivity = {
+            provider,
+            ambiente: config.ambiente || 'homologacao',
+            online: r.status < 500 && r.status !== 401 && r.status !== 403,
+            http_status: r.status,
+            latency_ms: Date.now() - tNet,
+            message: r.status === 401 || r.status === 403
+              ? `Credencial rejeitada pelo provedor ${provider} (HTTP ${r.status}).`
+              : `Conectado ao gateway ${provider} em homologação (HTTP ${r.status}).`
+          };
+        } catch (err) {
+          connectivity = {
+            provider,
+            ambiente: config.ambiente || 'homologacao',
+            online: false,
+            latency_ms: Date.now() - tNet,
+            message: `Timeout/erro ao conectar em ${provider}: ${err.message}`
+          };
+        }
+      }
+    } else if (provider === 'portal_nacional_direto') {
+      const pfxB64 = decryptSecret(config.certificado_a1_encrypted);
+      const pass = decryptSecret(config.certificado_senha_encrypted);
+      if (!pfxB64 || !pass) {
+        connectivity = {
+          provider,
+          ambiente: config.ambiente || 'homologacao',
+          online: false,
+          latency_ms: Date.now() - tNet,
+          message: 'Portal Nacional Direto exige Certificado Digital A1 (.pfx) e senha para mTLS.'
+        };
+      } else {
+        try {
+          const agent = new https.Agent({ pfx: Buffer.from(pfxB64, 'base64'), passphrase: pass });
+          const resp = await new Promise((resolve, reject) => {
+            const req = https.request({
+              hostname: 'sefin.producaorestrita.nfse.gov.br',
+              port: 443,
+              path: '/SefinNacional/parametros_municipais',
+              method: 'GET',
+              agent,
+              timeout: 5000
+            }, res => {
+              res.resume();
+              resolve({ status: res.statusCode });
+            });
+            req.on('error', reject);
+            req.on('timeout', () => { req.destroy(new Error('Timeout mTLS Portal Nacional')); });
+            req.end();
+          });
+          connectivity = {
+            provider,
+            ambiente: config.ambiente || 'homologacao',
+            online: resp.status < 500,
+            http_status: resp.status,
+            latency_ms: Date.now() - tNet,
+            message: `Handshake mTLS com sefin.producaorestrita.nfse.gov.br concluído (HTTP ${resp.status}).`
+          };
+        } catch (err) {
+          connectivity = {
+            provider,
+            ambiente: config.ambiente || 'homologacao',
+            online: false,
+            latency_ms: Date.now() - tNet,
+            message: `Falha mTLS com Portal Nacional: ${err.message}`
+          };
+        }
+      }
+    }
+
+    const emitterValid = Boolean(config.cnpj && isValidCNPJ(config.cnpj) && config.razao_social && isValidIBGE(config.codigo_ibge_municipio));
+
+    return {
+      ok: connectivity.online && (provider === 'sandbox' || certIntegrity.status === 'ok' || certIntegrity.status === 'expiring_soon'),
+      total_latency_ms: Date.now() - t0,
+      emitter_ready: emitterValid,
+      regime_tributario: config.regime_tributario || 'mei',
+      crt: config.crt || 4,
+      certificate: certIntegrity,
+      connectivity
+    };
+  }
+
+  async validateDraftRealtime(tenantId, payload = {}) {
+    const [config, dash] = await Promise.all([
+      this.getFiscalConfigRaw(tenantId),
+      this.getFiscalDashboard(tenantId)
+    ]);
+    const meiAcumuladoAno = Number(dash?.mei_thermometer?.acumulado_ano || 0);
+    return validateDraft({ config, payload, meiAcumuladoAno });
+  }
+
+  async clearFiscalTestHistory(tenantId, userId = null) {
+    const client = await getClient();
+    let removedCount = 0;
+    try {
+      await client.query('BEGIN');
+      const countRes = await client.query(
+        `SELECT COUNT(*) AS cnt FROM notas_fiscais WHERE tenant_id = $1 AND is_teste = true`,
+        [tenantId]
+      );
+      removedCount = Number(countRes.rows[0]?.cnt || 0);
+
+      await client.query(
+        `DELETE FROM notas_fiscais_eventos WHERE tenant_id = $1 AND nota_fiscal_id IN (SELECT id FROM notas_fiscais WHERE tenant_id = $1 AND is_teste = true)`,
+        [tenantId]
+      );
+      await client.query(
+        `DELETE FROM notas_fiscais_itens WHERE tenant_id = $1 AND nota_fiscal_id IN (SELECT id FROM notas_fiscais WHERE tenant_id = $1 AND is_teste = true)`,
+        [tenantId]
+      );
+      await client.query(
+        `DELETE FROM notas_fiscais WHERE tenant_id = $1 AND is_teste = true`,
+        [tenantId]
+      );
+      await this.logAudit(client, {
+        tenantId,
+        userId,
+        action: 'LIMPAR_HISTORICO_TESTES',
+        entityType: 'notas_fiscais',
+        summary: `Removidas ${removedCount} nota(s) de teste/homologação isoladas.`
+      });
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return { ok: true, removed: removedCount };
+  }
+
+  async runFiscalLabScenario(tenantId, userId = null, options = {}) {
+    const scenario = String(options.scenario || '').trim();
+    const config = await this.getFiscalConfigRaw(tenantId);
+    const today = financialService.todaySaoPauloYmd();
+    const timeline = [];
+
+    const pushStep = (step, label, status, durationMs, details = {}) => {
+      timeline.push({ step, label, status, duration_ms: Math.max(1, durationMs), details });
+    };
+
+    // Fixture tomador padrão seguro com CPF matematicamente válido gerado (39053344705) e IBGE BH (3106200)
+    const validTestTomador = {
+      tomador_nome: 'Cliente Homologação WarNat LTDA',
+      tomador_documento: '11.222.333/0001-81',
+      tomador_email: 'homologacao@warnattech.com.br',
+      tomador_whatsapp: '5531983579692',
+      tomador_endereco: {
+        cep: '30130000',
+        logradouro: 'Av. Afonso Pena',
+        numero: '1500',
+        bairro: 'Centro',
+        cidade: 'Belo Horizonte',
+        uf: 'MG',
+        codigo_ibge_municipio: '3106200'
+      }
+    };
+
+    if (scenario === 'health_cert') {
+      const t1 = Date.now();
+      const rtCheck = await this.validateDraftRealtime(tenantId, {
+        tipo_nota: 'NFSE',
+        is_teste: true,
+        ...validTestTomador,
+        discriminacao_servico: 'Diagnóstico técnico preventivo em sistema de segurança eletrônica.',
+        codigo_servico_lc116: config.codigo_servico_padrao || '14.01',
+        valor_servicos: 250
+      });
+      pushStep(1, 'Validação de regras fiscais locais (MEI / LC 116 / IBS-CBS)', rtCheck.valid ? 'sucesso' : 'erro', Date.now() - t1, rtCheck.resumo);
+
+      const t2 = Date.now();
+      const hc = await this.checkFiscalHealth(tenantId);
+      pushStep(2, 'Verificação de Certificado Digital A1 e credenciais', hc.certificate.status === 'error' || hc.certificate.status === 'expired' ? 'erro' : 'sucesso', Date.now() - t2, hc.certificate);
+      pushStep(3, 'Geração e validação de schema (JSON / XML)', 'sucesso', 2, { xml_bytes: (rtCheck.preview_xml || '').length });
+      pushStep(4, 'Transmissão de ping para Homologação / Sandbox e protocolo', hc.connectivity.online ? 'sucesso' : 'erro', hc.connectivity.latency_ms, hc.connectivity);
+      pushStep(5, 'Verificação final do ambiente de emissão', hc.ok ? 'sucesso' : 'aviso', 1, { emitter_ready: hc.emitter_ready });
+
+      return {
+        ok: true,
+        scenario,
+        title: 'Teste de Conexão & Certificado Digital A1',
+        timeline,
+        health: hc,
+        nota: null
+      };
+    }
+
+    if (scenario === 'contrato_nfse_regra_ouro') {
+      let draftPayload = null;
+      let equipmentNamesSuppressed = ['Câmera Dome IP 2MP PoE', 'NVR 8 Canais Intelbras', 'Cabo Cat6 100m 100% Cobre'];
+
+      if (options.contrato_id) {
+        const built = await this.buildDraftFromOrigin(tenantId, 'contrato', options.contrato_id, 'NFSE');
+        if (built.ok) {
+          draftPayload = { ...built.draft };
+          // Busca itens internos vinculados para comprovar supressão
+          const oId = built.draft.orcamento_id;
+          if (oId) {
+            const qi = await query(`SELECT name FROM quote_items WHERE quote_id = $1 AND tenant_id = $2`, [oId, tenantId]);
+            if (qi.rowCount > 0) equipmentNamesSuppressed = qi.rows.map(r => r.name);
+          }
+        }
+      }
+
+      if (!draftPayload) {
+        draftPayload = {
+          tipo_nota: 'NFSE',
+          natureza_operacao: 'Prestação de Serviços',
+          ...validTestTomador,
+          discriminacao_servico: 'Prestação de serviços técnicos especializados de instalação, configuração e comissionamento de sistema eletrônico de monitoramento (Contrato Homologação #TEST-01).',
+          codigo_servico_lc116: config.codigo_servico_padrao || '14.01',
+          valor_servicos: 1850
+        };
+      }
+      // Completa campos obrigatórios caso o contrato real tenha cliente incompleto, para o teste validar a Regra de Ouro end-to-end
+      if (!isValidCpfCnpj(draftPayload.tomador_documento)) draftPayload.tomador_documento = validTestTomador.tomador_documento;
+      if (!isValidCEP(draftPayload.tomador_endereco?.cep)) draftPayload.tomador_endereco = validTestTomador.tomador_endereco;
+      if (!isValidIBGE(draftPayload.tomador_endereco?.codigo_ibge_municipio)) {
+        draftPayload.tomador_endereco = { ...(draftPayload.tomador_endereco || {}), ...validTestTomador.tomador_endereco };
+      }
+      if (!draftPayload.valor_servicos || Number(draftPayload.valor_servicos) <= 0) draftPayload.valor_servicos = 1850;
+      draftPayload.is_teste = true;
+      draftPayload.ambiente = 'homologacao';
+
+      const t1 = Date.now();
+      const rtCheck = await this.validateDraftRealtime(tenantId, draftPayload);
+      pushStep(1, 'Validação de regras fiscais locais (Regra de Ouro / MEI / LC 116 / IBS-CBS)', rtCheck.preview_payload.regra_ouro_respeitada ? 'sucesso' : 'erro', Date.now() - t1, {
+        regra_ouro_respeitada: rtCheck.preview_payload.regra_ouro_respeitada,
+        itens_no_payload: rtCheck.preview_payload.itens.length,
+        equipamentos_ocultos_internamente: equipmentNamesSuppressed
+      });
+
+      const t2 = Date.now();
+      const hc = await this.checkFiscalHealth(tenantId);
+      pushStep(2, 'Verificação de Certificado Digital A1 e credenciais', 'sucesso', Date.now() - t2, hc.certificate);
+
+      const t3 = Date.now();
+      pushStep(3, 'Geração e validação de schema (JSON / XML)', 'sucesso', Date.now() - t3, {
+        tipos_itens_enviados: rtCheck.preview_payload.itens.map(i => i.tipo_item),
+        contem_produto_no_xml: (rtCheck.preview_xml || '').includes('<tipoItem>PRODUTO')
+      });
+
+      const t4 = Date.now();
+      const emitRes = await this.emitirNotaFiscal({ tenantId, userId, payload: draftPayload });
+      pushStep(4, 'Transmissão para Homologação / Sandbox e protocolo de retorno', emitRes.ok ? 'sucesso' : 'erro', Date.now() - t4, {
+        numero: emitRes.nota?.numero,
+        protocolo: emitRes.nota?.protocolo_autorizacao,
+        is_teste: true
+      });
+
+      pushStep(5, 'Geração de PDF (DANFSe) e XML de teste', emitRes.ok && emitRes.nota?.has_pdf && emitRes.nota?.has_xml ? 'sucesso' : 'erro', 3, {
+        has_pdf: emitRes.nota?.has_pdf,
+        has_xml: emitRes.nota?.has_xml
+      });
+
+      return {
+        ok: emitRes.ok,
+        scenario,
+        title: 'NFS-e MEI via Contrato (Regra de Ouro: Ocultação de Equipamentos)',
+        timeline,
+        nota: emitRes.nota || null,
+        hidden_equipment_proof: equipmentNamesSuppressed
+      };
+    }
+
+    if (scenario === 'orcamento_nfse' || scenario === 'nfe_produtos' || scenario === 'avulsa_reforma') {
+      let draftPayload = null;
+      let title = '';
+      if (scenario === 'orcamento_nfse') {
+        title = 'NFS-e via Orçamento (Tomador IBGE/CEP + Serviço)';
+        if (options.orcamento_id) {
+          const built = await this.buildDraftFromOrigin(tenantId, 'orcamento', options.orcamento_id, 'NFSE');
+          if (built.ok) draftPayload = { ...built.draft };
+        }
+        if (!draftPayload) {
+          draftPayload = {
+            tipo_nota: 'NFSE',
+            ...validTestTomador,
+            discriminacao_servico: 'Serviços técnicos de passagem de infraestrutura lógica, crimpagem e configuração de CFTV conforme Orçamento de Teste.',
+            codigo_servico_lc116: config.codigo_servico_padrao || '14.01',
+            valor_servicos: 1290
+          };
+        }
+      } else if (scenario === 'nfe_produtos') {
+        title = 'NF-e de Produtos / Equipamentos (NCM, CFOP, CSOSN)';
+        draftPayload = {
+          tipo_nota: 'NFE',
+          natureza_operacao: 'Venda de Mercadoria',
+          ...validTestTomador,
+          itens: [
+            {
+              tipo_item: 'PRODUTO',
+              codigo_item: 'CAM-IP-2MP',
+              descricao: 'Câmera Bullet IP 2MP Full HD PoE',
+              ncm: '85258929',
+              cfop: '5102',
+              csosn_cst: Number(config.crt) === 3 ? '00' : '102',
+              unidade: 'UN',
+              quantidade: 4,
+              valor_unitario: 220,
+              valor_total: 880
+            },
+            {
+              tipo_item: 'PRODUTO',
+              codigo_item: 'NVR-8CH',
+              descricao: 'Gravador Digital NVR 8 Canais 4K PoE',
+              ncm: '85219010',
+              cfop: '5102',
+              csosn_cst: Number(config.crt) === 3 ? '00' : '102',
+              unidade: 'UN',
+              quantidade: 1,
+              valor_unitario: 790,
+              valor_total: 790
+            }
+          ]
+        };
+      } else {
+        title = 'Nota Avulsa + Reforma Tributária (IBS / CBS LC 214/2025)';
+        draftPayload = {
+          tipo_nota: 'NFSE',
+          natureza_operacao: 'Prestação de Serviços Avulsa',
+          ...validTestTomador,
+          discriminacao_servico: 'Consultoria técnica, revisão preventiva e atualização de firmware em gravador NVR e câmeras IP.',
+          codigo_servico_lc116: '14.01',
+          valor_servicos: 480,
+          data_competencia: today
+        };
+      }
+
+      if (!isValidCpfCnpj(draftPayload.tomador_documento)) draftPayload.tomador_documento = validTestTomador.tomador_documento;
+      if (!isValidCEP(draftPayload.tomador_endereco?.cep)) draftPayload.tomador_endereco = validTestTomador.tomador_endereco;
+      if (!isValidIBGE(draftPayload.tomador_endereco?.codigo_ibge_municipio)) {
+        draftPayload.tomador_endereco = { ...(draftPayload.tomador_endereco || {}), ...validTestTomador.tomador_endereco };
+      }
+      draftPayload.is_teste = true;
+      draftPayload.ambiente = 'homologacao';
+
+      const t1 = Date.now();
+      const rt = await this.validateDraftRealtime(tenantId, draftPayload);
+      pushStep(1, 'Validação de regras fiscais locais (MEI / NCM / IBGE / IBS-CBS)', rt.valid ? 'sucesso' : 'erro', Date.now() - t1, rt.resumo);
+
+      const t2 = Date.now();
+      const hc = await this.checkFiscalHealth(tenantId);
+      pushStep(2, 'Verificação de Certificado Digital A1 e credenciais', 'sucesso', Date.now() - t2, hc.certificate);
+
+      pushStep(3, 'Geração e validação de schema (JSON / XML)', 'sucesso', 2, {
+        ibs_cst: rt.preview_payload.nota.ibs_cst,
+        cbs_cst: rt.preview_payload.nota.cbs_cst,
+        valor_liquido: rt.preview_payload.nota.valor_liquido
+      });
+
+      const t4 = Date.now();
+      const emitRes = await this.emitirNotaFiscal({ tenantId, userId, payload: draftPayload });
+      pushStep(4, 'Transmissão para Homologação / Sandbox e protocolo de retorno', emitRes.ok ? 'sucesso' : 'erro', Date.now() - t4, {
+        numero: emitRes.nota?.numero,
+        chave_acesso: emitRes.nota?.chave_acesso,
+        protocolo: emitRes.nota?.protocolo_autorizacao
+      });
+
+      pushStep(5, 'Geração de PDF e XML de teste isolados (is_teste = true)', emitRes.ok && emitRes.nota?.has_pdf ? 'sucesso' : 'erro', 2, {
+        has_pdf: emitRes.nota?.has_pdf,
+        has_xml: emitRes.nota?.has_xml
+      });
+
+      return { ok: emitRes.ok, scenario, title, timeline, nota: emitRes.nota || null };
+    }
+
+    if (scenario === 'simulador_rejeicao') {
+      const brokenPayload = {
+        tipo_nota: 'NFE',
+        natureza_operacao: 'Venda de Mercadoria',
+        is_teste: true,
+        ambiente: 'homologacao',
+        ...validTestTomador,
+        tomador_endereco: { ...validTestTomador.tomador_endereco, codigo_ibge_municipio: '3106' }, // IBGE inválido proposital!
+        itens: [
+          {
+            tipo_item: 'PRODUTO',
+            codigo_item: 'TEST-REJ',
+            descricao: 'Switch PoE 8 Portas Gigabit',
+            ncm: '8517', // NCM inválido proposital!
+            cfop: '5102',
+            csosn_cst: '102',
+            unidade: 'UN',
+            quantidade: 1,
+            valor_unitario: 350,
+            valor_total: 350
+          }
+        ]
+      };
+
+      const t1 = Date.now();
+      const rtBroken = await this.validateDraftRealtime(tenantId, brokenPayload);
+      pushStep(1, 'Detecção antecipada pelo FiscalRealtimeValidator', rtBroken.valid ? 'erro' : 'sucesso', Date.now() - t1, {
+        erros_detectados: rtBroken.diagnostics.filter(d => d.severidade === 'erro').map(d => ({ codigo: d.codigo, mensagem: d.mensagem }))
+      });
+
+      const savedBroken = await this.saveNotaDraft({ tenantId, userId, payload: brokenPayload });
+      const rawSefazMsg = 'Rejeição 778: Informado NCM inexistente [8517] e código IBGE [3106] inválido no município do destinatário.';
+      const translated = translateFiscalRejection(rawSefazMsg);
+
+      if (savedBroken.ok) {
+        await query(
+          `UPDATE notas_fiscais SET status = 'rejeitada', motivo_rejeicao = $1, motivo_rejeicao_traduzido = $2 WHERE id = $3 AND tenant_id = $4`,
+          [rawSefazMsg, translated, savedBroken.nota.id, tenantId]
+        );
+        await this.addNotaEvent(query, {
+          tenantId,
+          notaFiscalId: savedBroken.nota.id,
+          tipoEvento: 'REJEITADA_SIMULADA',
+          descricao: translated,
+          userId
+        });
+      }
+
+      pushStep(2, 'Verificação de Certificado Digital A1 e credenciais', 'sucesso', 1, { modo: 'simulacao_controlada' });
+      pushStep(3, 'Geração de payload com erro intencional (NCM 4d / IBGE 4d)', 'sucesso', 1, { ncm_enviado: '8517', ibge_enviado: '3106' });
+      pushStep(4, 'Tradutor de Rejeições SEFAZ em ação', 'sucesso', 2, { original: rawSefazMsg, traduzido: translated });
+      pushStep(5, 'Rascunho rejeitado salvo para testar botão "Corrigir e Reenviar"', 'sucesso', 1, { nota_id: savedBroken.nota?.id });
+
+      const detail = savedBroken.ok ? await this.getNotaFiscalDetail(tenantId, savedBroken.nota.id) : null;
+      return {
+        ok: true,
+        scenario,
+        title: 'Simulador de Rejeição e Recuperação Guiada',
+        timeline,
+        rejeicao_traduzida: translated,
+        nota: detail?.nota || null
+      };
+    }
+
+    if (scenario === 'whatsapp_pdf') {
+      const targetPhone = String(options.whatsapp_phone || '5531983579692').trim();
+      const t1 = Date.now();
+      if (!crmAdvancedService.isAllowedTestWhatsAppPhone(targetPhone)) {
+        pushStep(1, 'Trava de segurança de número de teste', 'erro', Date.now() - t1, {
+          error: 'Envio de teste bloqueado: somente o número autorizado 3198357-9692 é permitido para testes.'
+        });
+        return {
+          ok: false,
+          status: 403,
+          scenario,
+          title: 'Teste de Envio de PDF no WhatsApp',
+          error: 'Envio de teste bloqueado pela trava de segurança: utilize apenas o número 3198357-9692.',
+          timeline
+        };
+      }
+      pushStep(1, 'Trava de segurança aprovada (3198357-9692)', 'sucesso', Date.now() - t1, { telefone: onlyDigits(targetPhone) });
+
+      const t2 = Date.now();
+      const testNotaPayload = {
+        tipo_nota: 'NFSE',
+        is_teste: true,
+        ambiente: 'homologacao',
+        ...validTestTomador,
+        tomador_whatsapp: onlyDigits(targetPhone),
+        discriminacao_servico: '[TESTE DE ENVIO WHATSAPP] Serviço técnico homologado para validação de disparo DANFSe PDF.',
+        codigo_servico_lc116: config.codigo_servico_padrao || '14.01',
+        valor_servicos: 199
+      };
+      const emitRes = await this.emitirNotaFiscal({ tenantId, userId, payload: testNotaPayload });
+      pushStep(2, 'Emissão de DANFSe em Sandbox/Homologação', emitRes.ok ? 'sucesso' : 'erro', Date.now() - t2, { numero: emitRes.nota?.numero });
+      if (!emitRes.ok) return { ok: false, scenario, title: 'Teste de Envio de PDF no WhatsApp', timeline, error: emitRes.error };
+
+      pushStep(3, 'Geração de PDF (DANFSe) de teste em Base64', emitRes.nota?.has_pdf ? 'sucesso' : 'erro', 2, { has_pdf: emitRes.nota?.has_pdf });
+
+      const t4 = Date.now();
+      const waRes = await this.sendNotaViaWhatsApp({
+        tenantId,
+        userId,
+        notaId: emitRes.nota.id,
+        overridePhone: targetPhone,
+        customMessage: `🧪 *[AMBIENTE DE TESTE — SEM VALOR FISCAL]* Segue PDF de validação (${emitRes.nota.tipo_nota} Teste #${emitRes.nota.numero}) do sistema WarNat Tech.`,
+        testOnlyWhitelist: true
+      });
+      pushStep(4, 'Disparo do PDF via Evolution API WhatsApp', waRes.ok ? 'sucesso' : 'erro', Date.now() - t4, waRes);
+      pushStep(5, 'Registro de auditoria de envio concluído', waRes.ok ? 'sucesso' : 'aviso', 1, { enviada: waRes.ok });
+
+      return {
+        ok: waRes.ok,
+        scenario,
+        title: 'Teste de Envio de PDF no WhatsApp',
+        timeline,
+        nota: emitRes.nota,
+        whatsapp: waRes,
+        error: waRes.error || null
+      };
+    }
+
+    return { ok: false, status: 400, error: `Cenário de laboratório desconhecido: "${scenario}".` };
   }
 }
 

@@ -3288,6 +3288,7 @@
           <button type="button" onclick="switchFiscalSubTab('list')" id="fisSubBtn-list" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white">1. Notas Emitidas &amp; Rascunhos</button>
           <button type="button" onclick="switchFiscalSubTab('config')" id="fisSubBtn-config" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">2. Configurações Fiscais &amp; Certificado A1</button>
           <button type="button" onclick="switchFiscalSubTab('audit')" id="fisSubBtn-audit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">3. Auditoria Fiscal</button>
+          <button type="button" onclick="switchFiscalSubTab('lab')" id="fisSubBtn-lab" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-amber-300 border border-amber-500/30">4. 🧪 Testes &amp; Validação</button>
         </div>
       </div>
 
@@ -3397,6 +3398,124 @@
       <div id="fisSubTab-audit" class="hidden bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl">
         <h4 class="text-sm font-bold text-white mb-3">Trilha de Auditoria Fiscal (Emissões, Cancelamentos &amp; Credenciais)</h4>
         <div id="fiscalAuditList" class="space-y-2 text-xs"></div>
+      </div>
+
+      <!-- SUB-ABA 4: TESTES & VALIDAÇÃO (LABORATÓRIO DE HOMOLOGAÇÃO ISOLADO) -->
+      <div id="fisSubTab-lab" class="hidden space-y-5 text-xs">
+        <div class="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 font-black text-[10px] uppercase tracking-wider">AMBIENTE DE TESTE — SEM VALOR FISCAL</span>
+              <span id="labHealthPill" class="px-2.5 py-0.5 rounded-full bg-dark-850 border border-slate-700 text-slate-300 text-[10px] font-semibold">Health-Check não verificado</span>
+            </div>
+            <h4 class="text-sm font-bold text-white">Laboratório Isolado de Homologação &amp; Validação End-to-End</h4>
+            <p class="text-[11px] text-amber-100/80">Notas disparadas aqui usam <code class="text-amber-300">is_teste = true</code>: nunca entram no teto MEI, nunca consomem numeração oficial e nunca criam receitas reais no Fluxo de Caixa.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button type="button" onclick="runFiscalHealthCheckUI()" class="px-3.5 py-2 rounded-xl bg-dark-850 hover:bg-dark-800 border border-teal-500/40 text-teal-300 font-bold">🩺 Ping /api/fiscal/health-check</button>
+            <button type="button" onclick="clearFiscalTestHistoryBtn()" class="px-3.5 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-300 font-bold">🗑️ Limpar Histórico de Testes</button>
+          </div>
+        </div>
+
+        <!-- 7 CENÁRIOS DE TESTE 1-CLIQUE -->
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <span class="text-[10px] font-bold uppercase text-teal-400">Cenário 1</span>
+              <h5 class="font-bold text-white text-sm mt-0.5">Conexão &amp; Certificado A1</h5>
+              <p class="text-[11px] text-slate-400 mt-1">Verifica integridade do .pfx, validade da senha, latência (ms) com gateway/Portal Nacional NFS-e e regras MEI.</p>
+            </div>
+            <button type="button" onclick="runFiscalLabScenarioUI('health_cert')" class="w-full py-2 rounded-xl bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/40 text-teal-200 font-bold">▶ Executar Cenário 1</button>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div class="space-y-2">
+              <span class="text-[10px] font-bold uppercase text-cyan-400">Cenário 2</span>
+              <h5 class="font-bold text-white text-sm">NFS-e MEI via Contrato (Regra de Ouro)</h5>
+              <p class="text-[11px] text-slate-400">Gera NFS-e de teste comprovando ocultação total dos equipamentos internos no payload/XML.</p>
+              <select id="labContratoSelect" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-[11px] text-white"><option value="">Usar Contrato Simulado (com equipamentos)</option></select>
+            </div>
+            <button type="button" onclick="runFiscalLabScenarioUI('contrato_nfse_regra_ouro')" class="w-full py-2 rounded-xl bg-cyan-600/20 hover:bg-cyan-600/30 border border-cyan-500/40 text-cyan-200 font-bold">▶ Executar Cenário 2</button>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div class="space-y-2">
+              <span class="text-[10px] font-bold uppercase text-indigo-400">Cenário 3</span>
+              <h5 class="font-bold text-white text-sm">NFS-e via Orçamento</h5>
+              <p class="text-[11px] text-slate-400">Simula importação de orçamento, valida IBGE/CEP do tomador e emite DANFSe de teste.</p>
+              <select id="labOrcamentoSelect" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-1.5 text-[11px] text-white"><option value="">Usar Orçamento Simulado</option></select>
+            </div>
+            <button type="button" onclick="runFiscalLabScenarioUI('orcamento_nfse')" class="w-full py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-indigo-200 font-bold">▶ Executar Cenário 3</button>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <span class="text-[10px] font-bold uppercase text-emerald-400">Cenário 4</span>
+              <h5 class="font-bold text-white text-sm mt-0.5">NF-e de Produtos / Equipamentos</h5>
+              <p class="text-[11px] text-slate-400 mt-1">Emite NF-e modelo 55 de teste com câmeras/NVR validando NCM (8d), CFOP 5102, CSOSN e totais.</p>
+            </div>
+            <button type="button" onclick="runFiscalLabScenarioUI('nfe_produtos')" class="w-full py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-200 font-bold">▶ Executar Cenário 4</button>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <span class="text-[10px] font-bold uppercase text-purple-400">Cenário 5</span>
+              <h5 class="font-bold text-white text-sm mt-0.5">Nota Avulsa + Reforma Tributária</h5>
+              <p class="text-[11px] text-slate-400 mt-1">Valida preenchimento automático de IBS e CBS (LC 214/2025 / CST 410) em emissão avulsa.</p>
+            </div>
+            <button type="button" onclick="runFiscalLabScenarioUI('avulsa_reforma')" class="w-full py-2 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-500/40 text-purple-200 font-bold">▶ Executar Cenário 5</button>
+          </div>
+
+          <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <span class="text-[10px] font-bold uppercase text-rose-400">Cenário 6</span>
+              <h5 class="font-bold text-white text-sm mt-0.5">Simulador de Rejeição e Recuperação</h5>
+              <p class="text-[11px] text-slate-400 mt-1">Envia NCM/IBGE inválidos de propósito para testar tradução amigável e botão Corrigir e Reenviar.</p>
+            </div>
+            <button type="button" onclick="runFiscalLabScenarioUI('simulador_rejeicao')" class="w-full py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-bold">▶ Executar Cenário 6</button>
+          </div>
+
+          <div class="md:col-span-2 xl:col-span-3 bg-dark-850 border border-slate-800 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+            <div class="space-y-1 flex-1">
+              <span class="text-[10px] font-bold uppercase text-lime-400">Cenário 7 — Trava de Segurança Ativa</span>
+              <h5 class="font-bold text-white text-sm">Teste de Envio de PDF (DANFSe) no WhatsApp</h5>
+              <p class="text-[11px] text-slate-400">Dispara PDF real de teste via Evolution API. Por segurança, apenas <strong class="text-white">3198357-9692</strong> é permitido em testes.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <input type="text" id="labWaPhone" value="31983579692" placeholder="31983579692" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-mono w-44">
+              <button type="button" onclick="runFiscalLabScenarioUI('whatsapp_pdf')" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold">📲 Testar Envio WhatsApp</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CONSOLE / TIMELINE EM TEMPO REAL -->
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-5 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h4 class="text-sm font-bold text-white">Console de Execução em Tempo Real (5 Etapas)</h4>
+            <div id="labActionButtons" class="flex flex-wrap items-center gap-2"></div>
+          </div>
+          <div id="labConsoleBox" class="space-y-2 text-xs text-slate-400">
+            <p class="py-4 text-center text-slate-500">Selecione qualquer cenário acima para iniciar a bateria em tempo real.</p>
+          </div>
+        </div>
+
+        <!-- HISTÓRICO ISOLADO DE NOTAS DE TESTE -->
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+          <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+            <h4 class="font-bold text-white text-xs">Histórico Isolado de Testes (<code class="text-amber-300">is_teste = true</code>)</h4>
+            <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-bold">AMBIENTE DE TESTE — SEM VALOR FISCAL</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-dark-800 text-slate-400 uppercase text-[10px] border-b border-slate-800">
+                <tr><th class="px-4 py-2.5">Tipo / Nº Teste</th><th class="px-4 py-2.5">Tomador</th><th class="px-4 py-2.5">Valor</th><th class="px-4 py-2.5">Status</th><th class="px-4 py-2.5 text-right">Artefatos</th></tr>
+              </thead>
+              <tbody id="labNotasBody" class="divide-y divide-slate-800 text-slate-300">
+                <tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">Nenhuma nota de teste gerada ainda.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -5150,17 +5269,22 @@
   <!-- ============================================================================ -->
   <!-- MODAIS DO MÓDULO FISCAL (EMISSOR 4 PASSOS, CLIENTE RÁPIDO & DETALHES)        -->
   <!-- ============================================================================ -->
-  <div id="fiscalWizardModal" class="hidden fixed inset-0 z-[72] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col text-xs">
-      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
+  <div id="fiscalWizardModal" class="hidden fixed inset-0 z-[72] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-6xl shadow-2xl overflow-hidden max-h-[94vh] flex flex-col text-xs">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0 gap-3">
         <div>
           <h4 id="fwModalTitle" class="font-bold text-white text-base">Assistente Emissor de Nota Fiscal</h4>
           <p class="text-[11px] text-slate-400">Passo <span id="fwStepIndicator">1</span> de 4 — MEI, Simples &amp; Reforma Tributária (IBS/CBS)</p>
         </div>
+        <div id="fwRealtimeBanner" class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-700 bg-dark-800 text-[11px] font-bold">
+          <span class="w-2.5 h-2.5 rounded-full bg-slate-500"></span>
+          <span>Analisando regras fiscais...</span>
+        </div>
         <button type="button" onclick="closeFiscalWizard()" class="p-2 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
       </div>
 
-      <div class="p-6 space-y-5 overflow-y-auto custom-scrollbar flex-1">
+      <div class="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 overflow-hidden">
+        <div class="lg:col-span-8 p-6 space-y-5 overflow-y-auto custom-scrollbar" oninput="scheduleFiscalRealtimeValidate()" onchange="scheduleFiscalRealtimeValidate()">
         <input type="hidden" id="fwNotaId">
         <input type="hidden" id="fwOrcamentoId">
         <input type="hidden" id="fwContratoId">
@@ -5266,6 +5390,29 @@
           </div>
           <div id="fwRejectionBox" class="hidden p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-1"></div>
         </div>
+        </div>
+
+        <!-- PAINEL LATERAL AO VIVO: DIAGNÓSTICO FISCAL EM TEMPO REAL -->
+        <aside class="lg:col-span-4 border-t lg:border-t-0 lg:border-l border-slate-800 bg-dark-900/60 p-4 overflow-y-auto custom-scrollbar space-y-3">
+          <div class="flex items-center justify-between">
+            <h5 class="font-bold text-white text-xs uppercase tracking-wide">Diagnóstico Fiscal em Tempo Real</h5>
+            <button type="button" onclick="runFiscalRealtimeValidate()" class="px-2 py-1 rounded-lg bg-dark-800 border border-slate-700 text-[10px] text-slate-300 hover:text-white">Atualizar</button>
+          </div>
+          <div id="fwRealtimeSummary" class="p-3 rounded-xl border border-slate-700 bg-dark-850 text-[11px] text-slate-300">Validando ao vivo...</div>
+          <div id="fwRealtimeList" class="space-y-2"></div>
+
+          <details id="fwInspectorDetails" class="p-3 rounded-xl bg-dark-850 border border-slate-800">
+            <summary class="cursor-pointer font-bold text-cyan-300 text-[11px]">🔍 Inspecionar Payload / XML (Ao Vivo)</summary>
+            <div class="mt-2 space-y-2">
+              <div class="flex gap-1.5">
+                <button type="button" onclick="switchFwInspectorTab('json')" id="fwInspBtnJson" class="px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[10px] font-bold">Payload JSON</button>
+                <button type="button" onclick="switchFwInspectorTab('xml')" id="fwInspBtnXml" class="px-2.5 py-1 rounded-lg bg-dark-800 border border-slate-700 text-slate-300 text-[10px] font-bold">Prévia XML (IBS/CBS)</button>
+              </div>
+              <pre id="fwInspectorJson" class="p-2.5 rounded-lg bg-dark-900 border border-slate-800 text-[10px] font-mono text-emerald-300 overflow-x-auto max-h-56 whitespace-pre-wrap"></pre>
+              <pre id="fwInspectorXml" class="hidden p-2.5 rounded-lg bg-dark-900 border border-slate-800 text-[10px] font-mono text-indigo-300 overflow-x-auto max-h-56 whitespace-pre-wrap"></pre>
+            </div>
+          </details>
+        </aside>
       </div>
 
       <div class="p-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-dark-850">
@@ -13941,16 +14088,19 @@
     }
 
     function switchFiscalSubTab(sub) {
-      ['list', 'config', 'audit'].forEach(t => {
+      ['list', 'config', 'audit', 'lab'].forEach(t => {
         document.getElementById(`fisSubTab-${t}`)?.classList.toggle('hidden', t !== sub);
         const btn = document.getElementById(`fisSubBtn-${t}`);
         if (btn) {
           btn.className = t === sub
             ? 'px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white'
-            : 'px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700';
+            : (t === 'lab'
+              ? 'px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-amber-300 border border-amber-500/30'
+              : 'px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700');
         }
       });
       if (sub === 'audit') loadFiscalAuditLogs();
+      if (sub === 'lab') loadFiscalLabTab();
     }
 
     async function loadFiscalNotas() {
@@ -14157,6 +14307,7 @@
       updateFiscalWizardStepUI();
       document.getElementById('fiscalWizardModal').classList.remove('hidden');
       lucide.createIcons();
+      runFiscalRealtimeValidate();
     }
 
     async function openFiscalWizardFromOrigin(originType, originId) {
@@ -14244,6 +14395,7 @@
       }
       fwCurrentStep = chk && !chk.ok ? 2 : 3;
       updateFiscalWizardStepUI();
+      await runFiscalRealtimeValidate();
     }
 
     async function triggerSplitBillingInWizard() {
@@ -14315,11 +14467,13 @@
       document.getElementById('fwTomCidade').value = a.cidade || '';
       document.getElementById('fwTomUf').value = a.uf || '';
       document.getElementById('fwTomIbge').value = a.codigo_ibge_municipio || '';
+      scheduleFiscalRealtimeValidate();
     }
 
     function addFiscalProductRow() {
       fwProductsList.push({ tipo_item: 'PRODUTO', descricao: 'Equipamento CFTV', ncm: '85258919', cfop: '5102', csosn_cst: '102', unidade: 'UN', quantidade: 1, valor_unitario: 0 });
       renderFwProducts();
+      scheduleFiscalRealtimeValidate();
     }
 
     function renderFwProducts() {
@@ -14331,13 +14485,13 @@
       }
       tbody.innerHTML = fwProductsList.map((p, idx) => `
         <tr>
-          <td class="py-1.5 pr-1"><input type="text" value="${escapeHtml(p.descricao)}" onchange="fwProductsList[${idx}].descricao=this.value" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
-          <td class="py-1.5 pr-1"><input type="text" maxlength="8" value="${escapeHtml(p.ncm || '85258919')}" onchange="fwProductsList[${idx}].ncm=this.value" class="w-20 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
-          <td class="py-1.5 pr-1"><input type="text" maxlength="4" value="${escapeHtml(p.cfop || '5102')}" onchange="fwProductsList[${idx}].cfop=this.value" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
-          <td class="py-1.5 pr-1"><input type="text" maxlength="4" value="${escapeHtml(p.csosn_cst || '102')}" onchange="fwProductsList[${idx}].csosn_cst=this.value" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
-          <td class="py-1.5 pr-1"><input type="number" step="0.01" value="${Number(p.quantidade || 1)}" onchange="fwProductsList[${idx}].quantidade=Number(this.value||1)" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
-          <td class="py-1.5 pr-1"><input type="number" step="0.01" value="${Number(p.valor_unitario || 0).toFixed(2)}" onchange="fwProductsList[${idx}].valor_unitario=Number(this.value||0)" class="w-20 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
-          <td class="py-1.5 text-right"><button type="button" onclick="fwProductsList.splice(${idx},1); renderFwProducts();" class="text-rose-400">✕</button></td>
+          <td class="py-1.5 pr-1"><input id="fwProdDesc_${idx}" type="text" value="${escapeHtml(p.descricao)}" oninput="fwProductsList[${idx}].descricao=this.value; scheduleFiscalRealtimeValidate();" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input id="fwProdNcm_${idx}" type="text" maxlength="8" value="${escapeHtml(p.ncm || '85258919')}" oninput="fwProductsList[${idx}].ncm=this.value; scheduleFiscalRealtimeValidate();" class="w-20 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input id="fwProdCfop_${idx}" type="text" maxlength="4" value="${escapeHtml(p.cfop || '5102')}" oninput="fwProductsList[${idx}].cfop=this.value; scheduleFiscalRealtimeValidate();" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input id="fwProdCsosn_${idx}" type="text" maxlength="4" value="${escapeHtml(p.csosn_cst || '102')}" oninput="fwProductsList[${idx}].csosn_cst=this.value; scheduleFiscalRealtimeValidate();" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input id="fwProdQtd_${idx}" type="number" step="0.01" value="${Number(p.quantidade || 1)}" oninput="fwProductsList[${idx}].quantidade=Number(this.value||0); scheduleFiscalRealtimeValidate();" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input id="fwProdUnit_${idx}" type="number" step="0.01" value="${Number(p.valor_unitario || 0).toFixed(2)}" oninput="fwProductsList[${idx}].valor_unitario=Number(this.value||0); scheduleFiscalRealtimeValidate();" class="w-20 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 text-right"><button type="button" onclick="fwProductsList.splice(${idx},1); renderFwProducts(); scheduleFiscalRealtimeValidate();" class="text-rose-400">✕</button></td>
         </tr>`).join('');
     }
 
@@ -14349,7 +14503,10 @@
           observacoes: document.getElementById('fwDiscriminacao')?.value
         })
       });
-      if (res.ok && res.data?.text) document.getElementById('fwDiscriminacao').value = res.data.text;
+      if (res.ok && res.data?.text) {
+        document.getElementById('fwDiscriminacao').value = res.data.text;
+        scheduleFiscalRealtimeValidate();
+      }
     }
 
     function collectFiscalWizardPayload() {
@@ -14494,6 +14651,7 @@
       document.getElementById('fwTomUf').value = body.uf;
       document.getElementById('fwClientMissingAlert')?.classList.add('hidden');
       closeQuickFiscalClientModal();
+      runFiscalRealtimeValidate();
     }
 
     async function openFiscalDetailModal(notaId) {
@@ -14565,6 +14723,266 @@
       closeFiscalDetailModal();
       await loadFiscalTab();
       await openFiscalWizard(res.data.nota.id);
+    }
+
+    // ============================================================================
+    // VALIDAÇÃO EM TEMPO REAL & LABORATÓRIO ISOLADO (FASES 1, 2 e 3)
+    // ============================================================================
+    let fwRealtimeTimer = null;
+    function scheduleFiscalRealtimeValidate() {
+      clearTimeout(fwRealtimeTimer);
+      fwRealtimeTimer = setTimeout(() => { runFiscalRealtimeValidate(); }, 260);
+    }
+
+    async function runFiscalRealtimeValidate() {
+      const payload = collectFiscalWizardPayload();
+      const res = await apiFetch('/api/v2/tenant/fiscal/validate-realtime', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (!res.ok || !res.data) return;
+
+      const d = res.data;
+      const sem = d.semaforo || 'amarelo';
+      const banner = document.getElementById('fwRealtimeBanner');
+      const summary = document.getElementById('fwRealtimeSummary');
+      const listEl = document.getElementById('fwRealtimeList');
+
+      const semCfg = {
+        verde: { dot: 'bg-emerald-400', label: 'Pronta para Emitir', box: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200' },
+        amarelo: { dot: 'bg-amber-400', label: 'Atenção / Alertas', box: 'border-amber-500/40 bg-amber-500/10 text-amber-200' },
+        vermelho: { dot: 'bg-rose-500', label: 'Pendências Bloqueantes', box: 'border-rose-500/40 bg-rose-500/10 text-rose-200' }
+      }[sem] || { dot: 'bg-amber-400', label: 'Validando', box: 'border-slate-700 bg-dark-850 text-slate-300' };
+
+      if (banner) {
+        banner.className = `hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl border text-[11px] font-bold ${semCfg.box}`;
+        banner.innerHTML = `<span class="w-2.5 h-2.5 rounded-full ${semCfg.dot}"></span><span>${semCfg.label} (${d.resumo?.erros || 0} erro(s), ${d.resumo?.avisos || 0} aviso(s))</span>`;
+      }
+      if (summary) {
+        summary.className = `p-3 rounded-xl border text-[11px] ${semCfg.box}`;
+        summary.innerHTML = `<div class="font-bold flex items-center gap-1.5"><span class="w-2 h-2 rounded-full ${semCfg.dot}"></span><span>${semCfg.label}</span></div><p class="mt-0.5 opacity-90">${d.resumo?.erros || 0} bloqueio(s) • ${d.resumo?.avisos || 0} alerta(s) • ${d.resumo?.aprovados || 0} aprovado(s)</p>`;
+      }
+      if (listEl) {
+        const items = (d.diagnostics || []).slice().sort((a, b) => {
+          const ord = { erro: 0, aviso: 1, ok: 2 };
+          return (ord[a.severidade] ?? 2) - (ord[b.severidade] ?? 2);
+        });
+        listEl.innerHTML = items.map(it => {
+          const cls = it.severidade === 'erro'
+            ? 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+            : (it.severidade === 'aviso' ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-emerald-500/20 bg-emerald-500/5 text-emerald-300');
+          const icon = it.severidade === 'erro' ? '⛔' : (it.severidade === 'aviso' ? '⚠️' : '✅');
+          const isTom = String(it.campo || '').startsWith('tomador_');
+          return `
+            <div class="p-2.5 rounded-xl border ${cls} space-y-1 text-[11px]">
+              <div class="font-semibold">${icon} ${escapeHtml(it.mensagem)}</div>
+              ${it.acao_correcao && it.severidade !== 'ok' ? `<div class="text-[10px] opacity-80">${escapeHtml(it.acao_correcao)}</div>` : ''}
+              ${it.severidade !== 'ok' ? `
+                <div class="flex flex-wrap gap-1.5 pt-1">
+                  <button type="button" onclick="focusFiscalField('${escapeJsArg(it.campo)}')" class="px-2 py-0.5 rounded bg-dark-850 border border-slate-600 text-white text-[10px] font-bold hover:border-cyan-400">Ir para o campo</button>
+                  ${isTom ? `<button type="button" onclick="openQuickFiscalClientModal()" class="px-2 py-0.5 rounded bg-amber-600 text-white text-[10px] font-bold">Completar cadastro</button>` : ''}
+                </div>` : ''}
+            </div>`;
+        }).join('');
+      }
+
+      const jEl = document.getElementById('fwInspectorJson');
+      const xEl = document.getElementById('fwInspectorXml');
+      if (jEl) jEl.textContent = JSON.stringify(d.preview_payload || {}, null, 2);
+      if (xEl) xEl.textContent = d.preview_xml || '<!-- XML indisponível -->';
+    }
+
+    function switchFwInspectorTab(tab) {
+      document.getElementById('fwInspectorJson')?.classList.toggle('hidden', tab !== 'json');
+      document.getElementById('fwInspectorXml')?.classList.toggle('hidden', tab !== 'xml');
+      const bJ = document.getElementById('fwInspBtnJson');
+      const bX = document.getElementById('fwInspBtnXml');
+      if (bJ) bJ.className = tab === 'json' ? 'px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[10px] font-bold' : 'px-2.5 py-1 rounded-lg bg-dark-800 border border-slate-700 text-slate-300 text-[10px] font-bold';
+      if (bX) bX.className = tab === 'xml' ? 'px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[10px] font-bold' : 'px-2.5 py-1 rounded-lg bg-dark-800 border border-slate-700 text-slate-300 text-[10px] font-bold';
+    }
+
+    function focusFiscalField(campo) {
+      if (!campo) return;
+      if (String(campo).startsWith('config_')) {
+        closeFiscalWizard();
+        switchFiscalSubTab('config');
+        return;
+      }
+      const stepMap = {
+        tipo_nota: [1, 'fwTipoNota'],
+        tomador_nome: [2, 'fwTomNome'],
+        tomador_documento: [2, 'fwTomDoc'],
+        tomador_cep: [2, 'fwTomCep'],
+        tomador_ibge: [2, 'fwTomIbge'],
+        tomador_logradouro: [2, 'fwTomLogr'],
+        tomador_email: [2, 'fwTomWhats'],
+        discriminacao_servico: [3, 'fwDiscriminacao'],
+        codigo_servico_lc116: [3, 'fwLc116'],
+        valor_servico: [3, 'fwValorServico'],
+        iss_retido: [3, 'fwIssRetido'],
+        ibs_cst: [3, 'fwIbsCst'],
+        ibs_aliquota: [3, 'fwIbsAliq'],
+        produtos: [3, 'fwProductsBody']
+      };
+      let targetStep = 3;
+      let targetId = 'fwValorServico';
+      if (stepMap[campo]) {
+        [targetStep, targetId] = stepMap[campo];
+      } else if (String(campo).startsWith('item_ncm_')) {
+        targetStep = 3;
+        targetId = 'fwProdNcm_' + String(campo).replace('item_ncm_', '');
+      } else if (String(campo).startsWith('item_cfop_')) {
+        targetStep = 3;
+        targetId = 'fwProdCfop_' + String(campo).replace('item_cfop_', '');
+      } else if (String(campo).startsWith('item_csosn_')) {
+        targetStep = 3;
+        targetId = 'fwProdCsosn_' + String(campo).replace('item_csosn_', '');
+      } else if (String(campo).startsWith('item_desc_')) {
+        targetStep = 3;
+        targetId = 'fwProdDesc_' + String(campo).replace('item_desc_', '');
+      } else if (String(campo).startsWith('item_qtd_')) {
+        targetStep = 3;
+        targetId = 'fwProdQtd_' + String(campo).replace('item_qtd_', '');
+      } else if (String(campo).startsWith('item_unit_')) {
+        targetStep = 3;
+        targetId = 'fwProdUnit_' + String(campo).replace('item_unit_', '');
+      }
+      fwCurrentStep = targetStep;
+      updateFiscalWizardStepUI();
+      setTimeout(() => {
+        const el = document.getElementById(targetId);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          if (typeof el.focus === 'function') el.focus();
+          el.classList.add('ring-2', 'ring-rose-500');
+          setTimeout(() => el.classList.remove('ring-2', 'ring-rose-500'), 2200);
+        }
+      }, 60);
+    }
+
+    async function loadFiscalLabTab() {
+      const [instRes, qRes, tRes] = await Promise.all([
+        apiFetch('/api/v2/tenant/crm/installations'),
+        apiFetch('/api/v2/tenant/quotes'),
+        apiFetch('/api/v2/tenant/fiscal/notas?is_teste=true')
+      ]);
+
+      const cSel = document.getElementById('labContratoSelect');
+      if (cSel && instRes.ok) {
+        const insts = instRes.data?.installations || [];
+        cSel.innerHTML = '<option value="">Usar Contrato Simulado (com equipamentos)</option>' +
+          insts.map(i => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.title)} — ${escapeHtml(i.client_name || 'Cliente')}</option>`).join('');
+      }
+      const oSel = document.getElementById('labOrcamentoSelect');
+      if (oSel && qRes.ok) {
+        const quotes = qRes.data?.quotes || [];
+        oSel.innerHTML = '<option value="">Usar Orçamento Simulado</option>' +
+          quotes.map(q => `<option value="${escapeHtml(q.id)}">${escapeHtml(q.code)} — ${escapeHtml(q.title)}</option>`).join('');
+      }
+
+      const tbody = document.getElementById('labNotasBody');
+      if (tbody && tRes.ok) {
+        const rows = tRes.data?.notas || [];
+        tbody.innerHTML = rows.length === 0
+          ? '<tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">Nenhuma nota de teste gerada ainda.</td></tr>'
+          : rows.map(n => `
+            <tr class="hover:bg-dark-800/50">
+              <td class="px-4 py-2.5 font-mono"><div class="font-bold text-white">${escapeHtml(n.tipo_nota)} #${n.numero || 'Rascunho'}</div><span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] font-bold">AMBIENTE DE TESTE — SEM VALOR FISCAL</span></td>
+              <td class="px-4 py-2.5">${escapeHtml(n.tomador_nome || '-')}</td>
+              <td class="px-4 py-2.5 font-bold text-emerald-300">${formatBRL(n.valor_liquido || 0)}</td>
+              <td class="px-4 py-2.5 uppercase font-bold ${n.status === 'rejeitada' ? 'text-rose-400' : 'text-emerald-400'}">${escapeHtml(n.status)}</td>
+              <td class="px-4 py-2.5 text-right space-x-1 whitespace-nowrap">
+                ${n.status === 'autorizada' ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(n.id)}','pdf')" class="px-2 py-1 rounded bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 text-[10px]">PDF Teste</button>` : ''}
+                ${n.status === 'autorizada' ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(n.id)}','xml')" class="px-2 py-1 rounded bg-dark-800 border border-slate-700 text-slate-200 text-[10px]">XML Teste</button>` : ''}
+                ${n.status === 'rejeitada' ? `<button type="button" onclick="openFiscalWizard('${escapeJsArg(n.id)}')" class="px-2 py-1 rounded bg-rose-600 text-white text-[10px] font-bold">Corrigir e Reenviar</button>` : ''}
+                <button type="button" onclick="openFiscalDetailModal('${escapeJsArg(n.id)}')" class="px-2 py-1 rounded bg-dark-800 border border-slate-700 text-slate-300 text-[10px]">Detalhes</button>
+              </td>
+            </tr>`).join('');
+      }
+      runFiscalHealthCheckUI();
+    }
+
+    async function runFiscalHealthCheckUI() {
+      const pill = document.getElementById('labHealthPill');
+      if (pill) pill.textContent = '🩺 Verificando certificado e gateway...';
+      const res = await apiFetch('/api/fiscal/health-check');
+      if (!pill) return;
+      if (!res.ok || !res.data) {
+        pill.className = 'px-2.5 py-0.5 rounded-full bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[10px] font-bold';
+        pill.textContent = '❌ Erro no health-check';
+        return;
+      }
+      const d = res.data;
+      pill.className = `px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${d.ok ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/15 border-amber-500/30 text-amber-300'}`;
+      pill.textContent = `${d.ok ? '✅' : '⚠️'} ${d.connectivity?.provider || 'sandbox'} • ${d.connectivity?.latency_ms || 0}ms • Cert: ${d.certificate?.status || '-'}`;
+    }
+
+    async function runFiscalLabScenarioUI(scenario) {
+      const box = document.getElementById('labConsoleBox');
+      const act = document.getElementById('labActionButtons');
+      if (act) act.innerHTML = '';
+      if (box) {
+        box.innerHTML = [
+          '1. Validação de regras fiscais locais (MEI / LC 116 / NCM / IBS-CBS)',
+          '2. Verificação de Certificado Digital A1 e credenciais',
+          '3. Geração e validação de schema (JSON / XML)',
+          '4. Transmissão para Homologação / Sandbox e protocolo de retorno',
+          '5. Geração de PDF (DANFSe/DANFE) e XML de teste'
+        ].map(lbl => `<div class="p-2.5 rounded-xl bg-dark-800/70 border border-slate-700 flex items-center justify-between"><span class="text-slate-200">⏳ ${escapeHtml(lbl)}</span><span class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-[10px] font-bold uppercase animate-pulse">executando</span></div>`).join('');
+      }
+
+      const payload = {
+        scenario,
+        contrato_id: document.getElementById('labContratoSelect')?.value || null,
+        orcamento_id: document.getElementById('labOrcamentoSelect')?.value || null,
+        whatsapp_phone: document.getElementById('labWaPhone')?.value.trim() || '5531983579692',
+        test_only_whitelist: true
+      };
+      const res = await apiFetch('/api/v2/tenant/fiscal/lab/run', { method: 'POST', body: JSON.stringify(payload) });
+      const data = res.data || {};
+      const timeline = data.timeline || [];
+
+      if (box) {
+        box.innerHTML = `
+          <div class="p-3 rounded-xl border ${data.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200' : 'bg-rose-500/10 border-rose-500/30 text-rose-200'} font-bold">
+            ${data.ok ? '✅' : '❌'} ${escapeHtml(data.title || scenario)} ${data.error ? '— ' + escapeHtml(data.error) : ''}
+          </div>
+          ${data.rejeicao_traduzida ? `<div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200"><strong>Tradução Automática da Rejeição:</strong> ${escapeHtml(data.rejeicao_traduzida)}</div>` : ''}
+          ${timeline.map(st => {
+            const cls = st.status === 'sucesso' ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : (st.status === 'aviso' ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-rose-500/15 text-rose-300 border-rose-500/30');
+            return `
+              <details class="p-2.5 rounded-xl bg-dark-800/80 border border-slate-700/80">
+                <summary class="cursor-pointer flex items-center justify-between gap-2">
+                  <span class="font-semibold text-white">${st.step}. ${escapeHtml(st.label)}</span>
+                  <div class="flex items-center gap-2">
+                    <span class="font-mono text-[10px] text-slate-400">${st.duration_ms}ms</span>
+                    <span class="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase ${cls}">${escapeHtml(st.status)}</span>
+                  </div>
+                </summary>
+                <pre class="mt-2 p-2 rounded-lg bg-dark-900 text-[10px] text-slate-300 font-mono overflow-x-auto">${escapeHtml(JSON.stringify(st.details || {}, null, 2))}</pre>
+              </details>`;
+          }).join('')}`;
+      }
+
+      if (act && data.nota) {
+        act.innerHTML = `
+          ${data.nota.has_pdf ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(data.nota.id)}','pdf')" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold text-[11px]">📄 Visualizar PDF de Teste</button>` : ''}
+          ${data.nota.has_xml ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(data.nota.id)}','xml')" class="px-3 py-1.5 rounded-xl bg-dark-800 border border-slate-700 text-slate-200 font-bold text-[11px]">📥 Baixar XML de Teste</button>` : ''}
+          ${data.nota.status === 'rejeitada' ? `<button type="button" onclick="openFiscalWizard('${escapeJsArg(data.nota.id)}')" class="px-3 py-1.5 rounded-xl bg-rose-600 text-white font-bold text-[11px]">🛠️ Corrigir e Reenviar</button>` : ''}
+        `;
+      }
+
+      await loadFiscalLabTab();
+    }
+
+    async function clearFiscalTestHistoryBtn() {
+      if (!confirm('Excluir todas as notas de teste (is_teste = true)? Suas notas reais de produção, faturamento MEI e Fluxo de Caixa permanecerão intactos.')) return;
+      const res = await apiFetch('/api/v2/tenant/fiscal/test-history', { method: 'DELETE' });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao limpar histórico de testes.')); return; }
+      document.getElementById('labConsoleBox').innerHTML = `<p class="py-3 text-emerald-300 font-semibold">✅ ${res.data?.removed || 0} registro(s) de teste removido(s) com segurança.</p>`;
+      document.getElementById('labActionButtons').innerHTML = '';
+      await loadFiscalLabTab();
+      await loadFiscalTab();
     }
   </script>
 

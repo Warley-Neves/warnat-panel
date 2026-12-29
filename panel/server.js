@@ -278,7 +278,7 @@ const server = http.createServer(async (req, res) => {
     // --------------------------------------------------------------------------
     // ROTAS DA API V2 (MULTI-TENANT SAAS) & WEBHOOK PAGAR.ME
     // --------------------------------------------------------------------------
-    if (pathname.startsWith('/api/v2/') || pathname === '/api/webhooks/pagarme' || pathname === '/api/webhook/pagarme') {
+    if (pathname.startsWith('/api/v2/') || pathname === '/api/fiscal/health-check' || pathname === '/api/webhooks/pagarme' || pathname === '/api/webhook/pagarme') {
       const handled = await handleV2Routes(req, res, pathname, method, body);
       if (handled !== false) return;
     }
