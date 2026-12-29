@@ -662,7 +662,7 @@ class CrmAdvancedService {
     const refContact = lead.last_contact_at || lead.last_interaction || lead.created_at;
     lead.contact_age = calculateContactAge(refContact);
 
-    const [activitiesRes, lossesRes, installsRes, apptsRes, proposalsRes, followupsRes, quotesRes, genPropsRes, finTxRes] = await Promise.all([
+    const [activitiesRes, lossesRes, installsRes, apptsRes, proposalsRes, followupsRes, quotesRes, genPropsRes, finTxRes, notasRes] = await Promise.all([
       query(
         `SELECT a.*, u.nome as user_nome
          FROM lead_activities a
@@ -724,6 +724,13 @@ class CrmAdvancedService {
          WHERE t.tenant_id = $1 AND t.session_id = $2 AND t.status != 'cancelado'
          ORDER BY t.due_date DESC LIMIT 50`,
         [tenantId, sessionId]
+      ),
+      query(
+        `SELECT id, tipo_nota, serie, numero, valor_liquido, status, data_competencia, enviada_whatsapp, autorizada_em
+         FROM notas_fiscais
+         WHERE tenant_id = $1 AND cliente_id = $2
+         ORDER BY created_at DESC LIMIT 30`,
+        [tenantId, sessionId]
       )
     ]);
 
@@ -745,6 +752,7 @@ class CrmAdvancedService {
       followups: followupsRes.rows,
       quotes: quotesRes.rows,
       generated_proposals: genPropsRes.rows,
+      notas_fiscais: notasRes.rows,
       financial_transactions: finTx,
       financial_summary: {
         total_received_cents: totalReceivedCents,

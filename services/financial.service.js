@@ -394,13 +394,17 @@ class FinancialService {
               c.name as category_name, c.dre_group,
               COALESCE(NULLIF(TRIM(s.client_name), ''), s.remote_jid) as lead_name,
               q.code as quote_code,
-              sup.nome as supplier_name
+              sup.nome as supplier_name,
+              nf.numero as nota_fiscal_numero,
+              nf.tipo_nota as nota_fiscal_tipo,
+              nf.status as nota_fiscal_status
        FROM financial_transactions t
        LEFT JOIN financial_accounts a ON a.id = t.account_id
        LEFT JOIN financial_categories c ON c.id = t.category_id
        LEFT JOIN chat_sessions s ON s.id = t.session_id
        LEFT JOIN quotes q ON q.id = t.quote_id
        LEFT JOIN tenant_suppliers sup ON sup.id = t.supplier_id
+       LEFT JOIN notas_fiscais nf ON nf.id = t.nota_fiscal_id
        WHERE t.tenant_id = $1
        ORDER BY t.due_date DESC, t.created_at DESC`,
       [tenantId]

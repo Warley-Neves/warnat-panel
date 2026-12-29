@@ -20,6 +20,7 @@ const quoteCalculatorService = require('../../services/quote-calculator.service'
 const supplierQuoteImporterService = require('../../services/supplier-quote-importer.service');
 const proposalDocService = require('../../services/proposal-doc.service');
 const financialService = require('../../services/financial.service');
+const fiscalService = require('../../services/fiscal.service');
 const { normalizePhoneDigits } = supplierService;
 const {
   LOSS_REASONS,
@@ -4335,6 +4336,197 @@ async function handleV2Routes(req, res, pathname, method, body) {
       });
       res.end(csv);
       return true;
+    }
+
+    // ==========================================================================
+    // 14K. MÓDULO NATIVO DE NOTAS FISCAIS (MEI + REFORMA TRIBUTÁRIA LC 214/2025)
+    // ==========================================================================
+    if (pathname === '/api/v2/tenant/fiscal/dashboard' && method === 'GET') {
+      const dash = await fiscalService.getFiscalDashboard(tenantId);
+      return sendJson(200, { success: true, ...dash });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/config' && method === 'GET') {
+      const config = await fiscalService.getFiscalConfig(tenantId);
+      return sendJson(200, { success: true, config });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/config' && (method === 'PUT' || method === 'POST' || method === 'PATCH')) {
+      const result = await fiscalService.saveFiscalConfig(tenantId, decodedUser.userId, body);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, config: result.config });
+    }
+
+    const fiscalCepMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/cep\/([^/]+)$/);
+    if (fiscalCepMatch && method === 'GET') {
+      const result = await fiscalService.lookupCep(fiscalCepMatch[1]);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, address: result.address });
+    }
+
+    const fiscalCliMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/clientes\/([^/]+)$/);
+    if (fiscalCliMatch && (method === 'PUT' || method === 'PATCH')) {
+      const result = await fiscalService.updateCustomerFiscalProfile(tenantId, fiscalCliMatch[1], decodedUser.userId, body);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, client: result.client });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/from-origin' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      const result = await fiscalService.buildDraftFromOrigin(
+        tenantId,
+        q.origin_type,
+        q.origin_id,
+        q.tipo_nota || 'NFSE'
+      );
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/split-billing' && method === 'POST') {
+      const result = await fiscalService.gerarFaturamentoDividido(tenantId, decodedUser.userId, body);
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, ...result });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/ai-description' && method === 'POST') {
+      const result = await fiscalService.melhorarDescricaoServicoComIA(tenantId, body);
+      return sendJson(200, { success: true, ...result });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/audit-logs' && method === 'GET') {
+      const logsRes = await query(
+        `SELECT a.*, u.nome as user_nome
+         FROM fiscal_audit_logs a
+         LEFT JOIN users u ON u.id = a.user_id
+         WHERE a.tenant_id = $1 ORDER BY a.created_at DESC LIMIT 80`,
+        [tenantId]
+      );
+      return sendJson(200, { success: true, logs: logsRes.rows });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/notas' && method === 'GET') {
+      const q = url.parse(req.url, true).query;
+      const notas = await fiscalService.listNotasFiscais(tenantId, q);
+      return sendJson(200, { success: true, notas });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/notas' && method === 'POST') {
+      const result = await fiscalService.saveNotaDraft({ tenantId, userId: decodedUser.userId, payload: body });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, nota: result.nota, items: result.items });
+    }
+
+    if (pathname === '/api/v2/tenant/fiscal/notas/emitir' && method === 'POST') {
+      const result = await fiscalService.emitirNotaFiscal({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body,
+        notaId: body.id || body.nota_id || null,
+        testOnlyWhitelist: Boolean(body.test_only_whitelist)
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, ...result });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    const fiscalNotaEmitMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)\/emitir$/);
+    if (fiscalNotaEmitMatch && method === 'POST') {
+      const result = await fiscalService.emitirNotaFiscal({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body && Object.keys(body).length > 0 ? body : null,
+        notaId: fiscalNotaEmitMatch[1],
+        testOnlyWhitelist: Boolean(body?.test_only_whitelist)
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, ...result });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    const fiscalNotaCancelMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)\/cancelar$/);
+    if (fiscalNotaCancelMatch && method === 'POST') {
+      const result = await fiscalService.cancelarNotaFiscal({
+        tenantId,
+        userId: decodedUser.userId,
+        notaId: fiscalNotaCancelMatch[1],
+        justificativa: body.justificativa || body.motivo || ''
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    const fiscalNotaCceMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)\/cce$/);
+    if (fiscalNotaCceMatch && method === 'POST') {
+      const result = await fiscalService.emitirCartaCorrecao({
+        tenantId,
+        userId: decodedUser.userId,
+        notaId: fiscalNotaCceMatch[1],
+        correcao: body.correcao || ''
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    const fiscalNotaDupMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)\/duplicar$/);
+    if (fiscalNotaDupMatch && method === 'POST') {
+      const result = await fiscalService.duplicarNotaFiscal({
+        tenantId,
+        userId: decodedUser.userId,
+        notaId: fiscalNotaDupMatch[1]
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(201, { success: true, nota: result.nota });
+    }
+
+    const fiscalNotaWaMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)\/send-whatsapp$/);
+    if (fiscalNotaWaMatch && method === 'POST') {
+      const result = await fiscalService.sendNotaViaWhatsApp({
+        tenantId,
+        userId: decodedUser.userId,
+        notaId: fiscalNotaWaMatch[1],
+        overridePhone: body.phone || null,
+        customMessage: body.message || null,
+        testOnlyWhitelist: Boolean(body.test_only_whitelist)
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, ...result });
+    }
+
+    const fiscalNotaDlMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)\/download$/);
+    if (fiscalNotaDlMatch && method === 'GET') {
+      const fmt = url.parse(req.url, true).query.format === 'xml' ? 'xml' : 'pdf';
+      const nRes = await query(
+        `SELECT tipo_nota, numero, chave_acesso, xml_base64, pdf_base64 FROM notas_fiscais WHERE id = $1 AND tenant_id = $2`,
+        [fiscalNotaDlMatch[1], tenantId]
+      );
+      if (nRes.rowCount === 0) return sendJson(404, { success: false, error: 'Nota fiscal não encontrada.' });
+      const row = nRes.rows[0];
+      const b64 = fmt === 'xml' ? row.xml_base64 : row.pdf_base64;
+      if (!b64) return sendJson(404, { success: false, error: `Arquivo ${fmt.toUpperCase()} não disponível para esta nota.` });
+      const buf = Buffer.from(b64, 'base64');
+      res.writeHead(200, {
+        'Content-Type': fmt === 'xml' ? 'application/xml; charset=utf-8' : 'application/pdf',
+        'Content-Disposition': `attachment; filename="${row.tipo_nota}_${row.numero || 'rascunho'}.${fmt}"`
+      });
+      res.end(buf);
+      return true;
+    }
+
+    const fiscalNotaDetailMatch = pathname.match(/^\/api\/v2\/tenant\/fiscal\/notas\/([^/]+)$/);
+    if (fiscalNotaDetailMatch && method === 'GET') {
+      const detail = await fiscalService.getNotaFiscalDetail(tenantId, fiscalNotaDetailMatch[1]);
+      if (!detail) return sendJson(404, { success: false, error: 'Nota fiscal não encontrada.' });
+      return sendJson(200, { success: true, ...detail });
+    }
+
+    if (fiscalNotaDetailMatch && (method === 'PUT' || method === 'PATCH')) {
+      const result = await fiscalService.saveNotaDraft({
+        tenantId,
+        userId: decodedUser.userId,
+        payload: body,
+        notaId: fiscalNotaDetailMatch[1]
+      });
+      if (!result.ok) return sendJson(result.status || 400, { success: false, error: result.error });
+      return sendJson(200, { success: true, nota: result.nota, items: result.items });
     }
 
     // ==========================================================================

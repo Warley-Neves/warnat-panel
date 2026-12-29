@@ -22,7 +22,12 @@ const JSON_COLUMNS = new Set([
   'tags',
   'parser_warnings',
   'placeholders',
-  'missing_recommended'
+  'missing_recommended',
+  'cnaes_secundarios',
+  'endereco_completo',
+  'tomador_endereco',
+  'payload_enviado',
+  'resposta_sefaz'
 ]);
 
 const BOOL_COLUMNS = new Set([
@@ -53,7 +58,10 @@ const BOOL_COLUMNS = new Set([
   'sent_via_whatsapp',
   'counts_for_mei_default',
   'is_transfer',
-  'counts_for_mei_limit'
+  'counts_for_mei_limit',
+  'iss_retido',
+  'auto_enviar_whatsapp',
+  'enviada_whatsapp'
 ]);
 
 const SQLITE_SCHEMA_DDL = `
@@ -775,7 +783,7 @@ CREATE TABLE IF NOT EXISTS financial_categories (
 CREATE TABLE IF NOT EXISTS financial_recurrences (
   id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  account_id TEXT NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+  account_id TEXT NOT NULL REFERENCES financial_accounts(id) ON DELETE CASCADE,
   category_id TEXT REFERENCES financial_categories(id) ON DELETE SET NULL,
   type TEXT NOT NULL,
   description TEXT NOT NULL,
@@ -797,7 +805,7 @@ CREATE TABLE IF NOT EXISTS financial_recurrences (
 CREATE TABLE IF NOT EXISTS financial_transactions (
   id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
   tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-  account_id TEXT NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+  account_id TEXT NOT NULL REFERENCES financial_accounts(id) ON DELETE CASCADE,
   category_id TEXT REFERENCES financial_categories(id) ON DELETE SET NULL,
   type TEXT NOT NULL,
   description TEXT NOT NULL,
@@ -846,6 +854,182 @@ CREATE INDEX IF NOT EXISTS idx_fin_accounts_tenant ON financial_accounts(tenant_
 CREATE INDEX IF NOT EXISTS idx_fin_categories_tenant ON financial_categories(tenant_id, type, sort_order);
 CREATE INDEX IF NOT EXISTS idx_fin_tx_tenant_dates ON financial_transactions(tenant_id, due_date, competence_date, status);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_fin_tx_recurrence_period ON financial_transactions(tenant_id, recurrence_id, recurrence_period);
+
+CREATE TABLE IF NOT EXISTS empresa_config_fiscal (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL UNIQUE REFERENCES tenants(id) ON DELETE CASCADE,
+  cnpj TEXT,
+  razao_social TEXT,
+  nome_fantasia TEXT,
+  inscricao_municipal TEXT,
+  inscricao_estadual TEXT,
+  cnae_principal TEXT,
+  cnaes_secundarios TEXT DEFAULT '[]',
+  codigo_ibge_municipio TEXT,
+  uf TEXT,
+  endereco_completo TEXT DEFAULT '{}',
+  regime_tributario TEXT NOT NULL DEFAULT 'mei',
+  crt INTEGER NOT NULL DEFAULT 4,
+  certificado_a1_encrypted TEXT,
+  certificado_senha_encrypted TEXT,
+  certificado_nome TEXT,
+  certificado_validade TEXT,
+  certificado_titular TEXT,
+  provedor_fiscal TEXT NOT NULL DEFAULT 'sandbox',
+  api_token_encrypted TEXT,
+  ambiente TEXT NOT NULL DEFAULT 'homologacao',
+  serie_nfse TEXT NOT NULL DEFAULT '1',
+  ultimo_numero_nfse INTEGER NOT NULL DEFAULT 0,
+  serie_nfe TEXT NOT NULL DEFAULT '1',
+  ultimo_numero_nfe INTEGER NOT NULL DEFAULT 0,
+  serie_nfce TEXT NOT NULL DEFAULT '1',
+  ultimo_numero_nfce INTEGER NOT NULL DEFAULT 0,
+  limite_anual_mei REAL NOT NULL DEFAULT 81000.00,
+  aliquota_iss_padrao REAL DEFAULT 0,
+  codigo_servico_padrao TEXT DEFAULT '14.01',
+  codigo_nbs_padrao TEXT DEFAULT '120013900',
+  auto_enviar_whatsapp INTEGER NOT NULL DEFAULT 0,
+  mensagem_whatsapp_padrao TEXT,
+  updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+
+CREATE TABLE IF NOT EXISTS notas_fiscais (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  tipo_nota TEXT NOT NULL,
+  natureza_operacao TEXT NOT NULL DEFAULT 'Prestação de Serviços',
+  ambiente TEXT NOT NULL DEFAULT 'homologacao',
+  provedor_utilizado TEXT DEFAULT 'sandbox',
+  modelo TEXT,
+  serie TEXT NOT NULL DEFAULT '1',
+  numero INTEGER,
+  chave_acesso TEXT,
+  protocolo_autorizacao TEXT,
+  codigo_verificacao TEXT,
+  data_emissao TEXT DEFAULT (now()),
+  data_competencia TEXT NOT NULL,
+  cliente_id TEXT REFERENCES chat_sessions(id) ON DELETE SET NULL,
+  contrato_id TEXT REFERENCES installations(id) ON DELETE SET NULL,
+  orcamento_id TEXT REFERENCES quotes(id) ON DELETE SET NULL,
+  transacao_financeira_id TEXT REFERENCES financial_transactions(id) ON DELETE SET NULL,
+  tomador_documento TEXT,
+  tomador_nome TEXT,
+  tomador_im TEXT,
+  tomador_ie TEXT,
+  tomador_endereco TEXT DEFAULT '{}',
+  tomador_email TEXT,
+  tomador_whatsapp TEXT,
+  valor_servicos REAL NOT NULL DEFAULT 0,
+  valor_produtos REAL NOT NULL DEFAULT 0,
+  valor_desconto REAL NOT NULL DEFAULT 0,
+  valor_frete REAL NOT NULL DEFAULT 0,
+  valor_outras_despesas REAL NOT NULL DEFAULT 0,
+  valor_liquido REAL NOT NULL DEFAULT 0,
+  iss_retido INTEGER NOT NULL DEFAULT 0,
+  aliquota_iss REAL NOT NULL DEFAULT 0,
+  valor_iss REAL NOT NULL DEFAULT 0,
+  discriminacao_servico TEXT,
+  codigo_servico_lc116 TEXT,
+  codigo_nbs TEXT,
+  cnae_servico TEXT,
+  municipio_prestacao_ibge TEXT,
+  ibs_cst TEXT,
+  ibs_cclass_trib TEXT,
+  ibs_base_calculo REAL DEFAULT 0,
+  ibs_aliquota_uf REAL DEFAULT 0,
+  ibs_aliquota_mun REAL DEFAULT 0,
+  ibs_valor REAL DEFAULT 0,
+  cbs_cst TEXT,
+  cbs_cclass_trib TEXT,
+  cbs_base_calculo REAL DEFAULT 0,
+  cbs_aliquota REAL DEFAULT 0,
+  cbs_valor REAL DEFAULT 0,
+  is_cst TEXT,
+  is_valor REAL DEFAULT 0,
+  regime_reforma_tributaria TEXT DEFAULT 'transicao_2026_dispensa_mei_simples',
+  status TEXT NOT NULL DEFAULT 'rascunho',
+  motivo_rejeicao TEXT,
+  motivo_rejeicao_traduzido TEXT,
+  motivo_cancelamento TEXT,
+  xml_url TEXT,
+  pdf_url TEXT,
+  xml_base64 TEXT,
+  pdf_base64 TEXT,
+  payload_enviado TEXT DEFAULT '{}',
+  resposta_sefaz TEXT DEFAULT '{}',
+  enviada_whatsapp INTEGER NOT NULL DEFAULT 0,
+  enviada_whatsapp_at TEXT,
+  autorizada_em TEXT,
+  cancelada_em TEXT,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now()),
+  updated_at TEXT DEFAULT (now())
+);
+CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_status ON notas_fiscais(tenant_id, status, data_competencia DESC);
+CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_cliente ON notas_fiscais(tenant_id, cliente_id);
+
+CREATE TABLE IF NOT EXISTS notas_fiscais_itens (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  nota_fiscal_id TEXT NOT NULL REFERENCES notas_fiscais(id) ON DELETE CASCADE,
+  line_order INTEGER DEFAULT 1,
+  tipo_item TEXT NOT NULL DEFAULT 'SERVICO',
+  material_id TEXT REFERENCES materials(id) ON DELETE SET NULL,
+  codigo_item TEXT,
+  descricao TEXT NOT NULL,
+  codigo_servico_lc116 TEXT,
+  codigo_nbs TEXT,
+  ncm TEXT,
+  cfop TEXT,
+  csosn_cst TEXT,
+  unidade TEXT DEFAULT 'un',
+  quantidade REAL NOT NULL DEFAULT 1,
+  valor_unitario REAL NOT NULL DEFAULT 0,
+  valor_total REAL NOT NULL DEFAULT 0,
+  ibs_cst TEXT,
+  ibs_cclass_trib TEXT,
+  ibs_base_calculo REAL DEFAULT 0,
+  ibs_aliquota_uf REAL DEFAULT 0,
+  ibs_aliquota_mun REAL DEFAULT 0,
+  ibs_valor REAL DEFAULT 0,
+  cbs_cst TEXT,
+  cbs_cclass_trib TEXT,
+  cbs_base_calculo REAL DEFAULT 0,
+  cbs_aliquota REAL DEFAULT 0,
+  cbs_valor REAL DEFAULT 0,
+  is_cst TEXT,
+  is_valor REAL DEFAULT 0,
+  created_at TEXT DEFAULT (now())
+);
+CREATE INDEX IF NOT EXISTS idx_notas_fiscais_itens_nota ON notas_fiscais_itens(tenant_id, nota_fiscal_id, line_order);
+
+CREATE TABLE IF NOT EXISTS notas_fiscais_eventos (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  nota_fiscal_id TEXT NOT NULL REFERENCES notas_fiscais(id) ON DELETE CASCADE,
+  tipo_evento TEXT NOT NULL,
+  protocolo TEXT,
+  descricao TEXT,
+  detalhes TEXT DEFAULT '{}',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT DEFAULT (now())
+);
+CREATE INDEX IF NOT EXISTS idx_notas_fiscais_eventos_nota ON notas_fiscais_eventos(tenant_id, nota_fiscal_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS fiscal_audit_logs (
+  id TEXT PRIMARY KEY DEFAULT (gen_random_uuid()),
+  tenant_id TEXT NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+  user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  summary TEXT,
+  details TEXT DEFAULT '{}',
+  created_at TEXT DEFAULT (now())
+);
+CREATE INDEX IF NOT EXISTS idx_fiscal_audit_tenant ON fiscal_audit_logs(tenant_id, created_at DESC);
 `;
 
 function parseDateValue(v) {
@@ -1200,6 +1384,12 @@ class SqlitePgAdapter {
     ensureCol('materials', 'technical_spec', 'TEXT');
     ensureCol('materials', 'warranty_months', 'INTEGER DEFAULT 12');
     ensureCol('installations', 'quote_id', 'TEXT');
+    // Extensões fiscais em clientes e transações financeiras
+    ['inscricao_municipal', 'inscricao_estadual', 'cep', 'logradouro', 'numero', 'complemento', 'bairro', 'cidade', 'uf', 'codigo_ibge_municipio'].forEach(col => {
+      ensureCol('chat_sessions', col, 'TEXT');
+      ensureCol('customer_profiles', col, 'TEXT');
+    });
+    ensureCol('financial_transactions', 'nota_fiscal_id', 'TEXT');
     // Índices dependentes de colunas aditivas (criados após garantir as colunas em bancos pré-existentes)
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_customer_profiles_phone_norm ON customer_profiles(tenant_id, telefone_normalizado);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_chat_sessions_phone_norm ON chat_sessions(tenant_id, telefone_normalizado);`);
@@ -1208,6 +1398,7 @@ class SqlitePgAdapter {
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_tenant_suppliers_cnpj ON tenant_suppliers(tenant_id, cnpj);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_materials_tenant_type ON materials(tenant_id, item_type, ativo);`);
     this.db.run(`CREATE INDEX IF NOT EXISTS idx_installations_quote ON installations(tenant_id, quote_id);`);
+    this.db.run(`CREATE INDEX IF NOT EXISTS idx_fin_tx_nota_fiscal ON financial_transactions(tenant_id, nota_fiscal_id);`);
     // Backfill seguro em SQLite para sessões antigas
     try {
       this.db.run(`

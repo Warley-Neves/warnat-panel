@@ -645,6 +645,22 @@ const TOOLS_DEFINITIONS = [
         }
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'enviar_segunda_via_nota_fiscal',
+      description: 'Localiza a última nota fiscal autorizada (NFS-e ou NF-e) do cliente atual e envia o PDF (DANFE/DANFSe) diretamente no WhatsApp quando o cliente solicitar 2ª via da nota fiscal ou comprovante fiscal.',
+      parameters: {
+        type: 'object',
+        properties: {
+          confirmacao: {
+            type: 'string',
+            description: 'Contexto opcional da solicitação do cliente (ex: 2a via nota fiscal)'
+          }
+        }
+      }
+    }
   }
 ];
 
@@ -2534,6 +2550,29 @@ _Lead salvo no banco de dados e sincronizado no CRM._`;
     };
   }
 
+  async executeSegundaViaNotaFiscalTool({ tenantId, sessionId, remoteJid }) {
+    try {
+      const fiscalService = require('./fiscal.service');
+      const res = await fiscalService.findAndSendSegundaViaForAi({
+        tenantId,
+        sessionId,
+        remoteJid
+      });
+      if (!res.found) {
+        return { success: false, message: res.error || 'Nenhuma nota fiscal autorizada localizada para este contato.' };
+      }
+      if (!res.ok) {
+        return { success: false, message: `Nota nº ${res.numero} encontrada, mas houve falha no envio do PDF: ${res.error}` };
+      }
+      return {
+        success: true,
+        message: `2ª via da ${res.tipo_nota} nº ${res.numero} enviada com sucesso em PDF no WhatsApp!`
+      };
+    } catch (err) {
+      return { success: false, message: `Erro ao consultar nota fiscal: ${err.message}` };
+    }
+  }
+
   /**
    * Processa a rodada de atendimento (turn) da IA para a mensagem do cliente
    */
@@ -3024,6 +3063,12 @@ REGRAS OBRIGATÓRIAS PARA ESTA MENSAGEM DE RETOMADA:
               tenantId,
               sessionId,
               args: fnArgs
+            });
+          } else if (fnName === 'enviar_segunda_via_nota_fiscal') {
+            toolResult = await this.executeSegundaViaNotaFiscalTool({
+              tenantId,
+              sessionId,
+              remoteJid
             });
           }
 

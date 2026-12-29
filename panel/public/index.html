@@ -349,6 +349,14 @@
           </span>
         </button>
 
+        <!-- ABA: NOTAS FISCAIS (MEI + REFORMA TRIBUTÁRIA) -->
+        <button onclick="switchTab('fiscal')" id="tabBtn-fiscal" class="tab-btn w-full px-3 py-2.5 rounded-xl text-sm font-medium border-l-4 border-transparent text-slate-400 hover:bg-dark-800/80 hover:text-slate-200 flex items-center justify-between transition text-left">
+          <span class="flex items-center space-x-2.5 min-w-0">
+            <i data-lucide="receipt" class="w-4 h-4 text-teal-400 shrink-0"></i>
+            <span class="truncate">Notas Fiscais</span>
+          </span>
+        </button>
+
         <p class="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Configurações</p>
 
         <!-- ABA 4: REGRAS DA IA & HORÁRIOS -->
@@ -3229,6 +3237,169 @@
       </div>
     </section>
 
+    <!-- ======================================================================== -->
+    <!-- ABA: NOTAS FISCAIS (NFS-e NACIONAL, NF-e, NFC-e, MEI & REFORMA IBS/CBS) -->
+    <!-- ======================================================================== -->
+    <section id="tab-fiscal" class="tab-content hidden fade-in space-y-6">
+      <div class="bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-white flex items-center space-x-2.5">
+              <i data-lucide="receipt" class="w-5 h-5 text-teal-400"></i>
+              <span>Emissão &amp; Gestão de Notas Fiscais (MEI + Reforma Tributária LC 214/2025)</span>
+            </h3>
+            <p class="text-xs text-slate-400 mt-1">Emita NFS-e de Serviços, NF-e / NFC-e de Produtos ou Faturamento Dividido a partir de Contratos/Orçamentos ou Notas Avulsas.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="openFiscalWizard()" class="bg-teal-600 hover:bg-teal-500 text-white font-bold px-4 py-2 rounded-xl text-xs flex items-center space-x-1.5 shadow-lg transition">
+              <i data-lucide="plus" class="w-4 h-4"></i>
+              <span>Emitir Nova Nota Fiscal</span>
+            </button>
+            <button type="button" onclick="switchFiscalSubTab('config')" class="bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold px-3.5 py-2 rounded-xl text-xs">Configurações Fiscais</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
+          <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+            <p class="text-[10px] uppercase text-slate-400 font-semibold">Faturado no Mês</p>
+            <p id="fisKpiMonth" class="text-lg font-black text-emerald-400 mt-0.5">R$ 0,00</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+            <p class="text-[10px] uppercase text-slate-400 font-semibold">Notas Autorizadas / Rej.</p>
+            <p id="fisKpiCounts" class="text-lg font-bold text-white mt-0.5">0 / 0</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+            <div class="flex items-center justify-between">
+              <p class="text-[10px] uppercase text-slate-400 font-semibold">Termômetro MEI (Notas)</p>
+              <span id="fisMeiBadge" class="text-[10px] font-bold text-emerald-300">0%</span>
+            </div>
+            <div class="w-full h-2 bg-dark-900 rounded-full overflow-hidden mt-1.5">
+              <div id="fisMeiBar" class="h-full bg-teal-500 transition-all" style="width:0%"></div>
+            </div>
+            <p id="fisMeiText" class="text-[10px] text-slate-400 mt-1">R$ 0,00 / R$ 81.000,00</p>
+          </div>
+          <div class="p-3.5 rounded-xl bg-dark-800/80 border border-slate-700/60">
+            <p class="text-[10px] uppercase text-slate-400 font-semibold">Certificado Digital A1</p>
+            <p id="fisCertStatus" class="text-xs font-bold text-amber-300 mt-1">Ambiente Sandbox / Não enviado</p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 border-t border-slate-800 pt-4">
+          <button type="button" onclick="switchFiscalSubTab('list')" id="fisSubBtn-list" class="px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white">1. Notas Emitidas &amp; Rascunhos</button>
+          <button type="button" onclick="switchFiscalSubTab('config')" id="fisSubBtn-config" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">2. Configurações Fiscais &amp; Certificado A1</button>
+          <button type="button" onclick="switchFiscalSubTab('audit')" id="fisSubBtn-audit" class="px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700">3. Auditoria Fiscal</button>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 1: LISTAGEM -->
+      <div id="fisSubTab-list" class="space-y-4">
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl p-4 grid grid-cols-2 sm:grid-cols-6 gap-2.5 text-xs">
+          <input type="text" id="fisSearchInput" oninput="loadFiscalNotas()" placeholder="Nº, cliente, CPF/CNPJ, chave..." class="sm:col-span-2 bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+          <select id="fisTypeFilter" onchange="loadFiscalNotas()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white"><option value="all">Tipo: Todos</option><option value="NFSE">NFS-e (Serviço)</option><option value="NFE">NF-e (Produto)</option><option value="NFCE">NFC-e</option></select>
+          <select id="fisStatusFilter" onchange="loadFiscalNotas()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white"><option value="all">Status: Todos</option><option value="autorizada">Autorizada</option><option value="rascunho">Rascunho</option><option value="rejeitada">Rejeitada</option><option value="cancelada">Cancelada</option></select>
+          <select id="fisOrigemFilter" onchange="loadFiscalNotas()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white"><option value="all">Origem: Todas</option><option value="contrato">Contrato</option><option value="orcamento">Orçamento</option><option value="avulsa">Avulsa</option></select>
+          <input type="date" id="fisStartFilter" onchange="loadFiscalNotas()" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white">
+        </div>
+
+        <div class="bg-dark-850 border border-slate-800 rounded-2xl shadow-xl overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-dark-800 text-slate-400 uppercase text-[11px] font-semibold border-b border-slate-800">
+                <tr>
+                  <th class="px-4 py-3">Tipo / Nº / Série</th>
+                  <th class="px-4 py-3">Tomador / Destinatário</th>
+                  <th class="px-4 py-3">Competência</th>
+                  <th class="px-4 py-3">Valor Líquido</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="fiscalNotasBody" class="divide-y divide-slate-800 text-slate-300">
+                <tr><td colspan="6" class="px-4 py-10 text-center text-slate-500">Carregando notas fiscais...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-ABA 2: CONFIGURAÇÃO FISCAL -->
+      <div id="fisSubTab-config" class="hidden bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <form onsubmit="saveFiscalConfigForm(event)" class="space-y-5 text-xs">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">CNPJ Emissor *</label><input type="text" id="fcCnpj" placeholder="00.000.000/0001-00" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Razão Social *</label><input type="text" id="fcRazao" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Nome Fantasia</label><input type="text" id="fcFantasia" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Inscrição Municipal (IM)</label><input type="text" id="fcIm" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Inscrição Estadual (IE)</label><input type="text" id="fcIe" placeholder="ISENTO ou número" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">CNAE Principal</label><input type="text" id="fcCnae" placeholder="Ex: 4321-5/00" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div>
+              <label class="block text-[11px] text-slate-400 font-semibold mb-1">Regime Tributário</label>
+              <select id="fcRegime" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                <option value="mei">MEI — Microempreendedor Individual (CRT 4)</option>
+                <option value="simples_nacional">Simples Nacional (CRT 1)</option>
+                <option value="lucro_presumido">Lucro Presumido (CRT 3)</option>
+                <option value="lucro_real">Lucro Real (CRT 3)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 font-semibold mb-1">UF / Código IBGE Município</label>
+              <div class="grid grid-cols-3 gap-2">
+                <input type="text" id="fcUf" maxlength="2" placeholder="MG" class="bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase">
+                <input type="text" id="fcIbge" maxlength="7" placeholder="3106200" class="col-span-2 bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white">
+              </div>
+            </div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Limite Anual MEI (R$)</label><input type="number" step="0.01" id="fcMeiLimit" value="81000" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-dark-800/60 border border-slate-700 grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div>
+              <label class="block text-[11px] text-slate-400 font-semibold mb-1">Provedor Fiscal</label>
+              <select id="fcProvider" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                <option value="sandbox">Sandbox Interno (Homologação Completa)</option>
+                <option value="nuvem_fiscal">Nuvem Fiscal (Gateway REST)</option>
+                <option value="focus_nfe">Focus NFe (Gateway REST)</option>
+                <option value="portal_nacional_direto">Portal Nacional NFS-e Direto (mTLS A1)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 font-semibold mb-1">Ambiente</label>
+              <select id="fcAmbiente" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white">
+                <option value="homologacao">Homologação (Sem Valor Fiscal)</option>
+                <option value="producao">Produção (Valor Fiscal Real)</option>
+              </select>
+            </div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Token API Fiscal <span id="fcTokenBadge" class="text-emerald-400"></span></label><input type="password" id="fcApiToken" placeholder="Preencha para gravar/substituir token" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Certificado A1 (.pfx/.p12) <span id="fcCertBadge" class="text-emerald-400"></span></label><input type="file" id="fcCertFile" accept=".pfx,.p12" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-2.5 py-1.5 text-slate-300"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Senha do Certificado A1</label><input type="password" id="fcCertPass" placeholder="Criptografada AES-256" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Validade do Certificado</label><input type="date" id="fcCertExpiry" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
+            <div><label class="block text-[11px] text-slate-400 mb-1">Série NFS-e</label><input type="text" id="fcSerieNfse" value="1" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Últ. Nº NFS-e</label><input type="number" min="0" id="fcNumNfse" value="0" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Série NF-e</label><input type="text" id="fcSerieNfe" value="1" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Últ. Nº NF-e</label><input type="number" min="0" id="fcNumNfe" value="0" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">LC 116 Padrão</label><input type="text" id="fcLc116" value="14.01" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Alíq. ISS (%)</label><input type="number" step="0.01" id="fcAliqIss" value="0" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-800">
+            <label class="inline-flex items-center space-x-2 text-slate-200 font-semibold cursor-pointer">
+              <input type="checkbox" id="fcAutoWa" class="rounded border-slate-600 text-teal-500">
+              <span>Enviar PDF da nota automaticamente no WhatsApp do cliente após autorizada</span>
+            </label>
+            <button type="submit" id="btnSaveFiscalCfg" class="px-5 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-bold shadow-lg">Salvar Configurações Fiscais</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- SUB-ABA 3: AUDITORIA FISCAL -->
+      <div id="fisSubTab-audit" class="hidden bg-dark-850 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <h4 class="text-sm font-bold text-white mb-3">Trilha de Auditoria Fiscal (Emissões, Cancelamentos &amp; Credenciais)</h4>
+        <div id="fiscalAuditList" class="space-y-2 text-xs"></div>
+      </div>
+    </section>
+
   </main>
   </div>
 
@@ -4977,6 +5148,164 @@
   </div>
 
   <!-- ============================================================================ -->
+  <!-- MODAIS DO MÓDULO FISCAL (EMISSOR 4 PASSOS, CLIENTE RÁPIDO & DETALHES)        -->
+  <!-- ============================================================================ -->
+  <div id="fiscalWizardModal" class="hidden fixed inset-0 z-[72] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col text-xs">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between shrink-0">
+        <div>
+          <h4 id="fwModalTitle" class="font-bold text-white text-base">Assistente Emissor de Nota Fiscal</h4>
+          <p class="text-[11px] text-slate-400">Passo <span id="fwStepIndicator">1</span> de 4 — MEI, Simples &amp; Reforma Tributária (IBS/CBS)</p>
+        </div>
+        <button type="button" onclick="closeFiscalWizard()" class="p-2 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+
+      <div class="p-6 space-y-5 overflow-y-auto custom-scrollbar flex-1">
+        <input type="hidden" id="fwNotaId">
+        <input type="hidden" id="fwOrcamentoId">
+        <input type="hidden" id="fwContratoId">
+
+        <!-- PASSO 1: TIPO & ORIGEM -->
+        <div id="fwStep1" class="space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Modelo de Nota *</label><select id="fwTipoNota" onchange="onFwTipoChange()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white font-semibold"><option value="NFSE">NFS-e (Serviço - Padrão Nacional)</option><option value="NFE">NF-e (Venda de Produto/Equip.)</option><option value="NFCE">NFC-e (Consumidor Final)</option></select></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Ambiente</label><select id="fwAmbiente" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="homologacao">Homologação (Sandbox)</option><option value="producao">Produção</option></select></div>
+            <div><label class="block text-[11px] text-slate-400 font-semibold mb-1">Origem da Emissão</label><select id="fwOrigem" onchange="onFwOrigemChange()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><option value="avulsa">Nota Fiscal Avulsa</option><option value="orcamento">Importar de Orçamento</option><option value="contrato">Importar de Contrato / Instalação</option></select></div>
+          </div>
+
+          <div id="fwOriginPickerWrap" class="hidden p-4 rounded-xl bg-dark-800/70 border border-slate-700 space-y-3">
+            <div class="flex flex-wrap items-end gap-3">
+              <div class="flex-1 min-w-[220px]"><label class="block text-[11px] text-slate-400 mb-1">Selecionar Contrato ou Orçamento</label><select id="fwOriginSelect" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+              <button type="button" onclick="importFromOriginInWizard()" class="px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold">⚡ Carregar Dados</button>
+              <button type="button" id="fwBtnSplitBilling" onclick="triggerSplitBillingInWizard()" class="hidden px-4 py-2 rounded-xl bg-amber-600/20 border border-amber-500/40 text-amber-300 font-bold">🔀 Gerar Faturamento Dividido (NFS-e + NF-e)</button>
+            </div>
+            <p class="text-[11px] text-teal-300">🛡️ Regra de Ouro: Ao emitir <strong>NFS-e</strong>, eventuais equipamentos ou cabos vinculados ao orçamento/contrato não são listados na nota — apenas a Discriminação do Serviço Prestado.</p>
+          </div>
+        </div>
+
+        <!-- PASSO 2: TOMADOR / DESTINATÁRIO -->
+        <div id="fwStep2" class="hidden space-y-4">
+          <div class="flex flex-wrap items-end gap-3">
+            <div class="flex-1 min-w-[220px]"><label class="block text-[11px] text-slate-400 font-semibold mb-1">Cliente do CRM (Opcional)</label><select id="fwClienteSelect" onchange="onFwClienteChange()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></select></div>
+            <button type="button" onclick="openQuickFiscalClientModal()" class="px-3.5 py-2 rounded-xl bg-amber-600/20 border border-amber-500/30 text-amber-300 font-semibold">✏️ Completar/Salvar no Cadastro do Cliente</button>
+          </div>
+          <div id="fwClientMissingAlert" class="hidden p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex flex-wrap items-center justify-between gap-2">
+            <span id="fwClientMissingText">Dados fiscais incompletos para emissão.</span>
+            <button type="button" onclick="openQuickFiscalClientModal()" class="px-3 py-1 rounded-lg bg-amber-600 text-white font-bold">Completar Agora</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="sm:col-span-2"><label class="block text-[11px] text-slate-400 mb-1">Nome / Razão Social Tomador *</label><input type="text" id="fwTomNome" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">CPF / CNPJ *</label><input type="text" id="fwTomDoc" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">CEP (Auto-preenche IBGE)</label><div class="flex gap-1.5"><input type="text" id="fwTomCep" class="flex-1 bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"><button type="button" onclick="lookupCepIntoWizard()" class="px-3 py-2 rounded-xl bg-dark-800 border border-slate-700 text-cyan-300 font-bold">CEP</button></div></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Cód. IBGE Município (7 dígitos)</label><input type="text" id="fwTomIbge" maxlength="7" placeholder="3106200" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">WhatsApp / E-mail</label><input type="text" id="fwTomWhats" placeholder="319..." class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Logradouro</label><input type="text" id="fwTomLogr" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Número / Bairro</label><div class="grid grid-cols-3 gap-1.5"><input type="text" id="fwTomNum" placeholder="Nº" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white"><input type="text" id="fwTomBairro" placeholder="Bairro" class="col-span-2 bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white"></div></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Cidade / UF</label><div class="grid grid-cols-3 gap-1.5"><input type="text" id="fwTomCidade" placeholder="Cidade" class="col-span-2 bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white"><input type="text" id="fwTomUf" maxlength="2" placeholder="MG" class="bg-dark-800 border border-slate-700 rounded-xl px-2.5 py-2 text-white uppercase"></div></div>
+          </div>
+        </div>
+
+        <!-- PASSO 3: COMPOSIÇÃO FISCAL & REFORMA TRIBUTÁRIA -->
+        <div id="fwStep3" class="hidden space-y-4">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div><label class="block text-[11px] text-slate-400 mb-1">Natureza da Operação</label><input type="text" id="fwNatureza" value="Prestação de Serviços" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Data Competência</label><input type="date" id="fwCompetencia" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+            <div><label class="block text-[11px] text-slate-400 mb-1">Desconto (R$)</label><input type="number" step="0.01" min="0" id="fwDesconto" value="0" oninput="recalcFiscalPreview()" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+          </div>
+
+          <!-- BLOCO NFS-e (SERVIÇO CONSOLIDADO) -->
+          <div id="fwNfseBlock" class="p-4 rounded-xl bg-dark-800/60 border border-teal-500/20 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h5 class="font-bold text-teal-300 uppercase">Discriminação do Serviço Prestado (NFS-e)</h5>
+              <button type="button" onclick="improveServiceDescriptionAI()" class="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px]">✨ Melhorar Descrição com IA</button>
+            </div>
+            <textarea id="fwDiscriminacao" rows="3" placeholder="Ex: Prestação de serviços técnicos especializados..." class="w-full bg-dark-850 border border-slate-700 rounded-xl p-3 text-white"></textarea>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+              <div><label class="block text-[11px] text-slate-400 mb-1">Valor do Serviço (R$) *</label><input type="number" step="0.01" min="0" id="fwValorServico" value="0" oninput="recalcFiscalPreview()" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white font-bold"></div>
+              <div><label class="block text-[11px] text-slate-400 mb-1">Cód. LC 116</label><input type="text" id="fwLc116" value="14.01" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <div><label class="block text-[11px] text-slate-400 mb-1">Alíq. ISS (%)</label><input type="number" step="0.01" min="0" id="fwAliqIss" value="0" class="w-full bg-dark-850 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+              <label class="inline-flex items-center space-x-2 text-slate-200 py-2 cursor-pointer"><input type="checkbox" id="fwIssRetido" class="rounded border-slate-600"><span>ISS Retido</span></label>
+            </div>
+          </div>
+
+          <!-- BLOCO NF-e / NFC-e (PRODUTOS) -->
+          <div id="fwNfeBlock" class="hidden p-4 rounded-xl bg-dark-800/60 border border-cyan-500/20 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h5 class="font-bold text-cyan-300 uppercase">Produtos / Equipamentos da NF-e</h5>
+              <button type="button" onclick="addFiscalProductRow()" class="px-3 py-1 rounded-lg bg-cyan-600 text-white font-bold text-[11px]">+ Produto Avulso</button>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left"><thead class="text-[10px] text-slate-400 border-b border-slate-700"><tr><th class="py-1.5">Descrição</th><th class="py-1.5 w-24">NCM (8d)</th><th class="py-1.5 w-16">CFOP</th><th class="py-1.5 w-16">CSOSN</th><th class="py-1.5 w-16">Qtd</th><th class="py-1.5 w-24">Unit (R$)</th><th class="py-1.5"></th></tr></thead><tbody id="fwProductsBody" class="divide-y divide-slate-800"></tbody></table>
+            </div>
+          </div>
+
+          <!-- REFORMA TRIBUTÁRIA COLAPSÁVEL -->
+          <details class="p-3.5 rounded-xl bg-dark-800/50 border border-slate-700">
+            <summary class="cursor-pointer font-bold text-indigo-300">⚖️ Reforma Tributária (IBS / CBS / IS — LC 214/2025)</summary>
+            <div class="grid grid-cols-2 sm:grid-cols-6 gap-2.5 mt-3">
+              <div><label class="block text-[10px] text-slate-400 mb-1">IBS CST</label><input type="text" id="fwIbsCst" value="410" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+              <div><label class="block text-[10px] text-slate-400 mb-1">IBS cClassTrib</label><input type="text" id="fwIbsClass" value="410001" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+              <div><label class="block text-[10px] text-slate-400 mb-1">IBS Alíq. UF+Mun (%)</label><input type="number" step="0.01" id="fwIbsAliq" value="0" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+              <div><label class="block text-[10px] text-slate-400 mb-1">CBS CST</label><input type="text" id="fwCbsCst" value="410" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+              <div><label class="block text-[10px] text-slate-400 mb-1">CBS cClassTrib</label><input type="text" id="fwCbsClass" value="410001" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+              <div><label class="block text-[10px] text-slate-400 mb-1">CBS Alíq. (%)</label><input type="number" step="0.01" id="fwCbsAliq" value="0" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1.5 text-white"></div>
+            </div>
+          </details>
+
+          <label class="inline-flex items-center space-x-2 text-emerald-300 font-semibold cursor-pointer">
+            <input type="checkbox" id="fwCreateFinancial" class="rounded border-slate-600 text-emerald-500">
+            <span>Lançar automaticamente no Fluxo de Caixa (Contas a Receber) caso não haja lançamento prévio</span>
+          </label>
+        </div>
+
+        <!-- PASSO 4: REVISÃO & EMISSÃO -->
+        <div id="fwStep4" class="hidden space-y-4">
+          <div class="p-4 rounded-xl bg-dark-800/80 border border-slate-700 space-y-2">
+            <h5 class="font-bold text-white uppercase">Espelho Prévio da Nota Fiscal</h5>
+            <div id="fwMirrorBox" class="space-y-1.5 text-slate-300"></div>
+          </div>
+          <div id="fwRejectionBox" class="hidden p-4 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200 space-y-1"></div>
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-dark-850">
+        <button type="button" id="fwBtnPrev" onclick="moveFiscalStep(-1)" class="hidden px-4 py-2 rounded-xl border border-slate-700 text-slate-300">← Anterior</button>
+        <div class="flex items-center gap-2 ml-auto">
+          <button type="button" onclick="saveFiscalDraftBtn()" class="px-4 py-2 rounded-xl bg-dark-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold">Salvar Rascunho</button>
+          <button type="button" id="fwBtnNext" onclick="moveFiscalStep(1)" class="px-5 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white font-bold">Próximo →</button>
+          <button type="button" id="fwBtnEmit" onclick="emitFiscalNotaBtn()" class="hidden px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold shadow-lg">✓ Emitir Nota Fiscal</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL RÁPIDO: COMPLETAR DADOS FISCAIS DO CLIENTE -->
+  <div id="fiscalQuickClientModal" class="hidden fixed inset-0 z-[75] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-amber-500/30 rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-4 text-xs">
+      <h4 class="font-bold text-white text-base">Completar Dados Fiscais do Cliente no CRM</h4>
+      <form onsubmit="saveQuickFiscalClient(event)" class="grid grid-cols-2 gap-3">
+        <div class="col-span-2"><label class="block text-[11px] text-slate-400 mb-1">CPF / CNPJ *</label><input type="text" id="fqcDoc" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">CEP *</label><input type="text" id="fqcCep" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Cód. IBGE (7 dígitos) *</label><input type="text" id="fqcIbge" required maxlength="7" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div class="col-span-2"><label class="block text-[11px] text-slate-400 mb-1">Logradouro *</label><input type="text" id="fqcLogr" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Número *</label><input type="text" id="fqcNum" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Bairro</label><input type="text" id="fqcBairro" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">Cidade *</label><input type="text" id="fqcCidade" required class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white"></div>
+        <div><label class="block text-[11px] text-slate-400 mb-1">UF *</label><input type="text" id="fqcUf" required maxlength="2" class="w-full bg-dark-800 border border-slate-700 rounded-xl px-3 py-2 text-white uppercase"></div>
+        <div class="col-span-2 flex justify-end gap-2 pt-3 border-t border-slate-800"><button type="button" onclick="closeQuickFiscalClientModal()" class="px-4 py-2 rounded-xl border border-slate-700 text-slate-300">Cancelar</button><button type="submit" class="px-5 py-2 rounded-xl bg-amber-600 text-white font-bold">Salvar no CRM</button></div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL DETALHES PÓS-EMISSÃO DA NOTA FISCAL -->
+  <div id="fiscalDetailModal" class="hidden fixed inset-0 z-[72] bg-dark-900/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-dark-850 border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col text-xs">
+      <div class="p-5 border-b border-slate-800 flex items-center justify-between"><h4 id="fdTitle" class="font-bold text-white text-base">Detalhes da Nota Fiscal</h4><button type="button" onclick="closeFiscalDetailModal()" class="p-2 text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button></div>
+      <div id="fdBody" class="p-6 space-y-4 overflow-y-auto custom-scrollbar"></div>
+    </div>
+  </div>
+
+  <!-- ============================================================================ -->
   <!-- JAVASCRIPT DO PAINEL SAAS MULTI-TENANT -->
   <!-- ============================================================================ -->
   <script>
@@ -6567,6 +6896,7 @@
             document.getElementById('tabBtn-quotes')?.classList.add('hidden');
             document.getElementById('tabBtn-templates')?.classList.add('hidden');
             document.getElementById('tabBtn-financial')?.classList.add('hidden');
+            document.getElementById('tabBtn-fiscal')?.classList.add('hidden');
             document.getElementById('tabBtn-whatsapp')?.classList.add('hidden');
             document.getElementById('tabBtn-team')?.classList.add('hidden');
           } else {
@@ -6576,6 +6906,7 @@
             document.getElementById('tabBtn-quotes')?.classList.remove('hidden');
             document.getElementById('tabBtn-templates')?.classList.remove('hidden');
             document.getElementById('tabBtn-financial')?.classList.remove('hidden');
+            document.getElementById('tabBtn-fiscal')?.classList.remove('hidden');
             document.getElementById('tabBtn-whatsapp')?.classList.remove('hidden');
             document.getElementById('tabBtn-team')?.classList.remove('hidden');
           }
@@ -6686,6 +7017,7 @@
       if (tab === 'quotes') loadQuotesTab();
       if (tab === 'templates') loadTemplatesTab();
       if (tab === 'financial') loadFinancialTab();
+      if (tab === 'fiscal') loadFiscalTab();
       if (tab === 'team') {
         loadDepartments().then(renderTeamDepts);
         loadTeamUsers();
@@ -11626,6 +11958,7 @@
             </td>
             <td class="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
               <button type="button" onclick="openInstallationModal('${escapeJsArg(i.id)}')" class="px-3 py-1.5 rounded-lg bg-dark-800 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200">Editar</button>
+              <button type="button" onclick="openFiscalWizardFromOrigin('contrato', '${escapeJsArg(i.id)}')" class="px-2.5 py-1.5 rounded-lg bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/30 text-xs text-teal-300 font-semibold">🧾 Nota Fiscal</button>
               ${i.session_id ? `<button type="button" onclick="openLead360Modal('${escapeJsArg(i.session_id)}')" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-xs text-cyan-300">360°</button>` : ''}
             </td>
           </tr>
@@ -12379,7 +12712,10 @@
             <td class="px-5 py-3.5 font-bold text-emerald-300">${formatCentsBRL(q.final_client_total_cents)}</td>
             <td class="px-5 py-3.5 font-bold ${mCls}">${margin.toFixed(1)}% <span class="text-[10px] text-slate-400">(${formatCentsBRL(q.estimated_net_profit_cents)})</span></td>
             <td class="px-5 py-3.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${statusColors[q.status] || 'bg-dark-800 text-slate-300 border-slate-700'}">${escapeHtml(q.status)}</span></td>
-            <td class="px-5 py-3.5 text-right"><button type="button" onclick="openQuoteEditor('${escapeJsArg(q.id)}')" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold">Abrir Calculadora</button></td>
+            <td class="px-5 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+              ${q.status === 'aprovado' ? `<button type="button" onclick="openFiscalWizardFromOrigin('orcamento', '${escapeJsArg(q.id)}')" class="px-2.5 py-1.5 rounded-lg bg-teal-600/20 hover:bg-teal-600/30 border border-teal-500/30 text-teal-300 text-xs font-semibold">🧾 Nota Fiscal</button>` : ''}
+              <button type="button" onclick="openQuoteEditor('${escapeJsArg(q.id)}')" class="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold">Abrir Calculadora</button>
+            </td>
           </tr>`;
       }).join('');
     }
@@ -13332,7 +13668,7 @@
       tbody.innerHTML = list.map(tx => `
         <tr class="hover:bg-dark-800/50 transition">
           <td class="px-4 py-3 font-mono text-[11px]"><div>${escapeHtml(tx.due_date)}</div>${tx.paid_at ? `<div class="text-emerald-400">Pg: ${escapeHtml(tx.paid_at)}</div>` : ''}</td>
-          <td class="px-4 py-3"><div class="font-bold text-white">${escapeHtml(tx.description)}</div><div class="text-[10px] text-slate-400">${tx.client_name ? escapeHtml(tx.client_name) : ''}${tx.quote_code ? ` • ${escapeHtml(tx.quote_code)}` : ''}${tx.is_transfer ? ' • ⇄ Transferência Neutra' : ''}</div></td>
+          <td class="px-4 py-3"><div class="font-bold text-white">${escapeHtml(tx.description)}</div><div class="text-[10px] text-slate-400">${tx.client_name ? escapeHtml(tx.client_name) : ''}${tx.quote_code ? ` • ${escapeHtml(tx.quote_code)}` : ''}${tx.nota_fiscal_numero ? ` • <span class="px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-300 border border-teal-500/30 font-bold">NF Emitida #${escapeHtml(String(tx.nota_fiscal_numero))}</span>` : ''}${tx.is_transfer ? ' • ⇄ Transferência Neutra' : ''}</div></td>
           <td class="px-4 py-3 text-[11px]"><div>${escapeHtml(tx.category_name || '-')}</div><div class="text-slate-400">${escapeHtml(tx.account_name || '-')} • ${escapeHtml(tx.payment_method || '')}</div></td>
           <td class="px-4 py-3 font-bold ${tx.type === 'income' ? 'text-emerald-400' : 'text-rose-400'}">${tx.type === 'income' ? '+' : '-'}${formatCentsBRL(tx.amount_cents)}</td>
           <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${stCls[tx.status] || ''}">${escapeHtml(tx.status)}</span></td>
@@ -13561,6 +13897,674 @@
       const regime = document.getElementById('finRegimeSelect')?.value || 'caixa';
       const qs = new URLSearchParams({ type, start_date: start, end_date: end, regime });
       authenticatedDownload(`/api/v2/tenant/financial/export?${qs.toString()}`, type === 'dre' ? 'DRE_Gerencial.csv' : 'Fluxo_de_Caixa.csv');
+    }
+
+    // ============================================================================
+    // 6. MÓDULO NATIVO DE NOTAS FISCAIS (NFS-e NACIONAL, NF-e, NFC-e, MEI & IBS/CBS)
+    // ============================================================================
+    let fiscalConfigCache = {};
+    let fiscalNotasCache = [];
+    let fwCurrentStep = 1;
+    let fwProductsList = [];
+
+    async function loadFiscalTab() {
+      const dashRes = await apiFetch('/api/v2/tenant/fiscal/dashboard');
+      if (dashRes.ok && dashRes.data) {
+        fiscalConfigCache = dashRes.data.config || {};
+        const k = dashRes.data.kpis || {};
+        const mei = dashRes.data.mei_thermometer || {};
+        if (document.getElementById('fisKpiMonth')) document.getElementById('fisKpiMonth').textContent = formatBRL(k.faturado_mes || 0);
+        if (document.getElementById('fisKpiCounts')) document.getElementById('fisKpiCounts').textContent = `${k.notas_autorizadas || 0} / ${k.notas_rejeitadas || 0}`;
+        if (document.getElementById('fisMeiBadge')) document.getElementById('fisMeiBadge').textContent = `${Number(mei.percent_used || 0).toFixed(1)}%`;
+        const bar = document.getElementById('fisMeiBar');
+        if (bar) {
+          bar.style.width = `${Math.min(100, Number(mei.percent_used || 0))}%`;
+          bar.className = `h-full transition-all ${mei.alert_level === 'critical_95' ? 'bg-rose-500' : (mei.alert_level === 'high_85' ? 'bg-amber-500' : 'bg-teal-500')}`;
+        }
+        if (document.getElementById('fisMeiText')) document.getElementById('fisMeiText').textContent = `${formatBRL(mei.acumulado_ano || 0)} / ${formatBRL(mei.limite_anual || 81000)}`;
+        const certEl = document.getElementById('fisCertStatus');
+        if (certEl) {
+          if (fiscalConfigCache.has_certificado_a1) {
+            certEl.textContent = fiscalConfigCache.certificado_dias_restantes !== null
+              ? `Válido (${fiscalConfigCache.certificado_dias_restantes} dias)`
+              : `Enviado (${fiscalConfigCache.certificado_nome || 'A1'})`;
+            certEl.className = `text-xs font-bold mt-1 ${fiscalConfigCache.certificado_alerta === 'expired' ? 'text-rose-400' : 'text-emerald-400'}`;
+          } else {
+            certEl.textContent = `Provedor: ${fiscalConfigCache.provedor_fiscal || 'sandbox'} (${fiscalConfigCache.ambiente || 'homologacao'})`;
+            certEl.className = 'text-xs font-bold text-amber-300 mt-1';
+          }
+        }
+        populateFiscalConfigForm(fiscalConfigCache);
+      }
+      await loadFiscalNotas();
+      lucide.createIcons();
+    }
+
+    function switchFiscalSubTab(sub) {
+      ['list', 'config', 'audit'].forEach(t => {
+        document.getElementById(`fisSubTab-${t}`)?.classList.toggle('hidden', t !== sub);
+        const btn = document.getElementById(`fisSubBtn-${t}`);
+        if (btn) {
+          btn.className = t === sub
+            ? 'px-4 py-2 rounded-xl text-xs font-semibold bg-brand-600 text-white'
+            : 'px-4 py-2 rounded-xl text-xs font-semibold bg-dark-800 text-slate-300 border border-slate-700';
+        }
+      });
+      if (sub === 'audit') loadFiscalAuditLogs();
+    }
+
+    async function loadFiscalNotas() {
+      const qs = new URLSearchParams();
+      const s = document.getElementById('fisSearchInput')?.value.trim();
+      const tp = document.getElementById('fisTypeFilter')?.value;
+      const st = document.getElementById('fisStatusFilter')?.value;
+      const org = document.getElementById('fisOrigemFilter')?.value;
+      const dt = document.getElementById('fisStartFilter')?.value;
+      if (s) qs.set('search', s);
+      if (tp && tp !== 'all') qs.set('tipo_nota', tp);
+      if (st && st !== 'all') qs.set('status', st);
+      if (org && org !== 'all') qs.set('origem', org);
+      if (dt) qs.set('start_date', dt);
+
+      const res = await apiFetch(`/api/v2/tenant/fiscal/notas?${qs.toString()}`);
+      if (!res.ok) return;
+      fiscalNotasCache = res.data?.notas || [];
+      const tbody = document.getElementById('fiscalNotasBody');
+      if (!tbody) return;
+      if (fiscalNotasCache.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-4 py-10 text-center text-slate-500">Nenhuma nota fiscal encontrada. Clique em "Emitir Nova Nota Fiscal".</td></tr>';
+        return;
+      }
+      const stCls = {
+        autorizada: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+        rascunho: 'bg-slate-700/40 text-slate-300 border-slate-600/40',
+        rejeitada: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+        cancelada: 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+      };
+      tbody.innerHTML = fiscalNotasCache.map(n => `
+        <tr class="hover:bg-dark-800/50 transition">
+          <td class="px-4 py-3 font-mono">
+            <div class="font-bold text-white">${escapeHtml(n.tipo_nota)} #${n.numero || 'Rascunho'}</div>
+            <div class="text-[10px] text-slate-400">Série ${escapeHtml(n.serie || '1')} • ${escapeHtml(n.ambiente)}</div>
+          </td>
+          <td class="px-4 py-3">
+            <div class="font-bold text-white">${escapeHtml(n.tomador_nome || 'Tomador não definido')}</div>
+            <div class="text-[10px] text-slate-400">${escapeHtml(n.tomador_documento || '-')} ${n.orcamento_id ? '• Orçamento' : (n.contrato_id ? '• Contrato' : '• Avulsa')}</div>
+          </td>
+          <td class="px-4 py-3 font-mono text-[11px]">${escapeHtml(String(n.data_competencia || '-').slice(0, 10))}</td>
+          <td class="px-4 py-3 font-bold text-emerald-300">${formatBRL(n.valor_liquido || 0)}</td>
+          <td class="px-4 py-3"><span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase border ${stCls[n.status] || ''}">${escapeHtml(n.status)}</span></td>
+          <td class="px-4 py-3 text-right space-x-1 whitespace-nowrap">
+            ${n.status === 'autorizada' ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(n.id)}','pdf')" class="px-2 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/30 text-indigo-300 text-[10px] font-semibold">PDF</button>` : ''}
+            ${n.status === 'autorizada' ? `<button type="button" onclick="sendFiscalNotaWa('${escapeJsArg(n.id)}')" class="px-2 py-1 rounded-lg bg-emerald-600/20 border border-emerald-500/30 text-emerald-300 text-[10px] font-semibold">WhatsApp</button>` : ''}
+            <button type="button" onclick="openFiscalDetailModal('${escapeJsArg(n.id)}')" class="px-2.5 py-1 rounded-lg bg-dark-800 border border-slate-700 text-slate-200 text-[10px] font-semibold">Detalhes</button>
+          </td>
+        </tr>`).join('');
+    }
+
+    function populateFiscalConfigForm(cfg) {
+      if (!cfg) return;
+      document.getElementById('fcCnpj').value = cfg.cnpj || '';
+      document.getElementById('fcRazao').value = cfg.razao_social || '';
+      document.getElementById('fcFantasia').value = cfg.nome_fantasia || '';
+      document.getElementById('fcIm').value = cfg.inscricao_municipal || '';
+      document.getElementById('fcIe').value = cfg.inscricao_estadual || '';
+      document.getElementById('fcCnae').value = cfg.cnae_principal || '';
+      document.getElementById('fcRegime').value = cfg.regime_tributario || 'mei';
+      document.getElementById('fcUf').value = cfg.uf || '';
+      document.getElementById('fcIbge').value = cfg.codigo_ibge_municipio || '';
+      document.getElementById('fcMeiLimit').value = Number(cfg.limite_anual_mei || 81000).toFixed(2);
+      document.getElementById('fcProvider').value = cfg.provedor_fiscal || 'sandbox';
+      document.getElementById('fcAmbiente').value = cfg.ambiente || 'homologacao';
+      document.getElementById('fcTokenBadge').textContent = cfg.has_api_token ? '(Token salvo)' : '';
+      document.getElementById('fcCertBadge').textContent = cfg.has_certificado_a1 ? `(${cfg.certificado_nome || 'A1 salvo'})` : '';
+      document.getElementById('fcCertExpiry').value = cfg.certificado_validade ? String(cfg.certificado_validade).slice(0, 10) : '';
+      document.getElementById('fcSerieNfse').value = cfg.serie_nfse || '1';
+      document.getElementById('fcNumNfse').value = cfg.ultimo_numero_nfse || 0;
+      document.getElementById('fcSerieNfe').value = cfg.serie_nfe || '1';
+      document.getElementById('fcNumNfe').value = cfg.ultimo_numero_nfe || 0;
+      document.getElementById('fcLc116').value = cfg.codigo_servico_padrao || '14.01';
+      document.getElementById('fcAliqIss').value = cfg.aliquota_iss_padrao || 0;
+      document.getElementById('fcAutoWa').checked = Boolean(cfg.auto_enviar_whatsapp);
+    }
+
+    async function saveFiscalConfigForm(e) {
+      e.preventDefault();
+      const btn = document.getElementById('btnSaveFiscalCfg');
+      if (btn) btn.disabled = true;
+      try {
+        const certFile = document.getElementById('fcCertFile')?.files?.[0];
+        const payload = {
+          cnpj: document.getElementById('fcCnpj').value.trim(),
+          razao_social: document.getElementById('fcRazao').value.trim(),
+          nome_fantasia: document.getElementById('fcFantasia').value.trim(),
+          inscricao_municipal: document.getElementById('fcIm').value.trim() || null,
+          inscricao_estadual: document.getElementById('fcIe').value.trim() || null,
+          cnae_principal: document.getElementById('fcCnae').value.trim() || null,
+          regime_tributario: document.getElementById('fcRegime').value,
+          uf: document.getElementById('fcUf').value.trim().toUpperCase(),
+          codigo_ibge_municipio: document.getElementById('fcIbge').value.trim(),
+          limite_anual_mei: Number(document.getElementById('fcMeiLimit').value || 81000),
+          provedor_fiscal: document.getElementById('fcProvider').value,
+          ambiente: document.getElementById('fcAmbiente').value,
+          serie_nfse: document.getElementById('fcSerieNfse').value.trim() || '1',
+          ultimo_numero_nfse: Number(document.getElementById('fcNumNfse').value || 0),
+          serie_nfe: document.getElementById('fcSerieNfe').value.trim() || '1',
+          ultimo_numero_nfe: Number(document.getElementById('fcNumNfe').value || 0),
+          codigo_servico_padrao: document.getElementById('fcLc116').value.trim() || '14.01',
+          aliquota_iss_padrao: Number(document.getElementById('fcAliqIss').value || 0),
+          auto_enviar_whatsapp: document.getElementById('fcAutoWa').checked
+        };
+        const tokenVal = document.getElementById('fcApiToken').value.trim();
+        if (tokenVal) payload.api_token = tokenVal;
+        const passVal = document.getElementById('fcCertPass').value;
+        if (passVal) payload.certificado_senha = passVal;
+        const expVal = document.getElementById('fcCertExpiry').value;
+        if (expVal) payload.certificado_validade = expVal;
+        if (certFile) {
+          payload.certificado_nome = certFile.name;
+          payload.certificado_a1_base64 = await fileToBase64(certFile);
+        }
+        const res = await apiFetch('/api/v2/tenant/fiscal/config', { method: 'PUT', body: JSON.stringify(payload) });
+        if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao salvar configuração fiscal.')); return; }
+        document.getElementById('fcApiToken').value = '';
+        document.getElementById('fcCertPass').value = '';
+        document.getElementById('fcCertFile').value = '';
+        alert('✅ Configurações fiscais criptografadas e salvas!');
+        await loadFiscalTab();
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    async function loadFiscalAuditLogs() {
+      const res = await apiFetch('/api/v2/tenant/fiscal/audit-logs');
+      const box = document.getElementById('fiscalAuditList');
+      if (!box) return;
+      const logs = res.ok ? (res.data?.logs || []) : [];
+      box.innerHTML = logs.length === 0
+        ? '<p class="text-slate-500 text-center py-6">Nenhum evento de auditoria fiscal registrado ainda.</p>'
+        : logs.map(l => `
+          <div class="p-3 rounded-xl bg-dark-800/80 border border-slate-700/70 flex items-center justify-between gap-2">
+            <div><p class="font-bold text-white">${escapeHtml(l.summary || l.action)}</p><p class="text-[10px] text-slate-400">${escapeHtml(l.action)} ${l.user_nome ? `• Por ${escapeHtml(l.user_nome)}` : ''}</p></div>
+            <span class="text-[10px] text-slate-400">${formatDateBr(l.created_at, true)}</span>
+          </div>`).join('');
+    }
+
+    // WIZARD 4 PASSOS
+    async function ensureFiscalWizardDependencies() {
+      if (!fiscalConfigCache || !fiscalConfigCache.regime_tributario) {
+        const cRes = await apiFetch('/api/v2/tenant/fiscal/config');
+        if (cRes.ok) fiscalConfigCache = cRes.data?.config || {};
+      }
+      if (allLeadsCache.length === 0) {
+        const lRes = await apiFetch('/api/v2/tenant/crm/leads');
+        if (lRes.ok) allLeadsCache = lRes.data?.leads || [];
+      }
+      const cliSel = document.getElementById('fwClienteSelect');
+      if (cliSel) {
+        cliSel.innerHTML = '<option value="">Selecione um cliente do CRM (opcional)...</option>' +
+          allLeadsCache.map(l => `<option value="${escapeHtml(l.id)}">${escapeHtml(l.client_name || l.customer_nome || l.remote_jid)} (${escapeHtml(l.cpf_cnpj || l.telefone_normalizado || '')})</option>`).join('');
+      }
+    }
+
+    async function openFiscalWizard(existingNotaId = null) {
+      await ensureFiscalWizardDependencies();
+      fwCurrentStep = 1;
+      document.getElementById('fwNotaId').value = '';
+      document.getElementById('fwOrcamentoId').value = '';
+      document.getElementById('fwContratoId').value = '';
+      document.getElementById('fwRejectionBox').classList.add('hidden');
+      document.getElementById('fwCompetencia').value = new Date().toISOString().slice(0, 10);
+      document.getElementById('fwAmbiente').value = fiscalConfigCache.ambiente || 'homologacao';
+      document.getElementById('fwLc116').value = fiscalConfigCache.codigo_servico_padrao || '14.01';
+      document.getElementById('fwAliqIss').value = fiscalConfigCache.aliquota_iss_padrao || 0;
+      fwProductsList = [];
+
+      if (existingNotaId) {
+        const res = await apiFetch(`/api/v2/tenant/fiscal/notas/${existingNotaId}`);
+        if (res.ok && res.data?.nota) {
+          applyFiscalDraftToWizard(res.data.nota, res.data.itens || []);
+          document.getElementById('fwNotaId').value = res.data.nota.id;
+          if (res.data.nota.motivo_rejeicao_traduzido) {
+            const rBox = document.getElementById('fwRejectionBox');
+            rBox.innerHTML = `<strong>Motivo da Rejeição:</strong> ${escapeHtml(res.data.nota.motivo_rejeicao_traduzido)}`;
+            rBox.classList.remove('hidden');
+          }
+        }
+      } else {
+        document.getElementById('fwTipoNota').value = 'NFSE';
+        document.getElementById('fwOrigem').value = 'avulsa';
+        document.getElementById('fwClienteSelect').value = '';
+        document.getElementById('fwTomNome').value = '';
+        document.getElementById('fwTomDoc').value = '';
+        document.getElementById('fwTomCep').value = '';
+        document.getElementById('fwTomIbge').value = fiscalConfigCache.codigo_ibge_municipio || '';
+        document.getElementById('fwTomWhats').value = '';
+        document.getElementById('fwTomLogr').value = '';
+        document.getElementById('fwTomNum').value = '';
+        document.getElementById('fwTomBairro').value = '';
+        document.getElementById('fwTomCidade').value = '';
+        document.getElementById('fwTomUf').value = fiscalConfigCache.uf || '';
+        document.getElementById('fwDiscriminacao').value = '';
+        document.getElementById('fwValorServico').value = '0';
+        document.getElementById('fwDesconto').value = '0';
+      }
+
+      onFwTipoChange();
+      onFwOrigemChange();
+      renderFwProducts();
+      updateFiscalWizardStepUI();
+      document.getElementById('fiscalWizardModal').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    async function openFiscalWizardFromOrigin(originType, originId) {
+      switchTab('fiscal');
+      await openFiscalWizard();
+      document.getElementById('fwOrigem').value = originType;
+      await onFwOrigemChange();
+      const sel = document.getElementById('fwOriginSelect');
+      if (sel) sel.value = originId;
+      await importFromOriginInWizard();
+    }
+
+    function closeFiscalWizard() {
+      document.getElementById('fiscalWizardModal')?.classList.add('hidden');
+    }
+
+    function updateFiscalWizardStepUI() {
+      [1, 2, 3, 4].forEach(s => {
+        document.getElementById(`fwStep${s}`)?.classList.toggle('hidden', s !== fwCurrentStep);
+      });
+      document.getElementById('fwStepIndicator').textContent = String(fwCurrentStep);
+      document.getElementById('fwBtnPrev')?.classList.toggle('hidden', fwCurrentStep === 1);
+      document.getElementById('fwBtnNext')?.classList.toggle('hidden', fwCurrentStep === 4);
+      document.getElementById('fwBtnEmit')?.classList.toggle('hidden', fwCurrentStep !== 4);
+      if (fwCurrentStep === 4) recalcFiscalPreview();
+    }
+
+    function moveFiscalStep(delta) {
+      fwCurrentStep = Math.max(1, Math.min(4, fwCurrentStep + delta));
+      updateFiscalWizardStepUI();
+    }
+
+    function onFwTipoChange() {
+      const tp = document.getElementById('fwTipoNota')?.value || 'NFSE';
+      document.getElementById('fwNfseBlock')?.classList.toggle('hidden', tp !== 'NFSE');
+      document.getElementById('fwNfeBlock')?.classList.toggle('hidden', tp === 'NFSE');
+      document.getElementById('fwNatureza').value = tp === 'NFSE' ? 'Prestação de Serviços' : 'Venda de Mercadoria';
+      const isSimplified = ['mei', 'simples_nacional'].includes(fiscalConfigCache.regime_tributario || 'mei');
+      document.getElementById('fwIbsCst').value = isSimplified ? '410' : '000';
+      document.getElementById('fwIbsClass').value = isSimplified ? '410001' : '000001';
+      document.getElementById('fwIbsAliq').value = isSimplified ? '0' : '0.10';
+      document.getElementById('fwCbsCst').value = isSimplified ? '410' : '000';
+      document.getElementById('fwCbsClass').value = isSimplified ? '410001' : '000001';
+      document.getElementById('fwCbsAliq').value = isSimplified ? '0' : '0.90';
+    }
+
+    async function onFwOrigemChange() {
+      const orig = document.getElementById('fwOrigem')?.value || 'avulsa';
+      const wrap = document.getElementById('fwOriginPickerWrap');
+      if (orig === 'avulsa') {
+        wrap?.classList.add('hidden');
+        return;
+      }
+      wrap?.classList.remove('hidden');
+      const sel = document.getElementById('fwOriginSelect');
+      if (!sel) return;
+      if (orig === 'orcamento') {
+        const res = await apiFetch('/api/v2/tenant/quotes');
+        const list = res.ok ? (res.data?.quotes || []) : [];
+        sel.innerHTML = list.map(q => `<option value="${escapeHtml(q.id)}">${escapeHtml(q.code)} — ${escapeHtml(q.title)} (${formatCentsBRL(q.final_client_total_cents)})</option>`).join('');
+      } else {
+        const res = await apiFetch('/api/v2/tenant/crm/installations');
+        const list = res.ok ? (res.data?.installations || []) : [];
+        sel.innerHTML = list.map(i => `<option value="${escapeHtml(i.id)}">${escapeHtml(i.title)} — ${escapeHtml(i.client_name || 'Cliente')}</option>`).join('');
+      }
+    }
+
+    async function importFromOriginInWizard() {
+      const orig = document.getElementById('fwOrigem')?.value;
+      const originId = document.getElementById('fwOriginSelect')?.value;
+      const tipoNota = document.getElementById('fwTipoNota')?.value || 'NFSE';
+      if (!originId) { alert('Selecione um Contrato ou Orçamento.'); return; }
+      const res = await apiFetch(`/api/v2/tenant/fiscal/from-origin?origin_type=${encodeURIComponent(orig)}&origin_id=${encodeURIComponent(originId)}&tipo_nota=${encodeURIComponent(tipoNota)}`);
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao importar dados.')); return; }
+
+      document.getElementById('fwBtnSplitBilling')?.classList.toggle('hidden', !res.data.supports_split_billing);
+      applyFiscalDraftToWizard(res.data.draft, res.data.draft.itens || []);
+      const chk = res.data.cliente_fiscal_check;
+      const missEl = document.getElementById('fwClientMissingAlert');
+      if (chk && !chk.ok && missEl) {
+        document.getElementById('fwClientMissingText').textContent = `Dados do cliente incompletos: ${(chk.missing_fields || []).join(', ')}. ${chk.errors?.join(' ') || ''}`;
+        missEl.classList.remove('hidden');
+      } else {
+        missEl?.classList.add('hidden');
+      }
+      fwCurrentStep = chk && !chk.ok ? 2 : 3;
+      updateFiscalWizardStepUI();
+    }
+
+    async function triggerSplitBillingInWizard() {
+      const orig = document.getElementById('fwOrigem')?.value;
+      const originId = document.getElementById('fwOriginSelect')?.value;
+      if (!originId) return;
+      const res = await apiFetch('/api/v2/tenant/fiscal/split-billing', {
+        method: 'POST',
+        body: JSON.stringify({ origin_type: orig, origin_id: originId })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro no faturamento dividido.')); return; }
+      alert(`✅ ${res.data?.message || 'Faturamento dividido gerado!'}`);
+      closeFiscalWizard();
+      await loadFiscalTab();
+    }
+
+    function applyFiscalDraftToWizard(n, itens) {
+      document.getElementById('fwTipoNota').value = n.tipo_nota || 'NFSE';
+      onFwTipoChange();
+      document.getElementById('fwOrcamentoId').value = n.orcamento_id || '';
+      document.getElementById('fwContratoId').value = n.contrato_id || '';
+      document.getElementById('fwClienteSelect').value = n.cliente_id || '';
+      document.getElementById('fwNatureza').value = n.natureza_operacao || '';
+      document.getElementById('fwCompetencia').value = String(n.data_competencia || new Date().toISOString().slice(0, 10)).slice(0, 10);
+      document.getElementById('fwTomNome').value = n.tomador_nome || '';
+      document.getElementById('fwTomDoc').value = n.tomador_documento || '';
+      const end = n.tomador_endereco || {};
+      document.getElementById('fwTomCep').value = end.cep || '';
+      document.getElementById('fwTomIbge').value = end.codigo_ibge_municipio || '';
+      document.getElementById('fwTomWhats').value = n.tomador_whatsapp || '';
+      document.getElementById('fwTomLogr').value = end.logradouro || '';
+      document.getElementById('fwTomNum').value = end.numero || '';
+      document.getElementById('fwTomBairro').value = end.bairro || '';
+      document.getElementById('fwTomCidade').value = end.cidade || '';
+      document.getElementById('fwTomUf').value = end.uf || '';
+      document.getElementById('fwDiscriminacao').value = n.discriminacao_servico || '';
+      document.getElementById('fwValorServico').value = Number(n.valor_servicos || 0).toFixed(2);
+      document.getElementById('fwDesconto').value = Number(n.valor_desconto || 0).toFixed(2);
+      document.getElementById('fwLc116').value = n.codigo_servico_lc116 || '14.01';
+      document.getElementById('fwAliqIss').value = Number(n.aliquota_iss || 0);
+      document.getElementById('fwIssRetido').checked = Boolean(n.iss_retido);
+      fwProductsList = (itens || []).filter(i => i.tipo_item !== 'SERVICO').map(i => ({ ...i }));
+      renderFwProducts();
+    }
+
+    function onFwClienteChange() {
+      const id = document.getElementById('fwClienteSelect')?.value;
+      const l = allLeadsCache.find(x => x.id === id);
+      if (!l) return;
+      document.getElementById('fwTomNome').value = l.empresa || l.client_name || l.customer_nome || '';
+      document.getElementById('fwTomDoc').value = l.cpf_cnpj || '';
+      document.getElementById('fwTomCep').value = l.cep || '';
+      document.getElementById('fwTomIbge').value = l.codigo_ibge_municipio || '';
+      document.getElementById('fwTomWhats').value = l.telefone_normalizado || '';
+      document.getElementById('fwTomLogr').value = l.logradouro || l.cidade_bairro || '';
+      document.getElementById('fwTomNum').value = l.numero || '';
+      document.getElementById('fwTomBairro').value = l.bairro || '';
+      document.getElementById('fwTomCidade').value = l.cidade || '';
+      document.getElementById('fwTomUf').value = l.uf || '';
+    }
+
+    async function lookupCepIntoWizard() {
+      const cep = document.getElementById('fwTomCep')?.value.trim();
+      const res = await apiFetch(`/api/v2/tenant/fiscal/cep/${encodeURIComponent(cep)}`);
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'CEP inválido')); return; }
+      const a = res.data.address || {};
+      document.getElementById('fwTomLogr').value = a.logradouro || '';
+      document.getElementById('fwTomBairro').value = a.bairro || '';
+      document.getElementById('fwTomCidade').value = a.cidade || '';
+      document.getElementById('fwTomUf').value = a.uf || '';
+      document.getElementById('fwTomIbge').value = a.codigo_ibge_municipio || '';
+    }
+
+    function addFiscalProductRow() {
+      fwProductsList.push({ tipo_item: 'PRODUTO', descricao: 'Equipamento CFTV', ncm: '85258919', cfop: '5102', csosn_cst: '102', unidade: 'UN', quantidade: 1, valor_unitario: 0 });
+      renderFwProducts();
+    }
+
+    function renderFwProducts() {
+      const tbody = document.getElementById('fwProductsBody');
+      if (!tbody) return;
+      if (fwProductsList.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" class="py-4 text-center text-slate-500">Clique em "+ Produto Avulso" para adicionar itens na NF-e.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = fwProductsList.map((p, idx) => `
+        <tr>
+          <td class="py-1.5 pr-1"><input type="text" value="${escapeHtml(p.descricao)}" onchange="fwProductsList[${idx}].descricao=this.value" class="w-full bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input type="text" maxlength="8" value="${escapeHtml(p.ncm || '85258919')}" onchange="fwProductsList[${idx}].ncm=this.value" class="w-20 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input type="text" maxlength="4" value="${escapeHtml(p.cfop || '5102')}" onchange="fwProductsList[${idx}].cfop=this.value" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input type="text" maxlength="4" value="${escapeHtml(p.csosn_cst || '102')}" onchange="fwProductsList[${idx}].csosn_cst=this.value" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input type="number" step="0.01" value="${Number(p.quantidade || 1)}" onchange="fwProductsList[${idx}].quantidade=Number(this.value||1)" class="w-14 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 pr-1"><input type="number" step="0.01" value="${Number(p.valor_unitario || 0).toFixed(2)}" onchange="fwProductsList[${idx}].valor_unitario=Number(this.value||0)" class="w-20 bg-dark-850 border border-slate-700 rounded-lg px-2 py-1 text-white"></td>
+          <td class="py-1.5 text-right"><button type="button" onclick="fwProductsList.splice(${idx},1); renderFwProducts();" class="text-rose-400">✕</button></td>
+        </tr>`).join('');
+    }
+
+    async function improveServiceDescriptionAI() {
+      const res = await apiFetch('/api/v2/tenant/fiscal/ai-description', {
+        method: 'POST',
+        body: JSON.stringify({
+          titulo: document.getElementById('fwNatureza')?.value,
+          observacoes: document.getElementById('fwDiscriminacao')?.value
+        })
+      });
+      if (res.ok && res.data?.text) document.getElementById('fwDiscriminacao').value = res.data.text;
+    }
+
+    function collectFiscalWizardPayload() {
+      const tp = document.getElementById('fwTipoNota')?.value || 'NFSE';
+      const totalSvc = Number(document.getElementById('fwValorServico')?.value || 0);
+      const ibsAliqTotal = Number(document.getElementById('fwIbsAliq')?.value || 0);
+      return {
+        id: document.getElementById('fwNotaId')?.value || null,
+        tipo_nota: tp,
+        ambiente: document.getElementById('fwAmbiente')?.value || 'homologacao',
+        natureza_operacao: document.getElementById('fwNatureza')?.value.trim(),
+        data_competencia: document.getElementById('fwCompetencia')?.value,
+        cliente_id: document.getElementById('fwClienteSelect')?.value || null,
+        orcamento_id: document.getElementById('fwOrcamentoId')?.value || null,
+        contrato_id: document.getElementById('fwContratoId')?.value || null,
+        tomador_nome: document.getElementById('fwTomNome')?.value.trim(),
+        tomador_documento: document.getElementById('fwTomDoc')?.value.trim(),
+        tomador_whatsapp: document.getElementById('fwTomWhats')?.value.trim(),
+        tomador_endereco: {
+          cep: document.getElementById('fwTomCep')?.value.trim(),
+          codigo_ibge_municipio: document.getElementById('fwTomIbge')?.value.trim(),
+          logradouro: document.getElementById('fwTomLogr')?.value.trim(),
+          numero: document.getElementById('fwTomNum')?.value.trim(),
+          bairro: document.getElementById('fwTomBairro')?.value.trim(),
+          cidade: document.getElementById('fwTomCidade')?.value.trim(),
+          uf: document.getElementById('fwTomUf')?.value.trim().toUpperCase()
+        },
+        discriminacao_servico: document.getElementById('fwDiscriminacao')?.value.trim(),
+        codigo_servico_lc116: document.getElementById('fwLc116')?.value.trim(),
+        valor_servicos: tp === 'NFSE' ? totalSvc : 0,
+        valor_desconto: Number(document.getElementById('fwDesconto')?.value || 0),
+        aliquota_iss: Number(document.getElementById('fwAliqIss')?.value || 0),
+        iss_retido: Boolean(document.getElementById('fwIssRetido')?.checked),
+        ibs_cst: document.getElementById('fwIbsCst')?.value.trim(),
+        ibs_cclass_trib: document.getElementById('fwIbsClass')?.value.trim(),
+        ibs_aliquota_uf: ibsAliqTotal / 2,
+        ibs_aliquota_mun: ibsAliqTotal / 2,
+        cbs_cst: document.getElementById('fwCbsCst')?.value.trim(),
+        cbs_cclass_trib: document.getElementById('fwCbsClass')?.value.trim(),
+        cbs_aliquota: Number(document.getElementById('fwCbsAliq')?.value || 0),
+        criar_financeiro: Boolean(document.getElementById('fwCreateFinancial')?.checked),
+        itens: tp === 'NFSE' ? [] : fwProductsList.map(p => ({ ...p, valor_total: Number(p.quantidade || 1) * Number(p.valor_unitario || 0) }))
+      };
+    }
+
+    function recalcFiscalPreview() {
+      const p = collectFiscalWizardPayload();
+      const box = document.getElementById('fwMirrorBox');
+      if (!box) return;
+      const totProds = p.itens.reduce((s, i) => s + Number(i.valor_total || 0), 0);
+      const liq = Math.max(0, (p.tipo_nota === 'NFSE' ? p.valor_servicos : totProds) - p.valor_desconto);
+      box.innerHTML = `
+        <p><strong>Tipo / Ambiente:</strong> ${escapeHtml(p.tipo_nota)} • ${escapeHtml(p.ambiente)}</p>
+        <p><strong>Tomador:</strong> ${escapeHtml(p.tomador_nome || '-')} (${escapeHtml(p.tomador_documento || '-')}) • IBGE: ${escapeHtml(p.tomador_endereco.codigo_ibge_municipio || '-')}</p>
+        <p><strong>Valor Líquido:</strong> <span class="text-emerald-400 font-bold">${formatBRL(liq)}</span></p>
+        ${p.tipo_nota === 'NFSE'
+          ? `<p><strong>Discriminação Serviço:</strong> ${escapeHtml(p.discriminacao_servico || '-')}</p>`
+          : `<p><strong>Produtos:</strong> ${p.itens.length} item(ns) com NCM/CFOP/CSOSN</p>`}
+        <p class="text-[11px] text-indigo-300">Reforma Tributária: IBS CST ${escapeHtml(p.ibs_cst)} (${Number(document.getElementById('fwIbsAliq')?.value || 0)}%) • CBS CST ${escapeHtml(p.cbs_cst)} (${Number(p.cbs_aliquota)}%)</p>`;
+    }
+
+    async function saveFiscalDraftBtn() {
+      const p = collectFiscalWizardPayload();
+      const id = p.id;
+      const res = await apiFetch(id ? `/api/v2/tenant/fiscal/notas/${id}` : '/api/v2/tenant/fiscal/notas', {
+        method: id ? 'PUT' : 'POST',
+        body: JSON.stringify(p)
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao salvar rascunho.')); return; }
+      closeFiscalWizard();
+      await loadFiscalTab();
+      alert('✅ Rascunho fiscal salvo!');
+    }
+
+    async function emitFiscalNotaBtn() {
+      const p = collectFiscalWizardPayload();
+      const res = await apiFetch('/api/v2/tenant/fiscal/notas/emitir', {
+        method: 'POST',
+        body: JSON.stringify(p)
+      });
+      if (!res.ok) {
+        if (res.data?.requires_customer_fiscal_completion) {
+          alert('⚠️ ' + res.data.error);
+          fwCurrentStep = 2;
+          updateFiscalWizardStepUI();
+          openQuickFiscalClientModal();
+          return;
+        }
+        const rBox = document.getElementById('fwRejectionBox');
+        if (rBox) {
+          rBox.innerHTML = `<strong>Rejeição Fiscal:</strong> ${escapeHtml(res.data?.error || 'Erro na emissão')}`;
+          rBox.classList.remove('hidden');
+        }
+        if (res.data?.nota_id) document.getElementById('fwNotaId').value = res.data.nota_id;
+        return;
+      }
+      closeFiscalWizard();
+      await loadFiscalTab();
+      alert(`✅ ${res.data?.nota?.tipo_nota} #${res.data?.nota?.numero} autorizada com sucesso!`);
+    }
+
+    function openQuickFiscalClientModal() {
+      document.getElementById('fqcDoc').value = document.getElementById('fwTomDoc')?.value || '';
+      document.getElementById('fqcCep').value = document.getElementById('fwTomCep')?.value || '';
+      document.getElementById('fqcIbge').value = document.getElementById('fwTomIbge')?.value || '';
+      document.getElementById('fqcLogr').value = document.getElementById('fwTomLogr')?.value || '';
+      document.getElementById('fqcNum').value = document.getElementById('fwTomNum')?.value || '';
+      document.getElementById('fqcBairro').value = document.getElementById('fwTomBairro')?.value || '';
+      document.getElementById('fqcCidade').value = document.getElementById('fwTomCidade')?.value || '';
+      document.getElementById('fqcUf').value = document.getElementById('fwTomUf')?.value || '';
+      document.getElementById('fiscalQuickClientModal').classList.remove('hidden');
+    }
+
+    function closeQuickFiscalClientModal() {
+      document.getElementById('fiscalQuickClientModal')?.classList.add('hidden');
+    }
+
+    async function saveQuickFiscalClient(e) {
+      e.preventDefault();
+      const sid = document.getElementById('fwClienteSelect')?.value;
+      const body = {
+        cpf_cnpj: document.getElementById('fqcDoc').value.trim(),
+        cep: document.getElementById('fqcCep').value.trim(),
+        codigo_ibge_municipio: document.getElementById('fqcIbge').value.trim(),
+        logradouro: document.getElementById('fqcLogr').value.trim(),
+        numero: document.getElementById('fqcNum').value.trim(),
+        bairro: document.getElementById('fqcBairro').value.trim(),
+        cidade: document.getElementById('fqcCidade').value.trim(),
+        uf: document.getElementById('fqcUf').value.trim().toUpperCase()
+      };
+      if (sid) {
+        const res = await apiFetch(`/api/v2/tenant/fiscal/clientes/${sid}`, { method: 'PUT', body: JSON.stringify(body) });
+        if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao salvar cadastro fiscal.')); return; }
+      }
+      document.getElementById('fwTomDoc').value = body.cpf_cnpj;
+      document.getElementById('fwTomCep').value = body.cep;
+      document.getElementById('fwTomIbge').value = body.codigo_ibge_municipio;
+      document.getElementById('fwTomLogr').value = body.logradouro;
+      document.getElementById('fwTomNum').value = body.numero;
+      document.getElementById('fwTomBairro').value = body.bairro;
+      document.getElementById('fwTomCidade').value = body.cidade;
+      document.getElementById('fwTomUf').value = body.uf;
+      document.getElementById('fwClientMissingAlert')?.classList.add('hidden');
+      closeQuickFiscalClientModal();
+    }
+
+    async function openFiscalDetailModal(notaId) {
+      const res = await apiFetch(`/api/v2/tenant/fiscal/notas/${notaId}`);
+      if (!res.ok || !res.data?.nota) { alert('Nota não encontrada.'); return; }
+      const n = res.data.nota;
+      const eventos = res.data.eventos || [];
+      document.getElementById('fdTitle').textContent = `${n.tipo_nota} #${n.numero || 'Rascunho'} — ${n.status.toUpperCase()}`;
+      const bodyEl = document.getElementById('fdBody');
+      bodyEl.innerHTML = `
+        ${n.motivo_rejeicao_traduzido ? `<div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-200"><strong>Tradução da Rejeição:</strong> ${escapeHtml(n.motivo_rejeicao_traduzido)}<div class="mt-2"><button type="button" onclick="closeFiscalDetailModal(); openFiscalWizard('${escapeJsArg(n.id)}');" class="px-3 py-1 rounded-lg bg-rose-600 text-white font-bold">Corrigir e Reenviar</button></div></div>` : ''}
+        <div class="p-3.5 rounded-xl bg-dark-800 border border-slate-700 space-y-1">
+          <p><strong>Tomador:</strong> ${escapeHtml(n.tomador_nome)} (${escapeHtml(n.tomador_documento || '-')})</p>
+          <p><strong>Chave / Protocolo:</strong> <span class="font-mono text-[11px]">${escapeHtml(n.chave_acesso || '-')} • ${escapeHtml(n.protocolo_autorizacao || '-')}</span></p>
+          <p><strong>Valor Líquido:</strong> <span class="text-emerald-400 font-bold">${formatBRL(n.valor_liquido || 0)}</span> • IBS: ${formatBRL(n.ibs_valor || 0)} • CBS: ${formatBRL(n.cbs_valor || 0)}</p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          ${n.has_pdf ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(n.id)}','pdf')" class="px-3 py-1.5 rounded-xl bg-indigo-600 text-white font-bold">Baixar PDF</button>` : ''}
+          ${n.has_xml ? `<button type="button" onclick="downloadFiscalDoc('${escapeJsArg(n.id)}','xml')" class="px-3 py-1.5 rounded-xl bg-dark-800 border border-slate-700 text-slate-200 font-bold">Baixar XML</button>` : ''}
+          ${n.has_pdf ? `<button type="button" onclick="sendFiscalNotaWa('${escapeJsArg(n.id)}')" class="px-3 py-1.5 rounded-xl bg-emerald-600 text-white font-bold">Enviar WhatsApp</button>` : ''}
+          ${n.status === 'autorizada' ? `<button type="button" onclick="promptFiscalCce('${escapeJsArg(n.id)}')" class="px-3 py-1.5 rounded-xl bg-amber-600/20 border border-amber-500/30 text-amber-300 font-bold">Carta de Correção</button>` : ''}
+          ${n.status === 'autorizada' ? `<button type="button" onclick="promptCancelFiscalNota('${escapeJsArg(n.id)}')" class="px-3 py-1.5 rounded-xl bg-rose-600/20 border border-rose-500/30 text-rose-300 font-bold">Cancelar Nota</button>` : ''}
+          <button type="button" onclick="duplicateFiscalNota('${escapeJsArg(n.id)}')" class="px-3 py-1.5 rounded-xl bg-dark-800 border border-slate-700 text-slate-200">Duplicar</button>
+        </div>
+        <div class="space-y-1.5 pt-2 border-t border-slate-800">
+          <p class="font-bold uppercase text-slate-400">Histórico de Eventos</p>
+          ${eventos.map(ev => `<div class="p-2.5 rounded-lg bg-dark-800/70 border border-slate-700/70 flex justify-between gap-2"><div><strong class="text-white">${escapeHtml(ev.tipo_evento)}</strong> — ${escapeHtml(ev.descricao || '')}</div><span class="text-slate-400 shrink-0">${formatDateBr(ev.created_at, true)}</span></div>`).join('')}
+        </div>`;
+      document.getElementById('fiscalDetailModal').classList.remove('hidden');
+    }
+
+    function closeFiscalDetailModal() { document.getElementById('fiscalDetailModal')?.classList.add('hidden'); }
+    function downloadFiscalDoc(id, fmt) { authenticatedDownload(`/api/v2/tenant/fiscal/notas/${id}/download?format=${fmt}`, `nota_fiscal.${fmt}`); }
+
+    async function sendFiscalNotaWa(id) {
+      const override = prompt('Enviar PDF da Nota Fiscal via WhatsApp.\nDeixe em branco para usar o WhatsApp do cliente ou informe um número (ex: 31983579692):', '');
+      if (override === null) return;
+      const res = await apiFetch(`/api/v2/tenant/fiscal/notas/${id}/send-whatsapp`, {
+        method: 'POST',
+        body: JSON.stringify({ phone: override.trim() || null })
+      });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao enviar PDF no WhatsApp.')); return; }
+      alert('✅ PDF da Nota Fiscal enviado via WhatsApp!');
+      await loadFiscalNotas();
+    }
+
+    async function promptFiscalCce(id) {
+      const txt = prompt('Digite o texto da Carta de Correção (CC-e, mínimo 15 caracteres):');
+      if (!txt) return;
+      const res = await apiFetch(`/api/v2/tenant/fiscal/notas/${id}/cce`, { method: 'POST', body: JSON.stringify({ correcao: txt }) });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro na CC-e.')); return; }
+      alert('✅ ' + res.data.message);
+      await openFiscalDetailModal(id);
+    }
+
+    async function promptCancelFiscalNota(id) {
+      const just = prompt('Justificativa obrigatória para cancelamento (mínimo 15 caracteres):');
+      if (!just) return;
+      const res = await apiFetch(`/api/v2/tenant/fiscal/notas/${id}/cancelar`, { method: 'POST', body: JSON.stringify({ justificativa: just }) });
+      if (!res.ok) { alert('❌ ' + (res.data?.error || 'Erro ao cancelar nota.')); return; }
+      alert((res.data.open_receivable_alert ? '⚠️ ' : '✅ ') + res.data.message);
+      closeFiscalDetailModal();
+      await loadFiscalTab();
+    }
+
+    async function duplicateFiscalNota(id) {
+      const res = await apiFetch(`/api/v2/tenant/fiscal/notas/${id}/duplicar`, { method: 'POST', body: '{}' });
+      if (!res.ok) { alert('❌ Falha ao duplicar nota.'); return; }
+      closeFiscalDetailModal();
+      await loadFiscalTab();
+      await openFiscalWizard(res.data.nota.id);
     }
   </script>
 

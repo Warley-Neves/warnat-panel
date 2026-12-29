@@ -69,6 +69,10 @@ async function createTempSession(tenantId, suffix = Date.now()) {
 }
 
 async function cleanupTenant(tenantId) {
+  await query(`DELETE FROM financial_transactions WHERE tenant_id = $1`, [tenantId]).catch(() => {});
+  await query(`DELETE FROM financial_recurrences WHERE tenant_id = $1`, [tenantId]).catch(() => {});
+  await query(`DELETE FROM notas_fiscais WHERE tenant_id = $1`, [tenantId]).catch(() => {});
+  await query(`DELETE FROM quotes WHERE tenant_id = $1`, [tenantId]).catch(() => {});
   await query(`DELETE FROM tenants WHERE id = $1`, [tenantId]).catch(() => {});
 }
 
@@ -2488,8 +2492,8 @@ async function runTests() {
         );
         await query(
           `INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, instance_token, status)
-           VALUES ($1, 'inst-teste-48', 'tok-48', 'open')`,
-          [tid]
+           VALUES ($1, $2, 'tok-48', 'open')`,
+          [tid, `inst-teste-48-${Date.now()}`]
         );
         const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a48@test.local', role: 'admin', nome: 'Admin 48' });
 
@@ -2811,6 +2815,414 @@ async function runTests() {
         const crossQuote = await invokeWith(tokenB, 'GET', `/api/v2/tenant/quotes/${qRes.data.quote.id}`);
         assert.strictEqual(crossQuote.status, 404);
       }
+    },
+    {
+      name: '51. Fiscal: Configuração MEI, Certificado A1 AES-256, Tokens Ocultos e Auditoria',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Config Teste 51');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 51', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin51_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a51@test.local', role: 'admin', nome: 'Admin 51' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        // CNPJ inválido bloqueado matematicamente
+        const badCfg = await invokeV2('PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '12.345.678/0001-00',
+          regime_tributario: 'mei'
+        });
+        assert.strictEqual(badCfg.status, 400);
+
+        // Salva perfil MEI válido + Certificado A1 + Token API
+        const futureDate = new Date(Date.now() + 180 * 86400000).toISOString().slice(0, 10);
+        const okCfg = await invokeV2('PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11.222.333/0001-81',
+          razao_social: 'WarNat Tech MEI',
+          nome_fantasia: 'WarNat Tech',
+          inscricao_municipal: '1234567',
+          cnae_principal: '4321-5/00',
+          uf: 'MG',
+          codigo_ibge_municipio: '3106200',
+          regime_tributario: 'mei',
+          provedor_fiscal: 'sandbox',
+          ambiente: 'homologacao',
+          api_token: 'secret-token-fiscal-999',
+          certificado_nome: 'cert_a1_teste.pfx',
+          certificado_a1_base64: Buffer.from('FAKE_PFX_PAYLOAD_BYTES').toString('base64'),
+          certificado_senha: 'senha-secreta-certificado',
+          certificado_validade: futureDate,
+          limite_anual_mei: 81000
+        });
+        assert.strictEqual(okCfg.status, 200);
+        const c = okCfg.data.config;
+        assert.strictEqual(c.regime_tributario, 'mei');
+        assert.strictEqual(c.crt, 4);
+        assert.strictEqual(c.has_certificado_a1, true);
+        assert.strictEqual(c.has_api_token, true);
+        assert.strictEqual(c.certificado_a1_encrypted, undefined, 'Certificado criptografado JAMAIS pode ser exposto ao frontend');
+        assert.strictEqual(c.certificado_senha_encrypted, undefined, 'Senha do certificado JAMAIS pode ser exposta');
+        assert.strictEqual(c.api_token_encrypted, undefined, 'Token fiscal JAMAIS pode ser exposto');
+        assert(c.certificado_dias_restantes >= 170);
+
+        const auditRes = await invokeV2('GET', '/api/v2/tenant/fiscal/audit-logs');
+        assert.strictEqual(auditRes.status, 200);
+        assert(auditRes.data.logs.some(l => l.action === 'UPDATE_FISCAL_CONFIG'));
+      }
+    },
+    {
+      name: '52. Fiscal: Regra de Ouro (Contrato e Orçamento com Equipamentos -> NFS-e só Serviço), Cadastro Rápido e Faturamento Dividido',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Regra Ouro 52');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 52', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin52_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a52@test.local', role: 'admin', nome: 'Admin 52' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { payload = Buffer.isBuffer(str) ? str : (() => { try { return JSON.parse(str); } catch { return str; } })(); }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        await invokeV2('PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11.222.333/0001-81', razao_social: 'Empresa Ouro MEI', uf: 'MG', codigo_ibge_municipio: '3106200', regime_tributario: 'mei'
+        });
+
+        // Lead inicialmente SEM CPF/CNPJ/CEP/IBGE
+        const leadRes = await invokeV2('POST', '/api/v2/tenant/leads/manual', {
+          phone: '31983579692', name: 'Clínica Odonto Incompleta'
+        });
+        const sid = leadRes.data.sessionId;
+
+        // Orçamento pacote fechado com equipamentos internos (NÃO devem aparecer na NFS-e!) + mão de obra
+        const qRes = await invokeV2('POST', '/api/v2/tenant/quotes', {
+          session_id: sid,
+          title: 'Implantação CFTV IP Clínica',
+          billing_regime: 'pacote_fechado',
+          pricing_mode: 'preco_fechado',
+          closed_price_cents: 450000, // R$ 4.500,00
+          labor_own_cents: 120000,
+          items: [
+            { item_type: 'equipamento', name: 'Câmera Dome IP UltraSecret 4K', quantity: 4, unit_cost_cents: 30000 },
+            { item_type: 'infraestrutura', name: 'Cabo Cat6 Vermelho Interno 300m', quantity: 1, unit_cost_cents: 40000 }
+          ]
+        });
+        assert.strictEqual(qRes.status, 201);
+
+        // Contrato (installations) vinculado a este orçamento
+        const instRes = await invokeV2('POST', '/api/v2/tenant/crm/installations', {
+          session_id: sid,
+          quote_id: qRes.data.quote.id,
+          title: 'Contrato Instalação CFTV Clínica',
+          service_type: 'Instalação CFTV IP',
+          service_value: 1500,
+          equipment_summary: '4x Câmera Dome IP UltraSecret 4K'
+        });
+        assert.strictEqual(instRes.status, 201);
+
+        // 1. Importar Contrato para NFS-e -> detecta cliente incompleto e aplica Regra de Ouro (1 único item SERVICO, zero equipamentos)
+        const fromContract = await invokeV2('GET', `/api/v2/tenant/fiscal/from-origin?origin_type=contrato&origin_id=${instRes.data.installation.id}&tipo_nota=NFSE`);
+        assert.strictEqual(fromContract.status, 200);
+        assert.strictEqual(fromContract.data.cliente_fiscal_check.ok, false);
+        assert(fromContract.data.cliente_fiscal_check.missing_fields.includes('cpf_cnpj'));
+        assert.strictEqual(fromContract.data.draft.itens.length, 1);
+        assert.strictEqual(fromContract.data.draft.itens[0].tipo_item, 'SERVICO');
+        assert(!JSON.stringify(fromContract.data.draft).includes('UltraSecret'), 'Equipamento interno NÃO pode ir para o draft da NFS-e');
+
+        // Tentar emitir antes de completar cliente bloqueia exigindo dados fiscais
+        const failEmit = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', fromContract.data.draft);
+        assert.strictEqual(failEmit.status, 400);
+        assert.strictEqual(failEmit.data.requires_customer_fiscal_completion, true);
+
+        // Completar cadastro fiscal diretamente no cliente do CRM
+        const updCli = await invokeV2('PUT', `/api/v2/tenant/fiscal/clientes/${sid}`, {
+          cpf_cnpj: '11.222.333/0001-81',
+          cep: '30130-010',
+          codigo_ibge_municipio: '3106200',
+          logradouro: 'Av. Afonso Pena',
+          numero: '1500',
+          bairro: 'Centro',
+          cidade: 'Belo Horizonte',
+          uf: 'MG'
+        });
+        assert.strictEqual(updCli.status, 200);
+
+        // Emitir NFS-e a partir do Contrato + verificar XML sem nomes de equipamentos
+        const fromContractOk = await invokeV2('GET', `/api/v2/tenant/fiscal/from-origin?origin_type=contrato&origin_id=${instRes.data.installation.id}&tipo_nota=NFSE`);
+        assert.strictEqual(fromContractOk.data.cliente_fiscal_check.ok, true);
+        const emitContract = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', fromContractOk.data.draft);
+        assert.strictEqual(emitContract.status, 200);
+        assert.strictEqual(emitContract.data.nota.status, 'autorizada');
+        assert.strictEqual(emitContract.data.itens.length, 1);
+        assert.strictEqual(emitContract.data.itens[0].tipo_item, 'SERVICO');
+
+        const xmlContract = await invokeV2('GET', `/api/v2/tenant/fiscal/notas/${emitContract.data.nota.id}/download?format=xml`);
+        const xmlStr = Buffer.from(xmlContract.data).toString('utf8');
+        assert(!xmlStr.includes('UltraSecret') && !xmlStr.includes('Cat6 Vermelho'), 'XML da NFS-e JAMAIS pode conter itens/equipamentos internos');
+
+        // 2. Emitir NFS-e a partir de Orçamento também consolida sem equipamentos
+        const fromQuote = await invokeV2('GET', `/api/v2/tenant/fiscal/from-origin?origin_type=orcamento&origin_id=${qRes.data.quote.id}&tipo_nota=NFSE`);
+        const emitQuote = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', fromQuote.data.draft);
+        assert.strictEqual(emitQuote.status, 200);
+        assert.strictEqual(Number(emitQuote.data.nota.valor_liquido), 4500);
+        assert.strictEqual(emitQuote.data.itens.length, 1);
+
+        // 3. Faturamento Dividido gera 1 NFS-e + 1 NF-e (equipamentos separados)
+        const splitRes = await invokeV2('POST', '/api/v2/tenant/fiscal/split-billing', {
+          origin_type: 'orcamento',
+          origin_id: qRes.data.quote.id
+        });
+        assert.strictEqual(splitRes.status, 201);
+        assert.strictEqual(splitRes.data.nfse.tipo_nota, 'NFSE');
+        assert.strictEqual(splitRes.data.nfe.tipo_nota, 'NFE');
+      }
+    },
+    {
+      name: '53. Fiscal: Notas Avulsas Serviço & Produto, Reforma Tributária (MEI vs Regime Normal), PDF, CC-e e Tradução de Rejeição',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Avulsa Reforma 53');
+        tempTenants.push(tid);
+        const uid = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 53', $3, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin53_${Date.now()}@test.local`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a53@test.local', role: 'admin', nome: 'Admin 53' });
+
+        const invokeV2 = async (method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${token}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { payload = Buffer.isBuffer(str) ? str : (() => { try { return JSON.parse(str); } catch { return str; } })(); }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        await invokeV2('PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11.222.333/0001-81', razao_social: 'WarNat MEI Avulsa', uf: 'MG', codigo_ibge_municipio: '3106200', regime_tributario: 'mei'
+        });
+
+        // Melhorar descrição com IA (fallback determinístico seguro sem chave)
+        const aiDesc = await invokeV2('POST', '/api/v2/tenant/fiscal/ai-description', {
+          titulo: 'Manutenção preventiva de CFTV', observacoes: 'Ajuste de conectores e DVR'
+        });
+        assert.strictEqual(aiDesc.status, 200);
+        assert(aiDesc.data.text.includes('Manutenção preventiva'));
+
+        // 1. Nota Avulsa de Serviço (MEI: dispensa transição 2026 IBS/CBS CST 410 = R$0)
+        const avSvc = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', {
+          tipo_nota: 'NFSE',
+          tomador_nome: 'João da Silva Avulso',
+          tomador_documento: '11144477735',
+          tomador_endereco: { cep: '30130010', codigo_ibge_municipio: '3106200', logradouro: 'Rua Teste', numero: '10', bairro: 'Centro', cidade: 'BH', uf: 'MG' },
+          discriminacao_servico: aiDesc.data.text,
+          codigo_servico_lc116: '14.01',
+          valor_servicos: 500
+        });
+        assert.strictEqual(avSvc.status, 200);
+        assert.strictEqual(avSvc.data.nota.ibs_cst, '410');
+        assert.strictEqual(Number(avSvc.data.nota.ibs_valor), 0);
+        assert.strictEqual(avSvc.data.nota.regime_reforma_tributaria, 'transicao_2026_dispensa_mei_simples');
+
+        // PDF válido gerado (%PDF-)
+        const pdfRes = await invokeV2('GET', `/api/v2/tenant/fiscal/notas/${avSvc.data.nota.id}/download?format=pdf`);
+        assert.strictEqual(pdfRes.status, 200);
+        assert.strictEqual(Buffer.from(pdfRes.data).toString('utf8', 0, 5), '%PDF-');
+
+        // CC-e em NFS-e Sandbox
+        const cceRes = await invokeV2('POST', `/api/v2/tenant/fiscal/notas/${avSvc.data.nota.id}/cce`, {
+          correcao: 'Retifica número do endereço do tomador de 10 para 12 conforme solicitação.'
+        });
+        assert.strictEqual(cceRes.status, 200);
+
+        // Alterar regime para Lucro Presumido (CRT 3) para testar cálculo IBS/CBS na NF-e de Produto Avulso
+        await invokeV2('PUT', '/api/v2/tenant/fiscal/config', { regime_tributario: 'lucro_presumido' });
+
+        // NCM inválido (< 8 dígitos) deve bloquear
+        const badNcm = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', {
+          tipo_nota: 'NFE',
+          tomador_nome: 'Comércio Destino Ltda',
+          tomador_documento: '11.222.333/0001-81',
+          tomador_endereco: { cep: '30130010', codigo_ibge_municipio: '3106200', logradouro: 'Rua A', numero: '1', cidade: 'BH', uf: 'MG' },
+          itens: [{ tipo_item: 'PRODUTO', descricao: 'Switch 8P', ncm: '123', cfop: '5102', quantidade: 1, valor_unitario: 1000 }]
+        });
+        assert.strictEqual(badNcm.status, 400);
+
+        // 2. Nota Avulsa de Produto (NF-e) com NCM 8 dígitos + cálculo efetivo Reforma Tributária (0.10% IBS + 0.90% CBS)
+        const avProd = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', {
+          tipo_nota: 'NFE',
+          tomador_nome: 'Comércio Destino Ltda',
+          tomador_documento: '11.222.333/0001-81',
+          tomador_endereco: { cep: '30130010', codigo_ibge_municipio: '3106200', logradouro: 'Rua A', numero: '1', cidade: 'BH', uf: 'MG' },
+          itens: [{ tipo_item: 'PRODUTO', descricao: 'NVR 16 Canais PoE', ncm: '85219090', cfop: '5102', csosn_cst: '00', quantidade: 2, valor_unitario: 500 }]
+        });
+        assert.strictEqual(avProd.status, 200);
+        assert.strictEqual(avProd.data.nota.ibs_cst, '000');
+        assert.strictEqual(Number(avProd.data.nota.ibs_valor), 1); // 0.10% de R$ 1.000 = R$ 1,00
+        assert.strictEqual(Number(avProd.data.nota.cbs_valor), 9); // 0.90% de R$ 1.000 = R$ 9,00
+
+        // Tradutor de rejeição ao tentar gateway sem token
+        await invokeV2('PUT', '/api/v2/tenant/fiscal/config', { provedor_fiscal: 'nuvem_fiscal' });
+        const rejRes = await invokeV2('POST', '/api/v2/tenant/fiscal/notas/emitir', {
+          tipo_nota: 'NFSE',
+          tomador_nome: 'Cliente Teste Rejeição',
+          tomador_documento: '11144477735',
+          tomador_endereco: { cep: '30130010', codigo_ibge_municipio: '3106200', logradouro: 'Rua B', numero: '2', cidade: 'BH', uf: 'MG' },
+          discriminacao_servico: 'Prestação de serviços técnicos de inspeção em campo.',
+          valor_servicos: 200
+        });
+        assert.strictEqual(rejRes.status, 422);
+        assert.strictEqual(rejRes.data.rejeitada, true);
+        assert(rejRes.data.error.includes('Token de API fiscal'));
+      }
+    },
+    {
+      name: '54. Fiscal: Fluxo de Caixa Sem Duplicidade, Cancelamento com Alerta, WhatsApp 3198357-9692, IA 2ª Via e Multi-Tenancy',
+      fn: async () => {
+        const tid = await createTempTenant('Fiscal Integracao Caixa 54');
+        const tidB = await createTempTenant('Fiscal Isolado 54B');
+        tempTenants.push(tid, tidB);
+        const uid = crypto.randomUUID();
+        const uidB = crypto.randomUUID();
+        await query(
+          `INSERT INTO users (id, tenant_id, nome, email, password_hash, role, ativo, privacy_policy_accepted_at, privacy_policy_version)
+           VALUES ($1, $2, 'Admin 54', $3, 'hash', 'admin', true, now(), 'v1.0'),
+                  ($4, $5, 'Admin 54B', $6, 'hash', 'admin', true, now(), 'v1.0')`,
+          [uid, tid, `admin54_${Date.now()}@test.local`, uidB, tidB, `admin54b_${Date.now()}@test.local`]
+        );
+        await query(
+          `INSERT INTO tenant_whatsapp_instances (tenant_id, instance_name, instance_token, status)
+           VALUES ($1, $2, 'tok-54', 'open')`,
+          [tid, `inst-fiscal-54-${Date.now()}`]
+        );
+        const token = authService.generateToken({ id: uid, tenant_id: tid, email: 'a54@test.local', role: 'admin', nome: 'Admin 54' });
+        const tokenB = authService.generateToken({ id: uidB, tenant_id: tidB, email: 'b54@test.local', role: 'admin', nome: 'Admin 54B' });
+
+        const invokeWith = async (tok, method, pathStr, body = {}) => {
+          let status = 200;
+          let payload = null;
+          const req = { headers: { authorization: `Bearer ${tok}` }, url: pathStr };
+          const res = {
+            writeHead: (s) => { status = s; },
+            end: (str) => { try { payload = JSON.parse(str); } catch { payload = str; } }
+          };
+          await handleV2Routes(req, res, pathStr.split('?')[0], method, body);
+          return { status, data: payload };
+        };
+
+        await invokeWith(token, 'PUT', '/api/v2/tenant/fiscal/config', {
+          cnpj: '11.222.333/0001-81', razao_social: 'WarNat Fiscal Caixa', uf: 'MG', codigo_ibge_municipio: '3106200', regime_tributario: 'mei', limite_anual_mei: 10000
+        });
+
+        const leadRes = await invokeWith(token, 'POST', '/api/v2/tenant/leads/manual', {
+          phone: '31983579692', name: 'Warley Cliente 54'
+        });
+        const sid = leadRes.data.sessionId;
+        await invokeWith(token, 'PUT', `/api/v2/tenant/fiscal/clientes/${sid}`, {
+          cpf_cnpj: '11144477735', cep: '30130010', codigo_ibge_municipio: '3106200', logradouro: 'Rua C', numero: '30', cidade: 'BH', uf: 'MG'
+        });
+
+        // 1. Aprova orçamento gerando Contas a Receber no Caixa -> depois emite NFS-e: NÃO pode duplicar receita!
+        const qRes = await invokeWith(token, 'POST', '/api/v2/tenant/quotes', {
+          session_id: sid, title: 'Instalação CFTV 54', billing_regime: 'pacote_fechado', pricing_mode: 'preco_fechado', closed_price_cents: 800000
+        });
+        await invokeWith(token, 'POST', `/api/v2/tenant/quotes/${qRes.data.quote.id}/approve`, {
+          create_installation: false, generate_financial: true, receivable_installments: 2
+        });
+        const txsBefore = (await invokeWith(token, 'GET', '/api/v2/tenant/financial/transactions')).data.transactions.filter(t => t.type === 'income');
+        assert.strictEqual(txsBefore.length, 2);
+
+        const fromQuote = await invokeWith(token, 'GET', `/api/v2/tenant/fiscal/from-origin?origin_type=orcamento&origin_id=${qRes.data.quote.id}&tipo_nota=NFSE`);
+        const emitFromQuote = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/notas/emitir', fromQuote.data.draft);
+        assert.strictEqual(emitFromQuote.status, 200);
+        assert.strictEqual(emitFromQuote.data.cashflow_sync.linked_existing, 2);
+        assert.strictEqual(emitFromQuote.data.cashflow_sync.created_new, false);
+
+        const txsAfter = (await invokeWith(token, 'GET', '/api/v2/tenant/financial/transactions')).data.transactions.filter(t => t.type === 'income');
+        assert.strictEqual(txsAfter.length, 2, 'Emitir nota de orçamento já lançado no caixa não pode duplicar receita');
+        assert.strictEqual(txsAfter[0].nota_fiscal_id, emitFromQuote.data.nota.id);
+
+        // Termômetro MEI atingiu 80% (R$ 8.000 / R$ 10.000) -> alerta >= 70%
+        const dash = await invokeWith(token, 'GET', '/api/v2/tenant/fiscal/dashboard');
+        assert.strictEqual(dash.data.mei_thermometer.acumulado_ano, 8000);
+        assert.strictEqual(dash.data.mei_thermometer.alert_level, 'warning_70');
+
+        // 2. Nota Avulsa com criar_financeiro: true cria 1 lançamento no Caixa
+        const avFin = await invokeWith(token, 'POST', '/api/v2/tenant/fiscal/notas/emitir', {
+          tipo_nota: 'NFSE', cliente_id: sid,
+          discriminacao_servico: 'Consultoria técnica avulsa em segurança eletrônica.',
+          valor_servicos: 1000, criar_financeiro: true
+        });
+        assert.strictEqual(avFin.status, 200, `avFin status=${avFin.status} data=${JSON.stringify(avFin.data)}`);
+        assert.strictEqual(avFin.data.cashflow_sync.created_new, true, `cashflow_sync.created_new=${JSON.stringify(avFin.data.cashflow_sync)}`);
+
+        // 3. Disparo de PDF via WhatsApp (whitelist 3198357-9692) + Tool de 2ª via da IA
+        const blockedWa = await invokeWith(token, 'POST', `/api/v2/tenant/fiscal/notas/${avFin.data.nota.id}/send-whatsapp`, {
+          phone: '5531999998888', test_only_whitelist: true
+        });
+        assert.strictEqual(blockedWa.status, 403);
+
+        const origSendMedia = evolutionService.sendMediaMessage.bind(evolutionService);
+        let sentTo = null;
+        evolutionService.sendMediaMessage = async (_inst, to) => { sentTo = to; return { success: true, messageId: 'mock_nf_54' }; };
+        try {
+          const okWa = await invokeWith(token, 'POST', `/api/v2/tenant/fiscal/notas/${avFin.data.nota.id}/send-whatsapp`, {
+            phone: '31983579692', test_only_whitelist: true
+          });
+          assert.strictEqual(okWa.status, 200);
+          assert(String(sentTo).includes('31983579692'));
+
+          // Tool da IA localizando e enviando 2a via
+          const aiVia = await aiEngine.executeSegundaViaNotaFiscalTool({
+            tenantId: tid, sessionId: sid, remoteJid: '5531983579692@s.whatsapp.net'
+          });
+          assert.strictEqual(aiVia.success, true, `aiVia=${JSON.stringify(aiVia)}`);
+        } finally {
+          evolutionService.sendMediaMessage = origSendMedia;
+        }
+
+        // 4. Cancelamento com < 15 chars bloqueado; >= 15 chars alerta cobrança em aberto
+        const badCancel = await invokeWith(token, 'POST', `/api/v2/tenant/fiscal/notas/${avFin.data.nota.id}/cancelar`, { justificativa: 'curto' });
+        assert.strictEqual(badCancel.status, 400);
+        const okCancel = await invokeWith(token, 'POST', `/api/v2/tenant/fiscal/notas/${avFin.data.nota.id}/cancelar`, {
+          justificativa: 'Cancelamento solicitado por divergência no valor do contrato.'
+        });
+        assert.strictEqual(okCancel.status, 200);
+        assert.strictEqual(okCancel.data.open_receivable_alert, true, `okCancel=${JSON.stringify(okCancel.data)}`);
+
+        // 5. Isolamento multi-tenant
+        const crossNota = await invokeWith(tokenB, 'GET', `/api/v2/tenant/fiscal/notas/${avFin.data.nota.id}`);
+        assert.strictEqual(crossNota.status, 404);
+      }
     }
   ];
 
@@ -2827,7 +3239,7 @@ async function runTests() {
       } catch (err) {
         failed++;
         results.push({ name: t.name, status: 'FAIL', error: err.message });
-        console.error(`❌ [FAIL] ${t.name}: ${err.message}`);
+        console.error(`❌ [FAIL] ${t.name}: ${err.message}\n   ${(err.stack || '').split('\n').slice(1, 3).join('\n   ')}`);
       }
     }
   } finally {

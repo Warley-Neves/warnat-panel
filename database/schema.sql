@@ -1036,7 +1036,7 @@ BEGIN
     CREATE TABLE IF NOT EXISTS financial_recurrences (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-        account_id UUID NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+        account_id UUID NOT NULL REFERENCES financial_accounts(id) ON DELETE CASCADE,
         category_id UUID REFERENCES financial_categories(id) ON DELETE SET NULL,
         type VARCHAR(20) NOT NULL,
         description VARCHAR(250) NOT NULL,
@@ -1059,7 +1059,7 @@ BEGIN
     CREATE TABLE IF NOT EXISTS financial_transactions (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
-        account_id UUID NOT NULL REFERENCES financial_accounts(id) ON DELETE RESTRICT,
+        account_id UUID NOT NULL REFERENCES financial_accounts(id) ON DELETE CASCADE,
         category_id UUID REFERENCES financial_categories(id) ON DELETE SET NULL,
         type VARCHAR(20) NOT NULL,
         description VARCHAR(250) NOT NULL,
@@ -1094,4 +1094,209 @@ BEGIN
     CREATE INDEX IF NOT EXISTS idx_fin_tx_quote ON financial_transactions(tenant_id, quote_id);
     CREATE INDEX IF NOT EXISTS idx_fin_tx_session ON financial_transactions(tenant_id, session_id);
     CREATE UNIQUE INDEX IF NOT EXISTS uq_fin_tx_recurrence_period ON financial_transactions(tenant_id, recurrence_id, recurrence_period);
+
+    -- --------------------------------------------------------------------------
+    -- 26. MÓDULO NATIVO FISCAL (MEI + REFORMA TRIBUTÁRIA LC 214/2025)
+    -- --------------------------------------------------------------------------
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS inscricao_municipal VARCHAR(40);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS inscricao_estadual VARCHAR(40);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS cep VARCHAR(12);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS logradouro VARCHAR(200);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS numero VARCHAR(30);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS complemento VARCHAR(100);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS bairro VARCHAR(120);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS cidade VARCHAR(120);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS uf VARCHAR(5);
+    ALTER TABLE chat_sessions ADD COLUMN IF NOT EXISTS codigo_ibge_municipio VARCHAR(10);
+
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS inscricao_municipal VARCHAR(40);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS inscricao_estadual VARCHAR(40);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS cep VARCHAR(12);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS logradouro VARCHAR(200);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS numero VARCHAR(30);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS complemento VARCHAR(100);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS bairro VARCHAR(120);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS cidade VARCHAR(120);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS uf VARCHAR(5);
+    ALTER TABLE customer_profiles ADD COLUMN IF NOT EXISTS codigo_ibge_municipio VARCHAR(10);
+
+    ALTER TABLE financial_transactions ADD COLUMN IF NOT EXISTS nota_fiscal_id UUID;
+    CREATE INDEX IF NOT EXISTS idx_fin_tx_nota_fiscal ON financial_transactions(tenant_id, nota_fiscal_id);
+
+    CREATE TABLE IF NOT EXISTS empresa_config_fiscal (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL UNIQUE REFERENCES tenants(id) ON DELETE CASCADE,
+        cnpj VARCHAR(20),
+        razao_social VARCHAR(200),
+        nome_fantasia VARCHAR(180),
+        inscricao_municipal VARCHAR(40),
+        inscricao_estadual VARCHAR(40),
+        cnae_principal VARCHAR(20),
+        cnaes_secundarios JSONB DEFAULT '[]',
+        codigo_ibge_municipio VARCHAR(10),
+        uf VARCHAR(5),
+        endereco_completo JSONB DEFAULT '{}',
+        regime_tributario VARCHAR(40) NOT NULL DEFAULT 'mei',
+        crt INT NOT NULL DEFAULT 4,
+        certificado_a1_encrypted TEXT,
+        certificado_senha_encrypted TEXT,
+        certificado_nome VARCHAR(255),
+        certificado_validade DATE,
+        certificado_titular VARCHAR(200),
+        provedor_fiscal VARCHAR(50) NOT NULL DEFAULT 'sandbox',
+        api_token_encrypted TEXT,
+        ambiente VARCHAR(20) NOT NULL DEFAULT 'homologacao',
+        serie_nfse VARCHAR(20) NOT NULL DEFAULT '1',
+        ultimo_numero_nfse INT NOT NULL DEFAULT 0,
+        serie_nfe VARCHAR(20) NOT NULL DEFAULT '1',
+        ultimo_numero_nfe INT NOT NULL DEFAULT 0,
+        serie_nfce VARCHAR(20) NOT NULL DEFAULT '1',
+        ultimo_numero_nfce INT NOT NULL DEFAULT 0,
+        limite_anual_mei NUMERIC(14,2) NOT NULL DEFAULT 81000.00,
+        aliquota_iss_padrao NUMERIC(5,2) DEFAULT 0,
+        codigo_servico_padrao VARCHAR(20) DEFAULT '14.01',
+        codigo_nbs_padrao VARCHAR(20) DEFAULT '120013900',
+        auto_enviar_whatsapp BOOLEAN NOT NULL DEFAULT FALSE,
+        mensagem_whatsapp_padrao TEXT,
+        updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+
+    CREATE TABLE IF NOT EXISTS notas_fiscais (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        tipo_nota VARCHAR(10) NOT NULL,
+        natureza_operacao VARCHAR(150) NOT NULL DEFAULT 'Prestação de Serviços',
+        ambiente VARCHAR(20) NOT NULL DEFAULT 'homologacao',
+        provedor_utilizado VARCHAR(50) DEFAULT 'sandbox',
+        modelo VARCHAR(10),
+        serie VARCHAR(20) NOT NULL DEFAULT '1',
+        numero INT,
+        chave_acesso VARCHAR(80),
+        protocolo_autorizacao VARCHAR(100),
+        codigo_verificacao VARCHAR(40),
+        data_emissao TIMESTAMPTZ DEFAULT NOW(),
+        data_competencia DATE NOT NULL DEFAULT CURRENT_DATE,
+        cliente_id UUID REFERENCES chat_sessions(id) ON DELETE SET NULL,
+        contrato_id UUID REFERENCES installations(id) ON DELETE SET NULL,
+        orcamento_id UUID REFERENCES quotes(id) ON DELETE SET NULL,
+        transacao_financeira_id UUID REFERENCES financial_transactions(id) ON DELETE SET NULL,
+        tomador_documento VARCHAR(20),
+        tomador_nome VARCHAR(200),
+        tomador_im VARCHAR(40),
+        tomador_ie VARCHAR(40),
+        tomador_endereco JSONB DEFAULT '{}',
+        tomador_email VARCHAR(150),
+        tomador_whatsapp VARCHAR(30),
+        valor_servicos NUMERIC(14,2) NOT NULL DEFAULT 0,
+        valor_produtos NUMERIC(14,2) NOT NULL DEFAULT 0,
+        valor_desconto NUMERIC(14,2) NOT NULL DEFAULT 0,
+        valor_frete NUMERIC(14,2) NOT NULL DEFAULT 0,
+        valor_outras_despesas NUMERIC(14,2) NOT NULL DEFAULT 0,
+        valor_liquido NUMERIC(14,2) NOT NULL DEFAULT 0,
+        iss_retido BOOLEAN NOT NULL DEFAULT FALSE,
+        aliquota_iss NUMERIC(5,2) NOT NULL DEFAULT 0,
+        valor_iss NUMERIC(14,2) NOT NULL DEFAULT 0,
+        discriminacao_servico TEXT,
+        codigo_servico_lc116 VARCHAR(20),
+        codigo_nbs VARCHAR(20),
+        cnae_servico VARCHAR(20),
+        municipio_prestacao_ibge VARCHAR(10),
+        ibs_cst VARCHAR(10),
+        ibs_cclass_trib VARCHAR(20),
+        ibs_base_calculo NUMERIC(14,2) DEFAULT 0,
+        ibs_aliquota_uf NUMERIC(6,4) DEFAULT 0,
+        ibs_aliquota_mun NUMERIC(6,4) DEFAULT 0,
+        ibs_valor NUMERIC(14,2) DEFAULT 0,
+        cbs_cst VARCHAR(10),
+        cbs_cclass_trib VARCHAR(20),
+        cbs_base_calculo NUMERIC(14,2) DEFAULT 0,
+        cbs_aliquota NUMERIC(6,4) DEFAULT 0,
+        cbs_valor NUMERIC(14,2) DEFAULT 0,
+        is_cst VARCHAR(10),
+        is_valor NUMERIC(14,2) DEFAULT 0,
+        regime_reforma_tributaria VARCHAR(60) DEFAULT 'transicao_2026_dispensa_mei_simples',
+        status VARCHAR(30) NOT NULL DEFAULT 'rascunho',
+        motivo_rejeicao TEXT,
+        motivo_rejeicao_traduzido TEXT,
+        motivo_cancelamento TEXT,
+        xml_url TEXT,
+        pdf_url TEXT,
+        xml_base64 TEXT,
+        pdf_base64 TEXT,
+        payload_enviado JSONB DEFAULT '{}',
+        resposta_sefaz JSONB DEFAULT '{}',
+        enviada_whatsapp BOOLEAN NOT NULL DEFAULT FALSE,
+        enviada_whatsapp_at TIMESTAMPTZ,
+        autorizada_em TIMESTAMPTZ,
+        cancelada_em TIMESTAMPTZ,
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW(),
+        updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_status ON notas_fiscais(tenant_id, status, data_competencia DESC);
+    CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_cliente ON notas_fiscais(tenant_id, cliente_id);
+    CREATE INDEX IF NOT EXISTS idx_notas_fiscais_tenant_origem ON notas_fiscais(tenant_id, orcamento_id, contrato_id);
+
+    CREATE TABLE IF NOT EXISTS notas_fiscais_itens (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        nota_fiscal_id UUID NOT NULL REFERENCES notas_fiscais(id) ON DELETE CASCADE,
+        line_order INT DEFAULT 1,
+        tipo_item VARCHAR(20) NOT NULL DEFAULT 'SERVICO',
+        material_id UUID REFERENCES materials(id) ON DELETE SET NULL,
+        codigo_item VARCHAR(80),
+        descricao TEXT NOT NULL,
+        codigo_servico_lc116 VARCHAR(20),
+        codigo_nbs VARCHAR(20),
+        ncm VARCHAR(12),
+        cfop VARCHAR(10),
+        csosn_cst VARCHAR(10),
+        unidade VARCHAR(20) DEFAULT 'un',
+        quantidade NUMERIC(12,3) NOT NULL DEFAULT 1,
+        valor_unitario NUMERIC(14,4) NOT NULL DEFAULT 0,
+        valor_total NUMERIC(14,2) NOT NULL DEFAULT 0,
+        ibs_cst VARCHAR(10),
+        ibs_cclass_trib VARCHAR(20),
+        ibs_base_calculo NUMERIC(14,2) DEFAULT 0,
+        ibs_aliquota_uf NUMERIC(6,4) DEFAULT 0,
+        ibs_aliquota_mun NUMERIC(6,4) DEFAULT 0,
+        ibs_valor NUMERIC(14,2) DEFAULT 0,
+        cbs_cst VARCHAR(10),
+        cbs_cclass_trib VARCHAR(20),
+        cbs_base_calculo NUMERIC(14,2) DEFAULT 0,
+        cbs_aliquota NUMERIC(6,4) DEFAULT 0,
+        cbs_valor NUMERIC(14,2) DEFAULT 0,
+        is_cst VARCHAR(10),
+        is_valor NUMERIC(14,2) DEFAULT 0,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_notas_fiscais_itens_nota ON notas_fiscais_itens(tenant_id, nota_fiscal_id, line_order);
+
+    CREATE TABLE IF NOT EXISTS notas_fiscais_eventos (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        nota_fiscal_id UUID NOT NULL REFERENCES notas_fiscais(id) ON DELETE CASCADE,
+        tipo_evento VARCHAR(40) NOT NULL,
+        protocolo VARCHAR(100),
+        descricao TEXT,
+        detalhes JSONB DEFAULT '{}',
+        created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_notas_fiscais_eventos_nota ON notas_fiscais_eventos(tenant_id, nota_fiscal_id, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS fiscal_audit_logs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        action VARCHAR(80) NOT NULL,
+        entity_type VARCHAR(50) NOT NULL,
+        entity_id UUID,
+        summary TEXT,
+        details JSONB DEFAULT '{}',
+        created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS idx_fiscal_audit_tenant ON fiscal_audit_logs(tenant_id, created_at DESC);
 END $$;

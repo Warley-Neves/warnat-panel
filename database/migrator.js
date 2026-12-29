@@ -73,7 +73,12 @@ async function runMigration() {
       'financial_accounts',
       'financial_categories',
       'financial_recurrences',
-      'financial_transactions'
+      'financial_transactions',
+      'empresa_config_fiscal',
+      'notas_fiscais',
+      'notas_fiscais_itens',
+      'notas_fiscais_eventos',
+      'fiscal_audit_logs'
     ];
 
     // Verificação de tabelas criadas no banco
