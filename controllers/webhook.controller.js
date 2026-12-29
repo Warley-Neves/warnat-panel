@@ -843,6 +843,9 @@ class WebhookController {
 
               noticeDispatched = true;
               followupQueued = true;
+              try {
+                require('../services/after-hours-followup.service').notifyPendingQueued();
+              } catch {}
               console.log(`[Webhook] Mensagem de fora do expediente enviada para ${effectiveJid} e retomada agendada para o início do expediente.`);
             } else {
               console.warn(`[Webhook] Mensagem de fora do expediente não foi entregue para ${effectiveJid}. Retomada NÃO agendada.`);

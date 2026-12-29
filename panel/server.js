@@ -256,12 +256,15 @@ const server = http.createServer(async (req, res) => {
 
     if (pathname === '/api/health/ready' && method === 'GET') {
       try {
-        const { query, getMode } = require('../database/db');
+        const { query, getMode, getFallbackReason } = require('../database/db');
         await query('SELECT 1');
+        const dbMode = getMode();
+        const fallbackReason = dbMode === 'embedded-sqlite' && typeof getFallbackReason === 'function' ? getFallbackReason() : null;
         return sendJson(200, {
           status: 'ready',
           database: 'connected',
-          databaseMode: getMode(),
+          databaseMode: dbMode,
+          ...(fallbackReason ? { databaseFallbackReason: fallbackReason } : {}),
           uptime: process.uptime(),
           timestamp: new Date().toISOString()
         });
@@ -1300,7 +1303,7 @@ server.listen(PORT, '0.0.0.0', () => {
       // Inicia monitor de retomada automática, keep-alive Evolution/Webhook e worker de follow-ups
       afterHoursFollowupService.start(30000);
       whatsappKeepAliveService.start(4 * 60 * 1000);
-      startFollowupsWorker(5 * 60 * 1000);
+      startFollowupsWorker(15 * 60 * 1000);
     })
     .catch((err) => console.warn('⚠️ [Database Warning] Falha na auto-migração/seed de inicialização:', err.message));
 });

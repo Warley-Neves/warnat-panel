@@ -26,8 +26,15 @@ class AfterHoursFollowupService {
     this.intervalHandle = null;
     this.warmupHandle = null;
     this.isProcessing = false;
-    this.defaultIntervalMs = 30000; // Verifica a cada 30 segundos
+    this.hasPendingHint = true;
+    this.lastDbPollAt = 0;
+    this.idlePollCooldownMs = 15 * 60 * 1000;
+    this.defaultIntervalMs = 30000; // Verifica a cada 30 segundos (sem consultar DB quando ocioso)
     this.staggerDelayMs = deps.staggerDelayMs !== undefined ? deps.staggerDelayMs : 1500;
+  }
+
+  notifyPendingQueued() {
+    this.hasPendingHint = true;
   }
 
   /**
@@ -43,12 +50,12 @@ class AfterHoursFollowupService {
     // Primeira execução após 10s para aguardar estabilização inicial do servidor/banco
     this.warmupHandle = setTimeout(() => {
       this.warmupHandle = null;
-      this.processPendingFollowups().catch((err) => {
+      this.processPendingFollowups({ backgroundIdleCheck: true }).catch((err) => {
         console.warn('[AfterHoursFollowup] Erro na verificação inicial:', err.message);
       });
 
       this.intervalHandle = setInterval(() => {
-        this.processPendingFollowups().catch((err) => {
+        this.processPendingFollowups({ backgroundIdleCheck: true }).catch((err) => {
           console.warn('[AfterHoursFollowup] Erro no ciclo periódico:', err.message);
         });
       }, intervalMs);
@@ -103,7 +110,16 @@ class AfterHoursFollowupService {
       return { skipped: true, reason: 'already_running', processed: 0, dispatched: 0 };
     }
 
+    if (
+      options.backgroundIdleCheck &&
+      !this.hasPendingHint &&
+      (Date.now() - this.lastDbPollAt) < this.idlePollCooldownMs
+    ) {
+      return { skipped: true, reason: 'idle_cache', processed: 0, dispatched: 0 };
+    }
+
     this.isProcessing = true;
+    this.lastDbPollAt = Date.now();
     const summary = {
       processed: 0,
       dispatched: 0,
@@ -173,6 +189,7 @@ class AfterHoursFollowupService {
       );
 
       if (!candidatesRes || !Array.isArray(candidatesRes.rows) || candidatesRes.rows.length === 0) {
+        this.hasPendingHint = false;
         return summary;
       }
 
@@ -337,6 +354,9 @@ class AfterHoursFollowupService {
           console.error(`[AfterHoursFollowup] Erro ao processar retomada da sessão ${row.session_id}:`, rowErr.message);
         }
       }
+
+      // Mantém hint ativo enquanto houver candidatos aguardando abertura do expediente; desliga em repouso
+      this.hasPendingHint = candidatesRes.rowCount > 0 && summary.skippedOutsideHours > 0;
     } finally {
       this.isProcessing = false;
     }

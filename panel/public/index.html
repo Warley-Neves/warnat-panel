@@ -7005,6 +7005,7 @@
           );
 
           if (!isPolicyAccepted) {
+            document.getElementById('loginOverlay')?.classList.add('hidden');
             openPrivacyConsentGate();
             return; // Bloqueio total: dados do CRM, chat, WhatsApp e IA não são carregados até haver consentimento
           } else {
@@ -7085,7 +7086,6 @@
           switchTab('superadmin');
         } else {
           switchTab('crm');
-          await loadLeads();
           loadAtendimentos().catch(() => {});
         }
 
@@ -8170,7 +8170,8 @@
 
       container.innerHTML = filtered.map(lead => {
         const display = getLeadDisplayIdentity(lead);
-        const phone = display.phoneDigits || lead.telefone_real || (lead.remote_jid.includes('@lid') ? '' : lead.remote_jid.replace(/@.*$/, ''));
+        const rawJid = lead.remote_jid || '';
+        const phone = display.phoneDigits || lead.telefone_real || (rawJid.includes('@lid') ? '' : rawJid.replace(/@.*$/, ''));
         const isManual = !!lead.is_manual;
         const isSelected = activeDeskSession && activeDeskSession.id === lead.id;
         const hasUnread = !!lead.has_unread;
@@ -8378,7 +8379,8 @@
       }
 
       const display = getLeadDisplayIdentity(lead);
-      const phone = display.phoneDigits || lead.telefone_real || (lead.remote_jid.includes('@lid') ? '' : lead.remote_jid.replace(/@.*$/, ''));
+      const rawJid = lead.remote_jid || '';
+      const phone = display.phoneDigits || lead.telefone_real || (rawJid.includes('@lid') ? '' : rawJid.replace(/@.*$/, ''));
       activeDeskSession = {
         id: lead.id,
         clientName: display.primaryText,
@@ -12869,7 +12871,7 @@
 
     async function ensureQuoteEditorDependencies() {
       const [leadsRes, catRes, tplRes] = await Promise.all([
-        allLeadsCache.length > 0 ? Promise.resolve({ ok: true, data: { leads: allLeadsCache } }) : apiFetch('/api/v2/tenant/crm/leads'),
+        allLeadsCache.length > 0 ? Promise.resolve({ ok: true, data: { leads: allLeadsCache } }) : apiFetch('/api/v2/tenant/leads'),
         apiFetch('/api/v2/tenant/catalog'),
         apiFetch('/api/v2/tenant/proposal-templates')
       ]);
@@ -14248,7 +14250,7 @@
         if (cRes.ok) fiscalConfigCache = cRes.data?.config || {};
       }
       if (allLeadsCache.length === 0) {
-        const lRes = await apiFetch('/api/v2/tenant/crm/leads');
+        const lRes = await apiFetch('/api/v2/tenant/leads');
         if (lRes.ok) allLeadsCache = lRes.data?.leads || [];
       }
       const cliSel = document.getElementById('fwClienteSelect');

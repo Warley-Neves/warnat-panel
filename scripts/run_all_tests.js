@@ -3524,6 +3524,48 @@ async function runTests() {
           evolutionService.sendMediaMessage = origSendMedia;
         }
       }
+    },
+    {
+      name: '58. Auditoria Geral: Idle Cache Neon Scale-to-Zero (AfterHours & KeepAlive), Rotas UI vs Backend e Fallback DB',
+      fn: async () => {
+        const fs = require('fs');
+        const html = fs.readFileSync('panel/public/index.html', 'utf8');
+        const v2 = fs.readFileSync('panel/routes/v2.routes.js', 'utf8');
+        const srv = fs.readFileSync('panel/server.js', 'utf8');
+        const normBackend = (v2 + '\n' + srv).replace(/\\\//g, '/');
+
+        // 1. Garante que todas as chamadas apiFetch/fetch('/api/...') em index.html existem no backend
+        const re = /(?:apiFetch|authenticatedDownload|fetch)\(\s*[`'"]((?:\/api\/)[^`'"\?]+)(?:\?[^`'"]*)?[`'"]/g;
+        const unmatched = [];
+        let m;
+        while ((m = re.exec(html)) !== null) {
+          const p = m[1].replace(/\$\{[^}]+\}/g, ':param');
+          let matched = false;
+          if (!p.includes(':param')) {
+            matched = normBackend.includes("'" + p + "'") || normBackend.includes('"' + p + '"');
+          } else {
+            const fixedParts = p.split(':param').map(s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[^\'"]+');
+            matched = new RegExp(fixedParts).test(normBackend);
+          }
+          if (!matched) unmatched.push(p);
+        }
+        assert.deepStrictEqual(unmatched, [], `Rotas sem handler no backend: ${unmatched.join(', ')}`);
+
+        // 2. Verifica idle cache no AfterHoursFollowupService (evita manter Neon acordado 24/7)
+        const afterHours = require('../services/after-hours-followup.service');
+        afterHours.hasPendingHint = true;
+        await afterHours.processPendingFollowups();
+        assert.strictEqual(afterHours.hasPendingHint, false, 'Sem candidatos pendentes deve desligar hint para permitir Scale-to-Zero do Neon');
+        const idleRun = await afterHours.processPendingFollowups({ backgroundIdleCheck: true });
+        assert.strictEqual(idleRun.skipped, true);
+        assert.strictEqual(idleRun.reason, 'idle_cache');
+        afterHours.notifyPendingQueued();
+        assert.strictEqual(afterHours.hasPendingHint, true);
+
+        // 3. Verifica db.getFallbackReason definido quando em sqlite
+        const dbMod = require('../database/db');
+        assert.strictEqual(typeof dbMod.getFallbackReason, 'function');
+      }
     }
   ];
 

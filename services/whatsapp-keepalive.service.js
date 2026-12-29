@@ -10,6 +10,9 @@ class WhatsappKeepAliveService {
     this.timer = null;
     this.bootTimer = null;
     this.isRunning = false;
+    this.cachedInstances = null;
+    this.cachedInstancesAt = 0;
+    this.instanceCacheTtlMs = 30 * 60 * 1000;
   }
 
   /**
@@ -22,14 +25,14 @@ class WhatsappKeepAliveService {
     console.log(`📡 [WhatsappKeepAlive] Monitor Evolution/Webhook ativado (ciclo a cada ${Math.round(intervalMs / 1000)}s).`);
 
     this.bootTimer = setTimeout(() => {
-      this.runCycle().catch(err => {
+      this.runCycle({ useInstanceCache: true }).catch(err => {
         console.warn('[WhatsappKeepAlive] Aviso no ciclo inicial:', err.message);
       });
     }, 10000);
     if (this.bootTimer.unref) this.bootTimer.unref();
 
     this.timer = setInterval(() => {
-      this.runCycle().catch(err => {
+      this.runCycle({ useInstanceCache: true }).catch(err => {
         console.warn('[WhatsappKeepAlive] Aviso no ciclo periódico:', err.message);
       });
     }, intervalMs);
@@ -46,21 +49,32 @@ class WhatsappKeepAliveService {
   /**
    * Executa um ciclo completo de keep-alive e verificação de webhook
    */
-  async runCycle() {
+  async runCycle(options = {}) {
     if (this.isRunning) return { skipped: true };
     this.isRunning = true;
 
     const checked = [];
     try {
-      const instRes = await query(
-        `SELECT id, tenant_id, instance_name, status
-         FROM tenant_whatsapp_instances
-         WHERE instance_name IS NOT NULL AND instance_name <> ''`
+      const canUseCache = Boolean(
+        options.useInstanceCache &&
+        Array.isArray(this.cachedInstances) &&
+        (Date.now() - this.cachedInstancesAt) < this.instanceCacheTtlMs
       );
+      let instances = this.cachedInstances;
+      if (!canUseCache) {
+        const instRes = await query(
+          `SELECT id, tenant_id, instance_name, status
+           FROM tenant_whatsapp_instances
+           WHERE instance_name IS NOT NULL AND instance_name <> ''`
+        );
+        instances = instRes.rows || [];
+        this.cachedInstances = instances;
+        this.cachedInstancesAt = Date.now();
+      }
 
       const expectedWebhookUrl = evolutionService.getDefaultWebhookUrl();
 
-      for (const inst of instRes.rows || []) {
+      for (const inst of instances) {
         try {
           const statusRes = await evolutionService.getInstanceStatus(inst.instance_name);
           const liveStatus = statusRes?.state === 'open'
@@ -68,6 +82,7 @@ class WhatsappKeepAliveService {
             : (statusRes?.state === 'connecting' ? 'connecting' : 'disconnected');
 
           if (liveStatus !== inst.status) {
+            inst.status = liveStatus;
             await query(
               `UPDATE tenant_whatsapp_instances SET status = $1, updated_at = now() WHERE id = $2`,
               [liveStatus, inst.id]

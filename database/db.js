@@ -79,6 +79,7 @@ if (connectionString) {
 let pgPool = null;
 let sqliteAdapter = null;
 let activeMode = null; // 'postgres' | 'embedded-sqlite'
+let lastFallbackReason = null;
 let initPromise = null;
 let closed = false;
 
@@ -88,7 +89,8 @@ async function initEmbeddedSqlite(reason) {
   await adapter.init();
   sqliteAdapter = adapter;
   activeMode = 'embedded-sqlite';
-  console.warn(`⚠️ [Database] ${reason}. Banco Embutido SQLite (sql.js) ATIVO em "${dbPath}"!`);
+  lastFallbackReason = String(reason || 'PostgreSQL indisponível').replace(/postgresql:\/\/[^\s@]+@/gi, 'postgresql://***@');
+  console.warn(`⚠️ [Database] ${lastFallbackReason}. Banco Embutido SQLite (sql.js) ATIVO em "${dbPath}"!`);
 }
 
 async function pingPostgresWithColdStartRetry(candidatePool) {
@@ -188,5 +190,6 @@ module.exports = {
   query,
   getClient,
   ensureReady,
-  getMode: () => activeMode || 'initializing'
+  getMode: () => activeMode || 'initializing',
+  getFallbackReason: () => lastFallbackReason
 };
